@@ -18,6 +18,8 @@ import {
   saveApiKey,
   saveSettings,
   SETTINGS_KEY,
+  canCallTools,
+  toolsFor,
   type Settings,
 } from './settings';
 
@@ -313,5 +315,74 @@ describe('end-to-end encrypted models', () => {
   it('is not a reason to give an uncensored model to a child', () => {
     const both: Settings = { ...TAGGED, uncensored: ['private-model-1'] };
     expect(modelFor('chat', both)).toBe('');
+  });
+});
+
+describe('tool servers', () => {
+  const SCHEMA = { type: 'object', properties: { query: { type: 'string' } } };
+  const geocode = { name: 'geocode', description: 'Find a place', parameters: SCHEMA };
+  const directions = { name: 'directions', description: 'Routes', parameters: SCHEMA };
+  const WITH_TOOLS: Settings = {
+    ...DEFAULT_SETTINGS,
+    models: { ...DEFAULT_SETTINGS.models, chat: 'tool-model' },
+    functionCalling: ['tool-model'],
+    toolServers: [{ url: 'https://transit.foondy.uk/mcp', token: 'tok', tools: [geocode, directions], on: ['geocode'] }],
+  };
+
+  it('keep a server on the tools domain with its token, its cleaned tools and only listed tools on', () => {
+    const saved = sanitizeSettings({
+      ...WITH_TOOLS,
+      toolServers: [
+        { url: 'https://transit.foondy.uk/mcp', token: ' tok ', tools: [geocode, directions, { name: 'bad name' }], on: ['geocode', 'geocode', 'unknown', 7] },
+        { url: 'https://transit.foondy.uk/mcp', tools: [] },
+        { url: 'https://evil.example.com/mcp', tools: [geocode], on: ['geocode'] },
+        { url: 'https://weather.foondy.uk/mcp', token: 'bad token\n', tools: 'nope', on: 'all' },
+        null,
+      ],
+    });
+    expect(saved.toolServers).toEqual([
+      { url: 'https://transit.foondy.uk/mcp', token: 'tok', tools: [geocode, directions], on: ['geocode'] },
+      { url: 'https://weather.foondy.uk/mcp', tools: [], on: [] },
+    ]);
+    expect(sanitizeSettings({ ...WITH_TOOLS, toolServers: 'x' })).not.toHaveProperty('toolServers');
+  });
+
+  it('keep at most 10 servers', () => {
+    const many = Array.from({ length: 15 }, (_, i) => ({ url: `https://s${i}.foondy.uk/mcp`, tools: [] }));
+    expect(sanitizeSettings({ toolServers: many }).toolServers).toHaveLength(10);
+  });
+
+  it('come back as they were saved', () => {
+    const storage = memory();
+    expect(saveSettings(WITH_TOOLS, storage)).toBe(true);
+    expect(loadSettings(storage)).toEqual(WITH_TOOLS);
+  });
+
+  it('give a call only the tools that are on, and only for a model tagged as able to call tools', () => {
+    expect(canCallTools('tool-model', WITH_TOOLS)).toBe(true);
+    expect(toolsFor('tool-model', WITH_TOOLS)).toEqual([{ server: 'https://transit.foondy.uk/mcp', token: 'tok', spec: geocode }]);
+    expect(toolsFor('other-model', WITH_TOOLS)).toEqual([]);
+    expect(toolsFor('', WITH_TOOLS)).toEqual([]);
+    expect(canCallTools('', WITH_TOOLS)).toBe(false);
+    expect(toolsFor('tool-model', { ...WITH_TOOLS, functionCalling: undefined })).toEqual([]);
+  });
+
+  it('give each tool name once, from the first server that has it on', () => {
+    const second = { url: 'https://other.foondy.uk/mcp', tools: [geocode, directions], on: ['geocode', 'directions'] };
+    const settings: Settings = { ...WITH_TOOLS, toolServers: [...(WITH_TOOLS.toolServers ?? []), second] };
+    expect(toolsFor('tool-model', settings)).toEqual([
+      { server: 'https://transit.foondy.uk/mcp', token: 'tok', spec: geocode },
+      { server: 'https://other.foondy.uk/mcp', token: '', spec: directions },
+    ]);
+  });
+
+  it('offer at most 20 tools to one call', () => {
+    const tools = Array.from({ length: 30 }, (_, i) => ({ name: `t${i}`, description: '', parameters: SCHEMA }));
+    const settings: Settings = { ...WITH_TOOLS, toolServers: [{ url: 'https://many.foondy.uk/mcp', tools, on: tools.map((t) => t.name) }] };
+    expect(toolsFor('tool-model', settings)).toHaveLength(20);
+  });
+
+  it('keep the tool-calling tags only for models that are chosen', () => {
+    expect(sanitizeSettings({ ...WITH_TOOLS, functionCalling: ['tool-model', 'not-chosen', 'tool-model'] }).functionCalling).toEqual(['tool-model']);
   });
 });

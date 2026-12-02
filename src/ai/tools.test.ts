@@ -1,0 +1,315 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { jsonRpc, mcpServer } from '../test/mcp';
+import { AiError, SAFE_FETCH, type FetchLike } from './providers';
+import {
+  cleanText,
+  limitArguments,
+  MAX_ARGUMENT_LIST,
+  MAX_ARGUMENT_TEXT_CHARS,
+  MAX_MCP_BODY_CHARS,
+  MAX_TOOL_DESCRIPTION_CHARS,
+  MAX_TOOL_RESULT_CHARS,
+  MAX_TOOL_SCHEMA_CHARS,
+  MAX_TOOLS_PER_SERVER,
+  MCP_PROTOCOL_VERSION,
+  McpSession,
+  sanitizeTool,
+  sanitizeTools,
+  toolResultText,
+  toolServerUrl,
+} from './tools';
+
+const SERVER = 'https://transit.foondy.uk/mcp';
+const TOKEN = 'tok-secret-123';
+const SCHEMA = { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] };
+
+function sse(id: unknown, result: unknown): Response {
+  const lines = [': ping', `data: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params: {} })}`, `data: ${JSON.stringify({ jsonrpc: '2.0', id, result })}`, ''];
+  return new Response(lines.join('\n'), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+}
+
+async function failureOf(promise: Promise<unknown>): Promise<AiError> {
+  const err = await promise.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(AiError);
+  return err as AiError;
+}
+
+const signal = () => new AbortController().signal;
+
+describe('toolServerUrl', () => {
+  it('accepts https addresses on a subdomain of the tools domain, as given', () => {
+    expect(toolServerUrl(SERVER)).toBe(SERVER);
+    expect(toolServerUrl(' https://Weather.Tools.foondy.uk/ ')).toBe('https://weather.tools.foondy.uk/');
+  });
+
+  it('keeps every odd spelling of an address inside the tools domain, or refuses it', () => {
+    for (const odd of ['https://transit.foondy.uk./mcp', 'https://transit.foondy.uk%2e/mcp', 'https://a..foondy.uk/mcp', 'https://xn--.foondy.uk/mcp']) {
+      expect(toolServerUrl(odd), odd).toBeNull();
+    }
+    for (const odd of ['https://transit.foondy.uk\\@evil.com/mcp', 'https://TRANSIT.CASTRO.AI:443/mcp', 'https://שלום.foondy.uk/mcp', 'https://1.2.3.4.foondy.uk/mcp']) {
+      const url = toolServerUrl(odd);
+      if (url !== null) expect(new URL(url).hostname.endsWith('.foondy.uk'), odd).toBe(true);
+    }
+  });
+
+  it('refuses anything the CSP would block, or that could carry more than an address', () => {
+    for (const bad of [
+      undefined,
+      7,
+      '',
+      'not a url',
+      'http://transit.foondy.uk/mcp',
+      'https://foondy.uk/mcp',
+      'https://transit.foondy.uk.evil.com/mcp',
+      'https://evilfoondy.uk/mcp',
+      'https://transit.onrender.com/mcp',
+      'https://transit.foondy.uk:8443/mcp',
+      'https://user:pw@transit.foondy.uk/mcp',
+      'https://transit.foondy.uk/mcp?key=1',
+      'https://transit.foondy.uk/mcp#x',
+      'https://-bad.foondy.uk/mcp',
+      `https://transit.foondy.uk/${'a'.repeat(400)}`,
+    ]) {
+      expect(toolServerUrl(bad), String(bad)).toBeNull();
+    }
+  });
+});
+
+describe('sanitizeTools', () => {
+  it('keeps a usable name, a cleaned description and an object schema, and nothing else', () => {
+    expect(sanitizeTool({ name: 'geocode', description: 'Find\u0007 a place\u202e', inputSchema: SCHEMA, annotations: { x: 1 } })).toEqual({ name: 'geocode', description: 'Find a place', parameters: SCHEMA });
+    expect(sanitizeTool({ name: 'x', parameters: { type: 'object' } })).toEqual({ name: 'x', description: '', parameters: { type: 'object' } });
+    expect(sanitizeTool({ name: 'long', description: 'd'.repeat(5000), inputSchema: SCHEMA })?.description).toHaveLength(MAX_TOOL_DESCRIPTION_CHARS);
+  });
+
+  it('drops a tool with a bad name or schema', () => {
+    for (const bad of [
+      null,
+      'tool',
+      { name: '', inputSchema: SCHEMA },
+      { name: 'has space', inputSchema: SCHEMA },
+      { name: 'שם', inputSchema: SCHEMA },
+      { name: 'n'.repeat(65), inputSchema: SCHEMA },
+      { name: 'noschema' },
+      { name: 'array', inputSchema: { type: 'array' } },
+      { name: 'huge', inputSchema: { type: 'object', description: 'x'.repeat(MAX_TOOL_SCHEMA_CHARS) } },
+    ]) {
+      expect(sanitizeTool(bad), JSON.stringify(bad)).toBeNull();
+    }
+    const circular: Record<string, unknown> = { type: 'object' };
+    circular.self = circular;
+    expect(sanitizeTool({ name: 'loop', inputSchema: circular })).toBeNull();
+  });
+
+  it('keeps each name once and no more than the limit', () => {
+    const many = Array.from({ length: MAX_TOOLS_PER_SERVER + 10 }, (_, i) => ({ name: `t${i}`, inputSchema: SCHEMA }));
+    expect(sanitizeTools(many)).toHaveLength(MAX_TOOLS_PER_SERVER);
+    expect(sanitizeTools([{ name: 'a', inputSchema: SCHEMA }, { name: 'a', description: 'again', inputSchema: SCHEMA }, { name: 'bad' }]).map((t) => t.description)).toEqual(['']);
+    expect(sanitizeTools('nope')).toEqual([]);
+  });
+});
+
+describe('cleanText', () => {
+  it('takes out control, direction, zero-width and tag characters, and keeps Hebrew, tabs and new lines', () => {
+    const hidden = '\u200b\u200d\ufeff\u061c\u2066\u0085' + String.fromCodePoint(0xe0041, 0xe0042);
+    expect(cleanText(`תחנה${hidden} חיפה\tמרכז\n`, 100)).toBe('תחנה חיפה\tמרכז\n');
+    expect(cleanText(7, 10)).toBe('');
+  });
+
+  it('cleans every text in a schema, not only the description', () => {
+    const tool = sanitizeTool({ name: 'g', inputSchema: { type: 'object', properties: { q: { type: 'string', description: 'place\u200b' + String.fromCodePoint(0xe0049) } } } });
+    expect(tool?.parameters).toEqual({ type: 'object', properties: { q: { type: 'string', description: 'place' } } });
+  });
+});
+
+describe('limitArguments', () => {
+  const schema = { type: 'object', properties: { query: { type: 'string' }, max: { type: 'number' }, stops: { type: 'array' }, ok: { type: 'boolean' } } };
+
+  it('keeps declared plain values and short lists, cleaned', () => {
+    expect(limitArguments({ query: 'חיפה\u200b', max: 3, ok: true, stops: ['a', 1, null] }, schema)).toEqual({ query: 'חיפה', max: 3, ok: true, stops: ['a', 1, null] });
+    expect(limitArguments({}, schema)).toEqual({});
+    expect(limitArguments({}, { type: 'object' })).toEqual({});
+  });
+
+  it('refuses anything else, so her conversation cannot be put into a call', () => {
+    for (const bad of [
+      null,
+      [1],
+      'text',
+      { other: 'x' },
+      { query: 'x'.repeat(MAX_ARGUMENT_TEXT_CHARS + 1) },
+      { query: { nested: 'x' } },
+      { stops: Array.from({ length: MAX_ARGUMENT_LIST + 1 }, () => 'a') },
+      { stops: [['a']] },
+      { stops: ['x'.repeat(MAX_ARGUMENT_TEXT_CHARS + 1)] },
+      { max: Number.NaN },
+    ]) {
+      expect(limitArguments(bad, schema), JSON.stringify(bad)).toBeNull();
+    }
+    expect(limitArguments({ query: 'a' }, { type: 'object' })).toBeNull();
+    expect(limitArguments({ toString: 'a' }, schema)).toBeNull();
+  });
+});
+
+describe('toolResultText', () => {
+  it('joins the text parts, falls back to the structured result, and cuts', () => {
+    expect(toolResultText({ content: [{ type: 'text', text: 'line 1' }, { type: 'image', data: 'x' }, { type: 'text', text: 'line 2' }] })).toBe('line 1\nline 2');
+    expect(toolResultText({ content: [], structuredContent: { next: '10:48' } })).toBe('{"next":"10:48"}');
+    expect(toolResultText({ content: [{ type: 'text', text: 'x'.repeat(MAX_TOOL_RESULT_CHARS + 50) }] })).toHaveLength(MAX_TOOL_RESULT_CHARS);
+    expect(toolResultText(null)).toBe('');
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(toolResultText({ structuredContent: circular })).toBe('');
+  });
+});
+
+describe('McpSession', () => {
+  it('starts with initialize, then names the protocol and the session on every request, and lists the tools', async () => {
+    const server = mcpServer((body) => jsonRpc(body.id, { tools: [{ name: 'geocode', description: 'Find a place', inputSchema: SCHEMA }, { name: 'bad name' }] }));
+    const tools = await new McpSession(SERVER, TOKEN, server.fetch).listTools(signal());
+    expect(tools).toEqual([{ name: 'geocode', description: 'Find a place', parameters: SCHEMA }]);
+    expect(server.seen.map((s) => s.body.method)).toEqual(['initialize', 'notifications/initialized', 'tools/list']);
+    expect(server.seen.every((s) => s.url === SERVER && s.init.method === 'POST')).toBe(true);
+    expect(server.seen[0].body).toEqual({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'kid-llm', version: '1' } } });
+    expect(server.seen[0].init.headers).toEqual({ 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${TOKEN}` });
+    expect(server.seen[2].init.headers).toEqual({
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': MCP_PROTOCOL_VERSION,
+      'Mcp-Session-Id': 'sess-1',
+      Authorization: `Bearer ${TOKEN}`,
+    });
+    for (const { init } of server.seen) expect(init).toMatchObject(SAFE_FETCH);
+  });
+
+  it('sends no token header without a token, takes the version the server speaks, and reads every page', async () => {
+    let page = 0;
+    const server = mcpServer(
+      (body) => {
+        page++;
+        return page === 1 ? jsonRpc(body.id, { tools: [{ name: 'a', inputSchema: SCHEMA }], nextCursor: 'p2' }) : jsonRpc(body.id, { tools: [{ name: 'b', inputSchema: SCHEMA }] });
+      },
+      { session: null, version: '2025-03-26' },
+    );
+    const tools = await new McpSession(SERVER, '', server.fetch).listTools(signal());
+    expect(tools.map((t) => t.name)).toEqual(['a', 'b']);
+    expect(server.seen[3].body.params).toEqual({ cursor: 'p2' });
+    expect(server.seen[3].init.headers).toEqual({ 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-03-26' });
+  });
+
+  it('reads an answer sent as an event stream, among other messages', async () => {
+    const server = mcpServer((body) => sse(body.id, { content: [{ type: 'text', text: '10:48 line 161' }] }));
+    expect(await new McpSession(SERVER, '', server.fetch).callTool('directions', { from: 'a' }, signal())).toBe('10:48 line 161');
+    expect(server.seen[2].body).toEqual({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'directions', arguments: { from: 'a' } } });
+  });
+
+  it('starts once for many calls on the same session', async () => {
+    const server = mcpServer((body) => jsonRpc(body.id, { content: [{ type: 'text', text: 'ok' }] }));
+    const session = new McpSession(SERVER, '', server.fetch);
+    await Promise.all([session.callTool('a', {}, signal()), session.callTool('b', {}, signal())]);
+    expect(server.seen.filter((s) => s.body.method === 'initialize')).toHaveLength(1);
+  });
+
+  it("turns a tool's own error, a JSON-RPC error and a bad HTTP status into failures that never hold the token", async () => {
+    const isError = mcpServer((body) => jsonRpc(body.id, { isError: true, content: [{ type: 'text', text: 'boom' }] }));
+    const marked = await failureOf(new McpSession(SERVER, TOKEN, isError.fetch).callTool('geocode', {}, signal()));
+    expect(marked.reason).toBe('bad-request');
+    expect(marked.detail).not.toContain('boom');
+
+    const rpc = mcpServer((body) => new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: `bad token ${TOKEN}` } }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const rpcError = await failureOf(new McpSession(SERVER, TOKEN, rpc.fetch).callTool('geocode', {}, signal()));
+    expect(rpcError.detail).toContain('tools/call failed');
+    expect(rpcError.detail).not.toContain(TOKEN);
+
+    for (const [status, reason] of [
+      [401, 'unauthorized'],
+      [403, 'unauthorized'],
+      [404, 'bad-request'],
+      [503, 'provider-down'],
+    ] as const) {
+      const fetch: FetchLike = () => Promise.resolve(new Response(`no ${TOKEN}`, { status }));
+      const err = await failureOf(new McpSession(SERVER, TOKEN, fetch).listTools(signal()));
+      expect(err.reason).toBe(reason);
+      expect(err.detail).toBe(`tool server: ${status}`);
+    }
+  });
+
+  it('never leaves part of the token in an error, even where the message is cut', async () => {
+    for (const at of [0, 150, 190, 195, 199]) {
+      const rpc = mcpServer((body) => new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: 1, message: `${'x'.repeat(at)}${TOKEN} more` } }), { status: 200 }));
+      const err = await failureOf(new McpSession(SERVER, TOKEN, rpc.fetch).callTool('geocode', {}, signal()));
+      expect(err.detail, String(at)).not.toContain(TOKEN.slice(0, 4));
+    }
+  });
+
+  it('takes the answer from an event stream the server keeps open', async () => {
+    const encoder = new TextEncoder();
+    const open = mcpServer(
+      (body) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'here' }] } })}\n`));
+              // never closed
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+    );
+    expect(await new McpSession(SERVER, '', open.fetch).callTool('directions', {}, signal())).toBe('here');
+  });
+
+  it('gives up loading the list when the server takes too long', async () => {
+    const hanging: FetchLike = (_url, init) => new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    const err = await failureOf(new McpSession(SERVER, '', hanging).listTools(signal(), 20));
+    expect(err.reason).toBe('timeout');
+  });
+
+  it('refuses to be made for an address outside the tools domain', () => {
+    expect(() => new McpSession('https://evil.example.com/mcp', '', () => Promise.reject(new Error('never')))).toThrow(AiError);
+    expect(() => new McpSession('https://transit.foondy.uk./mcp', '', () => Promise.reject(new Error('never')))).toThrow(AiError);
+  });
+
+  it('fails on no answer, an answer to another request, an unreadable or a far too long answer', async () => {
+    const offline: FetchLike = () => Promise.reject(new TypeError('Load failed'));
+    expect((await failureOf(new McpSession(SERVER, '', offline).listTools(signal()))).reason).toBe('network');
+
+    const other = mcpServer(() => jsonRpc(999, { tools: [] }));
+    expect((await failureOf(new McpSession(SERVER, '', other.fetch).listTools(signal()))).reason).toBe('bad-response');
+
+    const junk = mcpServer(() => new Response('not json', { status: 200 }));
+    expect((await failureOf(new McpSession(SERVER, '', junk.fetch).listTools(signal()))).reason).toBe('bad-response');
+
+    const huge = mcpServer(() => new Response('x'.repeat(MAX_MCP_BODY_CHARS + 10), { status: 200 }));
+    const long = await failureOf(new McpSession(SERVER, '', huge.fetch).listTools(signal()));
+    expect(long.detail).toContain('too long');
+  });
+
+  it('tries to start again after a failed start', async () => {
+    let first = true;
+    const flaky: FetchLike = async (url, init) => {
+      if (first) {
+        first = false;
+        throw new TypeError('Load failed');
+      }
+      return mcpServer((body) => jsonRpc(body.id, { tools: [] })).fetch(url, init);
+    };
+    const session = new McpSession(SERVER, '', flaky);
+    expect((await failureOf(session.listTools(signal()))).reason).toBe('network');
+    expect(await session.listTools(signal())).toEqual([]);
+  });
+
+  it('passes a stop on as it is', async () => {
+    const controller = new AbortController();
+    const stopped: FetchLike = () => {
+      controller.abort();
+      return Promise.reject(new DOMException('aborted', 'AbortError'));
+    };
+    const err = await new McpSession(SERVER, '', stopped).listTools(controller.signal).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DOMException);
+  });
+});

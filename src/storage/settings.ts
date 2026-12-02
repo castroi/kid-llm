@@ -1,8 +1,21 @@
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
 import { looksUncensored, MAX_LISTED_IMAGES } from '../ai/models';
+import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
 import { MAX_PICTURES } from '../core/attachment';
 import { MODES, type ModeId } from '../core/modes';
 import { cut } from '../core/text';
+
+/** A tool server the parent added (src/ai/tools.ts): its address, its token, its tools as last loaded, and which are on. */
+export interface ToolServer {
+  /** Always on the tools domain (`toolServerUrl`). */
+  url: string;
+  /** Sent only to this server. Absent = none. Never in a chat or a backup. */
+  token?: string;
+  /** As the server listed them when the parent last pressed "load tools", cleaned. */
+  tools: ToolSpec[];
+  /** The names of the tools the parent turned on; a new tool starts off. */
+  on: string[];
+}
 
 /**
  * What the parent sets, kept in this browser's localStorage: on the phone only.
@@ -60,6 +73,14 @@ export interface Settings {
    * parent area from the provider's list.
    */
   e2ee?: string[];
+  /**
+   * Which of the chosen models the provider's list tags as able to call tools
+   * (`supportsFunctionCalling`): only they get tools (`toolsFor`). Absent = none. Written by
+   * the parent area from the provider's list.
+   */
+  functionCalling?: string[];
+  /** The tool servers the parent added, at most `MAX_TOOL_SERVERS`. Absent = none. */
+  toolServers?: ToolServer[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -100,6 +121,9 @@ export function sanitizeSettings(raw: unknown): Settings {
   const uncensored = [...chosen].filter((model) => marked.includes(model));
   const encrypting = marks(value.e2ee);
   const e2ee = [...chosen].filter((model) => encrypting.includes(model));
+  const calling = marks(value.functionCalling);
+  const functionCalling = [...chosen].filter((model) => calling.includes(model));
+  const toolServers = sanitizeToolServers(value.toolServers);
   const images = value.fileModelImages;
   const fileModelImages = fileModel && typeof images === 'number' && Number.isInteger(images) && images >= 1 ? Math.min(images, MAX_LISTED_IMAGES) : undefined;
   // Read from its own field only: what was written for her is never taken for a parent's, or the other way round.
@@ -117,7 +141,33 @@ export function sanitizeSettings(raw: unknown): Settings {
     ...(value.parentUse === true ? { parentUse: true as const } : {}),
     ...(uncensored.length > 0 ? { uncensored } : {}),
     ...(e2ee.length > 0 ? { e2ee } : {}),
+    ...(functionCalling.length > 0 ? { functionCalling } : {}),
+    ...(toolServers.length > 0 ? { toolServers } : {}),
   };
+}
+
+/** A token as it may be sent in a header: printable ASCII only, of a sane length; '' otherwise. */
+function cleanToken(value: unknown): string {
+  const token = typeof value === 'string' ? value.trim() : '';
+  return token.length <= MAX_TOKEN_CHARS && /^[\x21-\x7e]+$/.test(token) ? token : '';
+}
+
+/** Tool servers as they may be used: each address on the tools domain and once, tools cleaned, only listed tools on. */
+function sanitizeToolServers(raw: unknown): ToolServer[] {
+  const servers: ToolServer[] = [];
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    if (servers.length >= MAX_TOOL_SERVERS) break;
+    if (!entry || typeof entry !== 'object') continue;
+    const value = entry as Record<string, unknown>;
+    const url = toolServerUrl(value.url);
+    if (!url || servers.some((server) => server.url === url)) continue;
+    const tools = sanitizeTools(value.tools);
+    const names = new Set(tools.map((tool) => tool.name));
+    const on = Array.isArray(value.on) ? [...new Set(value.on.filter((name): name is string => typeof name === 'string' && names.has(name)))] : [];
+    const token = cleanToken(value.token);
+    servers.push({ url, ...(token ? { token } : {}), tools, on });
+  }
+  return servers;
 }
 
 /** The saved settings, or the defaults when there are none or they can't be read. */
@@ -172,6 +222,33 @@ export function isUncensored(model: string, settings: Settings): boolean {
 /** The provider's list tagged this chosen model as supporting end-to-end encryption, so its calls are encrypted. */
 export function isE2ee(model: string, settings: Settings): boolean {
   return model !== '' && (settings.e2ee ?? []).includes(model);
+}
+
+/** The provider's list tagged this chosen model as able to call tools. */
+export function canCallTools(model: string, settings: Settings): boolean {
+  return model !== '' && (settings.functionCalling ?? []).includes(model);
+}
+
+/**
+ * The tools a call to `model` may offer: those the parent turned on, each with its server and
+ * token, each name once (the first server wins), at most `MAX_TOOLS_OFFERED` and
+ * `MAX_TOOLS_OFFERED_CHARS` of definitions, in the order of the servers. None when the model
+ * can't call tools.
+ */
+export function toolsFor(model: string, settings: Settings): EnabledTool[] {
+  if (!canCallTools(model, settings)) return [];
+  const tools: EnabledTool[] = [];
+  let size = 0;
+  for (const server of settings.toolServers ?? []) {
+    for (const spec of server.tools) {
+      if (!server.on.includes(spec.name) || tools.some((tool) => tool.spec.name === spec.name)) continue;
+      const length = JSON.stringify(spec).length;
+      if (tools.length >= MAX_TOOLS_OFFERED || size + length > MAX_TOOLS_OFFERED_CHARS) return tools;
+      size += length;
+      tools.push({ server: server.url, token: server.token ?? '', spec });
+    }
+  }
+  return tools;
 }
 
 /** A model as it may be called now: an uncensored one only in a parent's own use, otherwise none. */
