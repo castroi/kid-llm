@@ -10,7 +10,7 @@ import { AiError, SAFE_FETCH, type FetchLike } from './providers';
  */
 
 /** The owner's domain for tool servers (working name). The CSP allows `https://*.` + this, and nothing else for tools. */
-export const TOOLS_DOMAIN = 'castro.ai';
+export const TOOLS_DOMAIN = 'foondy.uk';
 /** The CSP source for tool servers, as vercel.json lists it (securityHeaders.test.ts checks it). */
 export const TOOLS_CSP_SOURCE = `https://*.${TOOLS_DOMAIN}`;
 

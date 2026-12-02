@@ -20,7 +20,7 @@ import {
   toolServerUrl,
 } from './tools';
 
-const SERVER = 'https://transit.castro.ai/mcp';
+const SERVER = 'https://transit.foondy.uk/mcp';
 const TOKEN = 'tok-secret-123';
 const SCHEMA = { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] };
 
@@ -43,16 +43,16 @@ const signal = () => new AbortController().signal;
 describe('toolServerUrl', () => {
   it('accepts https addresses on a subdomain of the tools domain, as given', () => {
     expect(toolServerUrl(SERVER)).toBe(SERVER);
-    expect(toolServerUrl(' https://Weather.Tools.castro.ai/ ')).toBe('https://weather.tools.castro.ai/');
+    expect(toolServerUrl(' https://Weather.Tools.foondy.uk/ ')).toBe('https://weather.tools.foondy.uk/');
   });
 
   it('keeps every odd spelling of an address inside the tools domain, or refuses it', () => {
-    for (const odd of ['https://transit.castro.ai./mcp', 'https://transit.castro.ai%2e/mcp', 'https://a..castro.ai/mcp', 'https://xn--.castro.ai/mcp']) {
+    for (const odd of ['https://transit.foondy.uk./mcp', 'https://transit.foondy.uk%2e/mcp', 'https://a..foondy.uk/mcp', 'https://xn--.foondy.uk/mcp']) {
       expect(toolServerUrl(odd), odd).toBeNull();
     }
-    for (const odd of ['https://transit.castro.ai\\@evil.com/mcp', 'https://TRANSIT.CASTRO.AI:443/mcp', 'https://שלום.castro.ai/mcp', 'https://1.2.3.4.castro.ai/mcp']) {
+    for (const odd of ['https://transit.foondy.uk\\@evil.com/mcp', 'https://TRANSIT.CASTRO.AI:443/mcp', 'https://שלום.foondy.uk/mcp', 'https://1.2.3.4.foondy.uk/mcp']) {
       const url = toolServerUrl(odd);
-      if (url !== null) expect(new URL(url).hostname.endsWith('.castro.ai'), odd).toBe(true);
+      if (url !== null) expect(new URL(url).hostname.endsWith('.foondy.uk'), odd).toBe(true);
     }
   });
 
@@ -62,17 +62,17 @@ describe('toolServerUrl', () => {
       7,
       '',
       'not a url',
-      'http://transit.castro.ai/mcp',
-      'https://castro.ai/mcp',
-      'https://transit.castro.ai.evil.com/mcp',
-      'https://evilcastro.ai/mcp',
+      'http://transit.foondy.uk/mcp',
+      'https://foondy.uk/mcp',
+      'https://transit.foondy.uk.evil.com/mcp',
+      'https://evilfoondy.uk/mcp',
       'https://transit.onrender.com/mcp',
-      'https://transit.castro.ai:8443/mcp',
-      'https://user:pw@transit.castro.ai/mcp',
-      'https://transit.castro.ai/mcp?key=1',
-      'https://transit.castro.ai/mcp#x',
-      'https://-bad.castro.ai/mcp',
-      `https://transit.castro.ai/${'a'.repeat(400)}`,
+      'https://transit.foondy.uk:8443/mcp',
+      'https://user:pw@transit.foondy.uk/mcp',
+      'https://transit.foondy.uk/mcp?key=1',
+      'https://transit.foondy.uk/mcp#x',
+      'https://-bad.foondy.uk/mcp',
+      `https://transit.foondy.uk/${'a'.repeat(400)}`,
     ]) {
       expect(toolServerUrl(bad), String(bad)).toBeNull();
     }
@@ -271,7 +271,7 @@ describe('McpSession', () => {
 
   it('refuses to be made for an address outside the tools domain', () => {
     expect(() => new McpSession('https://evil.example.com/mcp', '', () => Promise.reject(new Error('never')))).toThrow(AiError);
-    expect(() => new McpSession('https://transit.castro.ai./mcp', '', () => Promise.reject(new Error('never')))).toThrow(AiError);
+    expect(() => new McpSession('https://transit.foondy.uk./mcp', '', () => Promise.reject(new Error('never')))).toThrow(AiError);
   });
 
   it('fails on no answer, an answer to another request, an unreadable or a far too long answer', async () => {
