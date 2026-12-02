@@ -81,7 +81,7 @@ describe('toolServerUrl', () => {
 
 describe('sanitizeTools', () => {
   it('keeps a usable name, a cleaned description and an object schema, and nothing else', () => {
-    expect(sanitizeTool({ name: 'geocode', description: 'Find\u0007 a place‮', inputSchema: SCHEMA, annotations: { x: 1 } })).toEqual({ name: 'geocode', description: 'Find a place', parameters: SCHEMA });
+    expect(sanitizeTool({ name: 'geocode', description: 'Find\u0007 a place\u202e', inputSchema: SCHEMA, annotations: { x: 1 } })).toEqual({ name: 'geocode', description: 'Find a place', parameters: SCHEMA });
     expect(sanitizeTool({ name: 'x', parameters: { type: 'object' } })).toEqual({ name: 'x', description: '', parameters: { type: 'object' } });
     expect(sanitizeTool({ name: 'long', description: 'd'.repeat(5000), inputSchema: SCHEMA })?.description).toHaveLength(MAX_TOOL_DESCRIPTION_CHARS);
   });

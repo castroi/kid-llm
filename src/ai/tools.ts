@@ -87,7 +87,7 @@ export function toolServerUrl(raw: unknown): string | null {
  * and have been used to hide instructions for AI models.
  */
 // eslint-disable-next-line no-control-regex
-const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f؜᠎​-‏‪-‮⁠-⁩﻿\u{e0000}-\u{e007f}]/gu;
+const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
 
 /** Text as it may be shown or sent: no hidden characters, cut to `max`. */
 export function cleanText(value: unknown, max: number): string {
