@@ -142,6 +142,12 @@ describe('modelsFor', () => {
     expect(ids(modelsFor('draw', all, false))).toEqual(['painter']);
   });
 
+  it('offers the tools mode only text models that can call tools, and an uncensored one only in a parent\'s own use', () => {
+    const withTools = [...all, model('caller', { functionCalling: true }), model('wild-caller', { functionCalling: true, uncensored: true }), model('painter-caller', { kind: 'image', functionCalling: true })];
+    expect(ids(modelsFor('tools', withTools, false))).toEqual(['caller']);
+    expect(ids(modelsFor('tools', withTools, true))).toEqual(['caller', 'wild-caller']);
+  });
+
   it('offers search mode only models that search the web, and attached files only models that read pictures', () => {
     expect(ids(modelsFor('search', all, false))).toEqual(['searcher']);
     expect(ids(modelsFor('files', all, false))).toEqual(['reader']);

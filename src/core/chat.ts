@@ -1,6 +1,7 @@
 import { isModelId } from '../ai/models';
-import { IMAGE_TYPES, MAX_IMAGE_BYTES, type ChatMessage, type GeneratedImage, type ImageType } from '../ai/providers';
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, TOOL_CALL_ID, type ChatMessage, type GeneratedImage, type ImageType, type ToolCall } from '../ai/providers';
 import { sanitizeSources, type Source } from '../ai/sources';
+import { isToolName, MAX_TOOL_RESULT_CHARS } from '../ai/tools';
 import { MODES, type ModeId } from './modes';
 import { cut } from './text';
 import { canAttachIn, MAX_DOCUMENTS, MAX_PICTURES, sanitizeAttachment, withinLimits, type Attachment } from './attachment';
@@ -31,6 +32,84 @@ export interface StoredMessage {
   image?: GeneratedImage;
   /** The websites a search answer was drawn from: addresses only, shown under it as links. Never sent to a model. */
   sources?: Source[];
+  /**
+   * The tools mode: what the model asked of tools before this answer, and what each tool
+   * answered, in order. Sent again with later messages of the chat (in the tools mode only,
+   * src/ai/send.ts), so a follow-up has them; the names of the tools are shown under the answer.
+   */
+  toolTurns?: ToolTurn[];
+}
+
+/** One round of tool calls before an answer: the text the model wrote before asking, its calls, and the answer to each (`results[i]` answers `calls[i]`). */
+export interface ToolTurn {
+  text: string;
+  calls: ToolCall[];
+  results: string[];
+}
+
+/** Rounds of tool calls kept with one answer: the rounds that run, and the one that gets the limit line (src/ai/send.ts). */
+export const MAX_TOOL_TURNS = 5;
+/** The text a model wrote before asking for tools, as it is kept. */
+const MAX_TOOL_TURN_TEXT_CHARS = 16_000;
+
+/**
+ * The rounds of tool calls in what `sendChat` returns (a reply with `toolCalls`, then one `tool`
+ * message for each call, in order), as they are kept. Empty when they don't fit that shape.
+ */
+export function toolTurnsFrom(messages: readonly ChatMessage[] | undefined): ToolTurn[] {
+  const turns: ToolTurn[] = [];
+  for (const message of messages ?? []) {
+    if (message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0) {
+      turns.push({ text: message.content, calls: message.toolCalls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args })), results: [] });
+    } else if (message.role === 'tool' && turns.length > 0) {
+      turns[turns.length - 1].results.push(message.content);
+    } else {
+      return [];
+    }
+  }
+  return sanitizeToolTurns(turns);
+}
+
+/** Tool turns as they are sent again: each round as the reply that asked, then the answer to each call. */
+export function toolTurnMessages(turns: readonly ToolTurn[]): ChatMessage[] {
+  return turns.flatMap((turn) => [
+    { role: 'assistant' as const, content: turn.text, toolCalls: turn.calls },
+    ...turn.calls.map((call, index) => ({ role: 'tool' as const, toolCallId: call.id, content: turn.results[index] })),
+  ]);
+}
+
+/** The tools an answer used, each name once, in the order they were first asked for. */
+export function toolNames(message: StoredMessage): string[] {
+  return [...new Set((message.toolTurns ?? []).flatMap((turn) => turn.calls.map((call) => call.name)))];
+}
+
+/**
+ * Stored tool turns as they may be sent again: each round with calls of a usable name, id and
+ * size, ids once each, and exactly one answer for each call. Any round that isn't so drops them
+ * all: a provider refuses a conversation with a call that has no answer.
+ */
+function sanitizeToolTurns(raw: unknown): ToolTurn[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_TOOL_TURNS) return [];
+  const turns: ToolTurn[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') return [];
+    const { text, calls, results } = item as Record<string, unknown>;
+    if (typeof text !== 'string' || !Array.isArray(calls) || !Array.isArray(results)) return [];
+    if (calls.length === 0 || calls.length > MAX_TOOL_CALLS_PER_REPLY || results.length !== calls.length) return [];
+    const ids = new Set<string>();
+    const kept: ToolCall[] = [];
+    for (const call of calls) {
+      if (!call || typeof call !== 'object') return [];
+      const { id, name, arguments: args } = call as Record<string, unknown>;
+      if (typeof id !== 'string' || !TOOL_CALL_ID.test(id) || ids.has(id) || !isToolName(name)) return [];
+      if (typeof args !== 'string' || args.length > MAX_TOOL_ARGUMENTS_CHARS) return [];
+      ids.add(id);
+      kept.push({ id, name, arguments: args });
+    }
+    if (!results.every((result): result is string => typeof result === 'string')) return [];
+    turns.push({ text: cut(text, MAX_TOOL_TURN_TEXT_CHARS), calls: kept, results: results.map((result) => cut(result, MAX_TOOL_RESULT_CHARS)) });
+  }
+  return turns;
 }
 
 /** One conversation, kept whole in one record on the phone. */
@@ -138,18 +217,23 @@ export function toProviderMessages(messages: readonly StoredMessage[], maxChars:
     const { role, attachments } = usable[i];
     const content = cut(usable[i].text, maxChars);
     if (kept.length > 0 && used + content.length > maxChars) break;
-    used += content.length;
+    // An answer's tool turns go before it while they fit; when they don't, the answer goes without them.
+    let turns = role === 'assistant' ? toolTurnMessages(usable[i].toolTurns ?? []) : [];
+    const turnChars = turns.reduce((sum, turn) => sum + turn.content.length + (turn.toolCalls ?? []).reduce((args, call) => args + call.arguments.length, 0), 0);
+    if (used + content.length + turnChars > maxChars) turns = [];
+    used += content.length + (turns.length > 0 ? turnChars : 0);
     // Walking from the newest: the first files met are the newest ones, and the only ones that may go.
     // Her names for the files stay on the phone.
     const newest = !filesTaken && role === 'user' && attachments !== undefined && attachments.length > 0;
     if (newest) filesTaken = true;
     const files = newest ? filesToSend(attachments, maxPictures) : [];
     const withFiles = files.length > 0 ? { files } : {};
-    if (kept[0]?.role === role) kept[0] = { ...kept[0], content: `${content}\n\n${kept[0].content}`, ...withFiles };
-    else kept.unshift({ role, content, ...withFiles });
+    // Joined only as plain text: a reply that asked for tools, or an answer that has tool turns, stays whole.
+    if (turns.length === 0 && kept[0]?.role === role && !kept[0].toolCalls) kept[0] = { ...kept[0], content: `${content}\n\n${kept[0].content}`, ...withFiles };
+    else kept.unshift(...turns, { role, content, ...withFiles });
   }
-  // A conversation can't open with an answer whose question was dropped.
-  while (kept.length > 1 && kept[0].role === 'assistant') kept.shift();
+  // A conversation can't open with an answer (or a tool's answer) whose question was dropped.
+  while (kept.length > 1 && kept[0].role !== 'user') kept.shift();
   return kept;
 }
 
@@ -226,6 +310,9 @@ export function sanitizeChat(raw: unknown): Chat | null {
     // Checked again like anything stored: only https addresses, and only on a search answer.
     const sources = sanitizeSources(m.sources);
     if (sources.length > 0 && m.role === 'assistant' && message.mode === 'search') message.sources = sources;
+    // Checked again like anything stored, and only on an answer in the tools mode.
+    const toolTurns = m.role === 'assistant' && message.mode === 'tools' ? sanitizeToolTurns(m.toolTurns) : [];
+    if (toolTurns.length > 0) message.toolTurns = toolTurns;
     messages.push(message);
   }
   return {

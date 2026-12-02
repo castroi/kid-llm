@@ -47,7 +47,7 @@ function openApp(options: Options = {}) {
   // The parent can change this while the app is open.
   const settings: Settings = {
     provider: 'venice',
-    models: { chat: 'chat-model', search: 'search-model', math: 'math-model', draw: 'image-model' },
+    models: { chat: 'chat-model', search: 'search-model', math: 'math-model', draw: 'image-model', tools: '' },
     systemPrompt: '',
     childName: '',
     dailyLimit: null,

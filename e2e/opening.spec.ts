@@ -24,7 +24,7 @@ test('the opening screen is in Hebrew, right to left, and fits the width of the 
 test('every mode is a touch target a kid can hit, and tapping one selects it', async ({ page }) => {
   await page.goto('/');
   const modes = page.getByRole('group', { name: 'מצב' }).getByRole('button');
-  await expect(modes).toHaveCount(4);
+  await expect(modes).toHaveCount(5);
   for (const mode of await modes.all()) {
     const size = await mode.boundingBox();
     expect(size!.width).toBeGreaterThanOrEqual(48);

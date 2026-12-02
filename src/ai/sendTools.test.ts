@@ -4,7 +4,7 @@ import { jsonRpc, mcpServer, type Handler } from '../test/mcp';
 import { BASELINE_PROMPT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor, systemPromptFor } from './baseline';
 import { AI_PROVIDERS } from './catalog';
 import { ADAPTERS, AiError, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, type FetchLike } from './providers';
-import { MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, TOOL_EMPTY, TOOL_FAILED, TOOL_LIMIT, TOOL_REFUSED, sendChat, type ChatRequest } from './send';
+import { listTools, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, TOOL_EMPTY, TOOL_FAILED, TOOL_LIMIT, TOOL_REFUSED, sendChat, type ChatRequest } from './send';
 import type { EnabledTool } from './tools';
 
 const NOW = new Date('2026-11-15T08:00:00Z');
@@ -313,5 +313,30 @@ describe('reading tool calls from the stream', () => {
 
   it('never sends tools end-to-end encrypted', async () => {
     expect((await reasonOf(call([DONE], { tools: true, e2ee: true }))).detail).toBe('tools are not sent end-to-end encrypted');
+  });
+});
+
+describe('listTools', () => {
+  it("asks the server for its tools with the server's token only", async () => {
+    const server = mcpServer((body) => jsonRpc(body.id, { tools: [{ name: 'geocode', description: 'Find a place', inputSchema: SCHEMA }] }));
+    expect(await listTools(SERVER, ` ${TOKEN} `, { fetch: server.fetch })).toEqual([GEOCODE.spec]);
+    expect(server.seen.every((s) => (s.init.headers as Record<string, string>).Authorization === `Bearer ${TOKEN}`)).toBe(true);
+    expect(JSON.stringify(server.seen.map((s) => s.init.headers))).not.toContain(KEY);
+  });
+
+  it('refuses an address outside the tools domain without calling it', async () => {
+    const urls: string[] = [];
+    const watching: FetchLike = (url) => {
+      urls.push(url);
+      return Promise.reject(new TypeError('x'));
+    };
+    const err = await reasonOf(listTools('https://evil.example.com/mcp', '', { fetch: watching }));
+    expect(err.reason).toBe('bad-request');
+    expect(urls).toEqual([]);
+  });
+
+  it('gives up when the server takes too long', async () => {
+    const hanging: FetchLike = (_url, init) => new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    expect((await reasonOf(listTools(SERVER, '', { fetch: hanging, timeoutMs: 20 }))).reason).toBe('timeout');
   });
 });

@@ -143,7 +143,8 @@ export const MAX_ANSWER_CHARS = 200_000;
 export const MAX_TOOL_CALLS_PER_REPLY = 16;
 /** The arguments of one tool call, as JSON text. */
 export const MAX_TOOL_ARGUMENTS_CHARS = 2_000;
-const TOOL_CALL_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
+/** What a tool call's id may look like: anything else is replaced (`call_<n>`). */
+export const TOOL_CALL_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 
 /** Some providers repeat the key in an auth error; it must never reach the screen or storage. */
 function redact(text: string, apiKey: string): string {

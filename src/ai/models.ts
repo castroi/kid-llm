@@ -46,7 +46,7 @@ export interface ModelInfo {
 }
 
 /** The parent area's model fields: one per mode, and the one for attached files. */
-export type ModelField = 'chat' | 'search' | 'math' | 'draw' | 'files';
+export type ModelField = 'chat' | 'search' | 'math' | 'draw' | 'tools' | 'files';
 
 /** More models than this in one answer are not kept. */
 export const MAX_MODELS = 1_000;
@@ -146,7 +146,7 @@ export function sanitizeModels(raw: unknown, kind: ModelKind): ModelInfo[] {
 /**
  * The models a field can use: image models for drawing and text models elsewhere, only
  * models that search the web for search mode, only models that read pictures for attached
- * files. Uncensored models are offered only when `withUncensored` (a parent's own use).
+ * files, only models that can call tools for the tools mode. Uncensored models are offered only when `withUncensored` (a parent's own use).
  */
 export function modelsFor(field: ModelField, models: readonly ModelInfo[], withUncensored: boolean): ModelInfo[] {
   return models.filter(
@@ -154,6 +154,7 @@ export function modelsFor(field: ModelField, models: readonly ModelInfo[], withU
       model.kind === (field === 'draw' ? 'image' : 'text') &&
       (field !== 'search' || model.webSearch) &&
       (field !== 'files' || model.vision) &&
+      (field !== 'tools' || model.functionCalling) &&
       (withUncensored || !model.uncensored),
   );
 }

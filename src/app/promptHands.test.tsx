@@ -18,7 +18,7 @@ const ADULT = 'ADULT-ONLY-91c2: answer as to an adult.';
 
 const HERS: Settings = {
   provider: 'venice',
-  models: { chat: 'model-chat', search: 'model-search', math: 'model-math', draw: 'model-draw' },
+  models: { chat: 'model-chat', search: 'model-search', math: 'model-math', draw: 'model-draw', tools: '' },
   systemPrompt: KID,
   parentSystemPrompt: ADULT,
   childName: '',
