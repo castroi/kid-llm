@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY } from '../ai/providers';
 import { MAX_TOOL_RESULT_CHARS } from '../ai/tools';
-import { MAX_TOOL_TURNS, sanitizeChat, toolNames, toolTurnMessages, toolTurnsFrom, toProviderMessages, type StoredMessage, type ToolTurn } from './chat';
+import { TOOL_FAILED, TOOL_LIMIT, TOOL_REFUSED } from '../ai/send';
+import { MAX_TOOL_RESULTS_PER_ANSWER, MAX_TOOL_TURNS, sanitizeChat, toolNames, toolTurnMessages, toolTurnsFrom, toProviderMessages, UNKNOWN_TOOL, type StoredMessage, type ToolTurn } from './chat';
 
 let counter = 0;
 function message(role: StoredMessage['role'], text: string, extra: Partial<StoredMessage> = {}): StoredMessage {
@@ -42,6 +43,30 @@ describe('tool turns', () => {
   it('name the tools an answer used, each once', () => {
     expect(toolNames(message('assistant', 'x', { toolTurns: [GEO, ROUTE] }))).toEqual(['geocode', 'directions']);
     expect(toolNames(message('assistant', 'x'))).toEqual([]);
+  });
+
+  it('do not name a call that was refused or past the limit, which never ran; a failed one was tried', () => {
+    const turn: ToolTurn = {
+      text: '',
+      calls: [
+        { id: 'a', name: 'web_search', arguments: '{}' },
+        { id: 'b', name: UNKNOWN_TOOL, arguments: '{}' },
+        { id: 'c', name: 'directions', arguments: '{}' },
+        { id: 'd', name: 'geocode', arguments: '{}' },
+      ],
+      results: [TOOL_REFUSED, TOOL_REFUSED, TOOL_LIMIT, TOOL_FAILED],
+    };
+    expect(toolNames(message('assistant', 'x', { toolTurns: [turn] }))).toEqual(['geocode']);
+  });
+
+  it('keep the other calls when the model wrote a name no tool may have', () => {
+    const turns = toolTurnsFrom([
+      { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'functions.geocode', arguments: '{}' }, { id: 'c2', name: 'directions', arguments: '{}' }] },
+      { role: 'tool', toolCallId: 'c1', content: TOOL_REFUSED },
+      { role: 'tool', toolCallId: 'c2', content: '10:48' },
+    ]);
+    expect(turns.map((turn) => turn.calls.map((call) => call.name))).toEqual([[UNKNOWN_TOOL, 'directions']]);
+    expect(turns[0].results).toEqual([TOOL_REFUSED, '10:48']);
   });
 });
 
@@ -93,6 +118,15 @@ describe('stored tool turns', () => {
     expect(stored([GEO], { mode: 'chat' })).not.toHaveProperty('toolTurns');
     const hers = sanitizeChat({ id: 'c', createdAt: 1, messages: [{ id: 'm1', role: 'user', text: 'q', mode: 'tools', toolTurns: [GEO] }] });
     expect(hers?.messages[0]).not.toHaveProperty('toolTurns');
+  });
+
+  it('are not kept when the tools said far more than an answer needs', () => {
+    // Each result is already cut to MAX_TOOL_RESULT_CHARS; enough rounds of full results still go over.
+    const rounds = Math.ceil(MAX_TOOL_RESULTS_PER_ANSWER / MAX_TOOL_RESULT_CHARS) + 1;
+    expect(rounds).toBeLessThanOrEqual(MAX_TOOL_TURNS);
+    const full = Array.from({ length: rounds }, (_, i) => ({ ...GEO, calls: [{ ...GEO.calls[0], id: `c${i}` }], results: ['x'.repeat(MAX_TOOL_RESULT_CHARS)] }));
+    expect(stored(full)).not.toHaveProperty('toolTurns');
+    expect(stored(full.slice(0, rounds - 1))?.toolTurns).toHaveLength(rounds - 1);
   });
 
   it('are dropped whole when any round is not right', () => {

@@ -1,6 +1,7 @@
 import { isModelId } from '../ai/models';
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, TOOL_CALL_ID, type ChatMessage, type GeneratedImage, type ImageType, type ToolCall } from '../ai/providers';
 import { sanitizeSources, type Source } from '../ai/sources';
+import { TOOL_LIMIT, TOOL_REFUSED } from '../ai/send';
 import { isToolName, MAX_TOOL_RESULT_CHARS } from '../ai/tools';
 import { MODES, type ModeId } from './modes';
 import { cut } from './text';
@@ -51,6 +52,10 @@ export interface ToolTurn {
 export const MAX_TOOL_TURNS = 5;
 /** The text a model wrote before asking for tools, as it is kept. */
 const MAX_TOOL_TURN_TEXT_CHARS = 16_000;
+/** What the tools of one answer may have said all together, as it is kept; more drops them all. */
+export const MAX_TOOL_RESULTS_PER_ANSWER = 64_000;
+/** Kept in place of a name a model wrote that no tool may have: the call was refused, and the rest of the answer's tool turns stay. */
+export const UNKNOWN_TOOL = 'unknown_tool';
 
 /**
  * The rounds of tool calls in what `sendChat` returns (a reply with `toolCalls`, then one `tool`
@@ -60,7 +65,8 @@ export function toolTurnsFrom(messages: readonly ChatMessage[] | undefined): Too
   const turns: ToolTurn[] = [];
   for (const message of messages ?? []) {
     if (message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0) {
-      turns.push({ text: message.content, calls: message.toolCalls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args })), results: [] });
+      // A name no tool may have (send.ts refused that call) is kept as UNKNOWN_TOOL, so the other calls' answers are not lost.
+      turns.push({ text: message.content, calls: message.toolCalls.map(({ id, name, arguments: args }) => ({ id, name: isToolName(name) ? name : UNKNOWN_TOOL, arguments: args })), results: [] });
     } else if (message.role === 'tool' && turns.length > 0) {
       turns[turns.length - 1].results.push(message.content);
     } else {
@@ -78,9 +84,14 @@ export function toolTurnMessages(turns: readonly ToolTurn[]): ChatMessage[] {
   ]);
 }
 
-/** The tools an answer used, each name once, in the order they were first asked for. */
+/**
+ * The tools an answer used, each name once, in the order they were first asked for. A call
+ * that was refused (a tool that isn't on, a made-up name) or past the limit never ran, so its
+ * name is not among them.
+ */
 export function toolNames(message: StoredMessage): string[] {
-  return [...new Set((message.toolTurns ?? []).flatMap((turn) => turn.calls.map((call) => call.name)))];
+  const ran = (message.toolTurns ?? []).flatMap((turn) => turn.calls.filter((_, index) => turn.results[index] !== TOOL_REFUSED && turn.results[index] !== TOOL_LIMIT).map((call) => call.name));
+  return [...new Set(ran.filter((name) => name !== UNKNOWN_TOOL))];
 }
 
 /**
@@ -109,7 +120,9 @@ function sanitizeToolTurns(raw: unknown): ToolTurn[] {
     if (!results.every((result): result is string => typeof result === 'string')) return [];
     turns.push({ text: cut(text, MAX_TOOL_TURN_TEXT_CHARS), calls: kept, results: results.map((result) => cut(result, MAX_TOOL_RESULT_CHARS)) });
   }
-  return turns;
+  // Every answer is kept on the phone and in each backup; tools that said far more than an answer needs are not kept.
+  const total = turns.reduce((sum, turn) => sum + turn.results.reduce((all, result) => all + result.length, 0), 0);
+  return total > MAX_TOOL_RESULTS_PER_ANSWER ? [] : turns;
 }
 
 /** One conversation, kept whole in one record on the phone. */
