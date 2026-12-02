@@ -31,6 +31,15 @@ export const MAX_TOKEN_CHARS = 500;
 export const MAX_SERVER_URL_CHARS = 300;
 /** Pages of `tools/list` read at most. */
 const MAX_LIST_PAGES = 5;
+/** "Load tools", from the first request to the last page. */
+export const LIST_TIMEOUT_MS = 30_000;
+/** Tools offered to the model in one call, and their definitions as JSON all together: each one goes with every request. */
+export const MAX_TOOLS_OFFERED = 20;
+export const MAX_TOOLS_OFFERED_CHARS = 40_000;
+/** One text the model puts into a tool call (a place, a stop): enough for a name, too short for a conversation. */
+export const MAX_ARGUMENT_TEXT_CHARS = 200;
+/** Values in one list argument. */
+export const MAX_ARGUMENT_LIST = 10;
 
 /** A tool as it is stored and offered to a model. */
 export interface ToolSpec {
@@ -71,11 +80,27 @@ export function toolServerUrl(raw: unknown): string | null {
   return url.href;
 }
 
-/** Text from a server as it may be shown or sent: no control characters, cut to `max`. */
-function cleanText(value: unknown, max: number): string {
+/**
+ * Characters taken out of anything a server or a model wrote before it is shown or sent:
+ * control characters (but tab and new line), direction marks that could reorder what the
+ * parent area shows, zero-width characters, and Unicode tag characters, which are invisible
+ * and have been used to hide instructions for AI models.
+ */
+// eslint-disable-next-line no-control-regex
+const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f؜᠎​-‏‪-‮⁠-⁩﻿\u{e0000}-\u{e007f}]/gu;
+
+/** Text as it may be shown or sent: no hidden characters, cut to `max`. */
+export function cleanText(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
-  // eslint-disable-next-line no-control-regex
-  return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‎‏‪-‮⁦-⁩]/g, '').slice(0, max);
+  return value.replace(HIDDEN, '').slice(0, max);
+}
+
+/** A JSON value with every text in it cleaned (keys and values); deeper than 20 levels is cut. */
+function cleanJson(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return cleanText(value, MAX_TOOL_SCHEMA_CHARS);
+  if (depth > 20 || value === null || typeof value !== 'object') return typeof value === 'object' ? null : value;
+  if (Array.isArray(value)) return value.map((item) => cleanJson(item, depth + 1));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [cleanText(key, 200), cleanJson(item, depth + 1)]));
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -95,7 +120,7 @@ export function sanitizeTool(raw: unknown): ToolSpec | null {
     return null;
   }
   if (json.length > MAX_TOOL_SCHEMA_CHARS) return null;
-  return { name, description: cleanText(description, MAX_TOOL_DESCRIPTION_CHARS).trim(), parameters: JSON.parse(json) as Record<string, unknown> };
+  return { name, description: cleanText(description, MAX_TOOL_DESCRIPTION_CHARS).trim(), parameters: cleanJson(JSON.parse(json)) as Record<string, unknown> };
 }
 
 /** A list of tools as it may be kept: each cleaned, each name once, at most `MAX_TOOLS_PER_SERVER`. */
@@ -130,50 +155,92 @@ export function toolResultText(result: unknown): string {
   return cleanText(text, MAX_TOOL_RESULT_CHARS);
 }
 
+/** A value the model may put into a tool call: a short text, a number, true or false, or null. */
+function plainValue(value: unknown): boolean {
+  if (typeof value === 'string') return value.length <= MAX_ARGUMENT_TEXT_CHARS;
+  if (typeof value === 'number') return Number.isFinite(value);
+  return typeof value === 'boolean' || value === null;
+}
+
+/**
+ * The arguments the model wrote, if a tool may be called with them: a JSON object of only the
+ * properties the tool's schema declares, each a plain value (`plainValue`) or a short list of
+ * them, with every text cleaned. null otherwise. A tool result could tell the model to put her
+ * conversation into an argument; nothing that long or that shaped gets out.
+ */
+export function limitArguments(args: unknown, parameters: Record<string, unknown>): Record<string, unknown> | null {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return null;
+  const declared = record(parameters.properties);
+  const limited: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(args)) {
+    if (!Object.hasOwn(declared, key)) return null;
+    if (Array.isArray(value)) {
+      if (value.length > MAX_ARGUMENT_LIST || !value.every(plainValue)) return null;
+      limited[key] = value.map((item: unknown) => (typeof item === 'string' ? cleanText(item, MAX_ARGUMENT_TEXT_CHARS) : item));
+    } else {
+      if (!plainValue(value)) return null;
+      limited[key] = typeof value === 'string' ? cleanText(value, MAX_ARGUMENT_TEXT_CHARS) : value;
+    }
+  }
+  return limited;
+}
+
 /** The kind of failure only ("TypeError"), never its text. */
 function errorName(err: unknown): string {
   return err instanceof Error ? err.name : 'Error';
 }
 
-/** Reads at most `max` characters of a response. */
-async function readLimited(response: Response, max: number): Promise<string> {
-  if (!response.body) return '';
+/** The JSON-RPC answer with this id among the messages in one piece of text, or null. */
+function answerIn(candidate: string, id: number): Record<string, unknown> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(candidate);
+  } catch {
+    return null;
+  }
+  for (const message of Array.isArray(parsed) ? parsed : [parsed]) {
+    const value = record(message);
+    if (value.id === id) return value;
+  }
+  return null;
+}
+
+/**
+ * Reads the answer with this id: from a JSON body, or from an event stream, where it stops as
+ * soon as the answer has come (a server may keep the stream open after it). Never more than
+ * `MAX_MCP_BODY_CHARS`; null when the answer isn't there.
+ */
+async function readAnswer(response: Response, id: number): Promise<Record<string, unknown> | null> {
+  if (!response.body) return null;
+  const stream = (response.headers.get('content-type') ?? '').includes('text/event-stream');
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let text = '';
+  let read = 0;
   try {
-    while (text.length <= max) {
+    for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
+      if (!done) {
+        const piece = decoder.decode(value, { stream: true });
+        read += piece.length;
+        text += piece;
+        if (read > MAX_MCP_BODY_CHARS) throw new AiError('bad-response', 'tool server: answer too long');
+      }
+      if (stream) {
+        // Whole lines only; the last one may still be coming, unless the stream ended.
+        const lines = text.split('\n');
+        text = done ? '' : (lines.pop() ?? '');
+        for (const line of lines) {
+          if (!line.startsWith('data:')) continue;
+          const answer = answerIn(line.slice(5).trim(), id);
+          if (answer) return answer;
+        }
+      }
+      if (done) return stream ? null : answerIn(text, id);
     }
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-  return text;
-}
-
-/** The JSON-RPC answer with this id, from a JSON body or from an event stream ("data:" lines). */
-function answerFrom(text: string, contentType: string, id: number): Record<string, unknown> | null {
-  const candidates = contentType.includes('text/event-stream')
-    ? text
-        .split('\n')
-        .filter((line) => line.startsWith('data:'))
-        .map((line) => line.slice(5).trim())
-    : [text];
-  for (const candidate of candidates) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(candidate);
-    } catch {
-      continue;
-    }
-    for (const message of Array.isArray(parsed) ? parsed : [parsed]) {
-      const value = record(message);
-      if (value.id === id) return value;
-    }
-  }
-  return null;
 }
 
 /**
@@ -193,7 +260,10 @@ export class McpSession {
     private readonly url: string,
     private readonly token: string,
     private readonly fetchFn: FetchLike,
-  ) {}
+  ) {
+    // Checked again here, not only when the address was saved, so no other path can reach elsewhere.
+    if (toolServerUrl(url) !== url) throw new AiError('bad-request', 'tool server: address not allowed');
+  }
 
   private headers(): Record<string, string> {
     return {
@@ -231,19 +301,19 @@ export class McpSession {
     const response = await this.post({ jsonrpc: '2.0', id, method, params }, signal);
     const session = response.headers.get('mcp-session-id');
     if (session && /^[\x21-\x7e]{1,200}$/.test(session)) this.sessionId = session;
-    let text: string;
+    let answer: Record<string, unknown> | null;
     try {
-      text = await readLimited(response, MAX_MCP_BODY_CHARS);
+      answer = await readAnswer(response, id);
     } catch (err) {
-      if (signal.aborted) throw err;
+      if (signal.aborted || err instanceof AiError) throw err;
       throw new AiError('network', `tool server: ${errorName(err)}`);
     }
-    if (text.length > MAX_MCP_BODY_CHARS) throw new AiError('bad-response', 'tool server: answer too long');
-    const answer = answerFrom(text, response.headers.get('content-type') ?? '', id);
     if (!answer) throw new AiError('bad-response', `tool server: no answer to ${method}`);
     if (answer.error !== undefined) {
-      const message = cleanText(record(answer.error).message, 200);
-      throw new AiError('bad-request', this.redact(`tool server: ${method} failed${message ? `: ${message}` : ''}`));
+      // The token is taken out of the whole message first, so cutting it can't leave part of the token.
+      const raw = record(answer.error).message;
+      const message = cleanText(typeof raw === 'string' ? this.redact(raw) : '', 200);
+      throw new AiError('bad-request', `tool server: ${method} failed${message ? `: ${message}` : ''}`);
     }
     return record(answer.result);
   }
@@ -263,8 +333,24 @@ export class McpSession {
     return this.ready;
   }
 
-  /** The server's tools, cleaned (`sanitizeTools`). */
-  async listTools(signal: AbortSignal): Promise<ToolSpec[]> {
+  /** The server's tools, cleaned (`sanitizeTools`), within `timeoutMs` from start to the last page. */
+  async listTools(outer: AbortSignal, timeoutMs = LIST_TIMEOUT_MS): Promise<ToolSpec[]> {
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    outer.addEventListener('abort', stop);
+    const timer = setTimeout(stop, timeoutMs);
+    try {
+      return await this.listAll(controller.signal);
+    } catch (err) {
+      if (!outer.aborted && controller.signal.aborted) throw new AiError('timeout', 'tool server: no list in time');
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      outer.removeEventListener('abort', stop);
+    }
+  }
+
+  private async listAll(signal: AbortSignal): Promise<ToolSpec[]> {
     await this.connect(signal);
     const all: unknown[] = [];
     let cursor: string | undefined;

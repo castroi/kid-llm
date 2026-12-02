@@ -2,7 +2,7 @@ import { imagePromptFor, systemPromptFor } from './baseline';
 import type { AiProviderId } from './catalog';
 import type { ModelInfo } from './models';
 import { ADAPTERS, AiError, type ChatMessage, type ChatResult, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
-import { McpSession, type EnabledTool } from './tools';
+import { cleanText, limitArguments, McpSession, type EnabledTool } from './tools';
 
 /**
  * The only way the app calls a provider. It applies the timeout, tells her "עצירה" from
@@ -165,11 +165,15 @@ export interface ChatAnswer extends ChatResult {
 export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   const apiKey = usableKey(req.apiKey);
   // A search call never carries a file or a tool's answer: what goes into a search also reaches a search engine.
-  const messages: ChatMessage[] = req.webSearch === true ? req.messages.filter((m) => m.role !== 'tool').map(({ role, content }) => ({ role, content })) : req.messages;
+  const asGiven: ChatMessage[] = req.webSearch === true ? req.messages.filter((m) => m.role !== 'tool').map(({ role, content }) => ({ role, content })) : req.messages;
   // Only her messages carry files (an answer's are never sent), so only hers bring the lines about files.
-  const withFile = messages.some((message) => message.role === 'user' && (message.files ?? []).length > 0);
+  const withFile = asGiven.some((message) => message.role === 'user' && (message.files ?? []).length > 0);
   const tools = req.webSearch === true || withFile ? [] : (req.tools ?? []);
   const withTools = tools.length > 0;
+  // Earlier tool turns go only with a call that offers tools, and so with the lines about tool
+  // results: elsewhere a tool's text would reach the model without them. Their text before the
+  // tool call is also in the answer that followed, so nothing she saw is lost.
+  const messages = withTools ? asGiven : asGiven.filter((m) => m.role !== 'tool' && (m.toolCalls ?? []).length === 0);
   // One switch picks the built-in lines and the written ones, so a child's call can't carry
   // what was written for a parent, and a parent's can't carry what was written for her.
   const kidUse = req.kidUse !== false;
@@ -232,37 +236,40 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
 
 /**
  * Calls one tool the model asked for, and returns what the model gets back: the tool's answer,
- * or a fixed line when the call is refused (a tool that is not on, arguments that are not a
- * JSON object) or fails. Only her "עצירה" ends the whole answer.
+ * or a fixed line when the call is refused (a tool that is not on, arguments that are not
+ * what the tool takes: `limitArguments`) or fails. Only her "עצירה" ends the whole answer.
  */
 async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: Map<string, McpSession>, fetchFn: FetchLike, req: ChatRequest, problems: string[]): Promise<string> {
+  // The model wrote this name: cleaned before the parent area shows it.
+  const name = cleanText(call.name, 64);
   const tool = tools.find((t) => t.spec.name === call.name);
   if (!tool) {
-    problems.push(`asked for a tool that is not on: ${call.name}`);
+    problems.push(`asked for a tool that is not on: ${name}`);
     return TOOL_REFUSED;
   }
-  let args: unknown;
+  let parsed: unknown;
   try {
-    args = call.arguments.trim() === '' ? {} : JSON.parse(call.arguments);
+    parsed = call.arguments.trim() === '' ? {} : JSON.parse(call.arguments);
   } catch {
-    args = null;
+    parsed = null;
   }
-  if (!args || typeof args !== 'object' || Array.isArray(args)) {
-    problems.push(`${call.name}: arguments are not a JSON object`);
+  const args = limitArguments(parsed, tool.spec.parameters);
+  if (!args) {
+    problems.push(`${name}: arguments are not what the tool takes`);
     return TOOL_REFUSED;
   }
-  let session = sessions.get(tool.server);
-  if (!session) {
-    session = new McpSession(tool.server, tool.token, fetchFn);
-    sessions.set(tool.server, session);
-  }
-  const running = session;
   try {
-    const answer = await withDeadline(req.signal, req.toolTimeoutMs ?? TOOL_TIMEOUT_MS, (signal) => running.callTool(call.name, args as Record<string, unknown>, signal));
+    let session = sessions.get(tool.server);
+    if (!session) {
+      session = new McpSession(tool.server, tool.token, fetchFn);
+      sessions.set(tool.server, session);
+    }
+    const running = session;
+    const answer = await withDeadline(req.signal, req.toolTimeoutMs ?? TOOL_TIMEOUT_MS, (signal) => running.callTool(tool.spec.name, args, signal));
     return answer.trim() === '' ? TOOL_EMPTY : answer;
   } catch (err) {
     if (err instanceof AiError && err.reason === 'cancelled') throw err;
-    problems.push(`${call.name}: ${err instanceof AiError ? `${err.reason} ${err.detail}`.trim() : 'failed'}`);
+    problems.push(`${name}: ${err instanceof AiError ? `${err.reason} ${err.detail}`.trim() : 'failed'}`);
     return TOOL_FAILED;
   }
 }

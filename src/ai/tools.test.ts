@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { jsonRpc, mcpServer } from '../test/mcp';
 import { AiError, SAFE_FETCH, type FetchLike } from './providers';
 import {
+  cleanText,
+  limitArguments,
+  MAX_ARGUMENT_LIST,
+  MAX_ARGUMENT_TEXT_CHARS,
   MAX_MCP_BODY_CHARS,
   MAX_TOOL_DESCRIPTION_CHARS,
   MAX_TOOL_RESULT_CHARS,
@@ -40,6 +44,16 @@ describe('toolServerUrl', () => {
   it('accepts https addresses on a subdomain of the tools domain, as given', () => {
     expect(toolServerUrl(SERVER)).toBe(SERVER);
     expect(toolServerUrl(' https://Weather.Tools.castro.ai/ ')).toBe('https://weather.tools.castro.ai/');
+  });
+
+  it('keeps every odd spelling of an address inside the tools domain, or refuses it', () => {
+    for (const odd of ['https://transit.castro.ai./mcp', 'https://transit.castro.ai%2e/mcp', 'https://a..castro.ai/mcp', 'https://xn--.castro.ai/mcp']) {
+      expect(toolServerUrl(odd), odd).toBeNull();
+    }
+    for (const odd of ['https://transit.castro.ai\\@evil.com/mcp', 'https://TRANSIT.CASTRO.AI:443/mcp', 'https://שלום.castro.ai/mcp', 'https://1.2.3.4.castro.ai/mcp']) {
+      const url = toolServerUrl(odd);
+      if (url !== null) expect(new URL(url).hostname.endsWith('.castro.ai'), odd).toBe(true);
+    }
   });
 
   it('refuses anything the CSP would block, or that could carry more than an address', () => {
@@ -96,6 +110,48 @@ describe('sanitizeTools', () => {
     expect(sanitizeTools(many)).toHaveLength(MAX_TOOLS_PER_SERVER);
     expect(sanitizeTools([{ name: 'a', inputSchema: SCHEMA }, { name: 'a', description: 'again', inputSchema: SCHEMA }, { name: 'bad' }]).map((t) => t.description)).toEqual(['']);
     expect(sanitizeTools('nope')).toEqual([]);
+  });
+});
+
+describe('cleanText', () => {
+  it('takes out control, direction, zero-width and tag characters, and keeps Hebrew, tabs and new lines', () => {
+    const hidden = '\u200b\u200d\ufeff\u061c\u2066\u0085' + String.fromCodePoint(0xe0041, 0xe0042);
+    expect(cleanText(`תחנה${hidden} חיפה\tמרכז\n`, 100)).toBe('תחנה חיפה\tמרכז\n');
+    expect(cleanText(7, 10)).toBe('');
+  });
+
+  it('cleans every text in a schema, not only the description', () => {
+    const tool = sanitizeTool({ name: 'g', inputSchema: { type: 'object', properties: { q: { type: 'string', description: 'place\u200b' + String.fromCodePoint(0xe0049) } } } });
+    expect(tool?.parameters).toEqual({ type: 'object', properties: { q: { type: 'string', description: 'place' } } });
+  });
+});
+
+describe('limitArguments', () => {
+  const schema = { type: 'object', properties: { query: { type: 'string' }, max: { type: 'number' }, stops: { type: 'array' }, ok: { type: 'boolean' } } };
+
+  it('keeps declared plain values and short lists, cleaned', () => {
+    expect(limitArguments({ query: 'חיפה\u200b', max: 3, ok: true, stops: ['a', 1, null] }, schema)).toEqual({ query: 'חיפה', max: 3, ok: true, stops: ['a', 1, null] });
+    expect(limitArguments({}, schema)).toEqual({});
+    expect(limitArguments({}, { type: 'object' })).toEqual({});
+  });
+
+  it('refuses anything else, so her conversation cannot be put into a call', () => {
+    for (const bad of [
+      null,
+      [1],
+      'text',
+      { other: 'x' },
+      { query: 'x'.repeat(MAX_ARGUMENT_TEXT_CHARS + 1) },
+      { query: { nested: 'x' } },
+      { stops: Array.from({ length: MAX_ARGUMENT_LIST + 1 }, () => 'a') },
+      { stops: [['a']] },
+      { stops: ['x'.repeat(MAX_ARGUMENT_TEXT_CHARS + 1)] },
+      { max: Number.NaN },
+    ]) {
+      expect(limitArguments(bad, schema), JSON.stringify(bad)).toBeNull();
+    }
+    expect(limitArguments({ query: 'a' }, { type: 'object' })).toBeNull();
+    expect(limitArguments({ toString: 'a' }, schema)).toBeNull();
   });
 });
 
@@ -180,6 +236,42 @@ describe('McpSession', () => {
       expect(err.reason).toBe(reason);
       expect(err.detail).toBe(`tool server: ${status}`);
     }
+  });
+
+  it('never leaves part of the token in an error, even where the message is cut', async () => {
+    for (const at of [0, 150, 190, 195, 199]) {
+      const rpc = mcpServer((body) => new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: 1, message: `${'x'.repeat(at)}${TOKEN} more` } }), { status: 200 }));
+      const err = await failureOf(new McpSession(SERVER, TOKEN, rpc.fetch).callTool('geocode', {}, signal()));
+      expect(err.detail, String(at)).not.toContain(TOKEN.slice(0, 4));
+    }
+  });
+
+  it('takes the answer from an event stream the server keeps open', async () => {
+    const encoder = new TextEncoder();
+    const open = mcpServer(
+      (body) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'here' }] } })}\n`));
+              // never closed
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+    );
+    expect(await new McpSession(SERVER, '', open.fetch).callTool('directions', {}, signal())).toBe('here');
+  });
+
+  it('gives up loading the list when the server takes too long', async () => {
+    const hanging: FetchLike = (_url, init) => new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    const err = await failureOf(new McpSession(SERVER, '', hanging).listTools(signal(), 20));
+    expect(err.reason).toBe('timeout');
+  });
+
+  it('refuses to be made for an address outside the tools domain', () => {
+    expect(() => new McpSession('https://evil.example.com/mcp', '', () => Promise.reject(new Error('never')))).toThrow(AiError);
+    expect(() => new McpSession('https://transit.castro.ai./mcp', '', () => Promise.reject(new Error('never')))).toThrow(AiError);
   });
 
   it('fails on no answer, an answer to another request, an unreadable or a far too long answer', async () => {

@@ -1,6 +1,6 @@
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
 import { looksUncensored, MAX_LISTED_IMAGES } from '../ai/models';
-import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
+import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
 import { MAX_PICTURES } from '../core/attachment';
 import { MODES, type ModeId } from '../core/modes';
 import { cut } from '../core/text';
@@ -231,14 +231,20 @@ export function canCallTools(model: string, settings: Settings): boolean {
 
 /**
  * The tools a call to `model` may offer: those the parent turned on, each with its server and
- * token, each name once (the first server wins). None when the model can't call tools.
+ * token, each name once (the first server wins), at most `MAX_TOOLS_OFFERED` and
+ * `MAX_TOOLS_OFFERED_CHARS` of definitions, in the order of the servers. None when the model
+ * can't call tools.
  */
 export function toolsFor(model: string, settings: Settings): EnabledTool[] {
   if (!canCallTools(model, settings)) return [];
   const tools: EnabledTool[] = [];
+  let size = 0;
   for (const server of settings.toolServers ?? []) {
     for (const spec of server.tools) {
       if (!server.on.includes(spec.name) || tools.some((tool) => tool.spec.name === spec.name)) continue;
+      const length = JSON.stringify(spec).length;
+      if (tools.length >= MAX_TOOLS_OFFERED || size + length > MAX_TOOLS_OFFERED_CHARS) return tools;
+      size += length;
       tools.push({ server: server.url, token: server.token ?? '', spec });
     }
   }

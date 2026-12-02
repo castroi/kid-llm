@@ -376,6 +376,12 @@ describe('tool servers', () => {
     ]);
   });
 
+  it('offer at most 20 tools to one call', () => {
+    const tools = Array.from({ length: 30 }, (_, i) => ({ name: `t${i}`, description: '', parameters: SCHEMA }));
+    const settings: Settings = { ...WITH_TOOLS, toolServers: [{ url: 'https://many.castro.ai/mcp', tools, on: tools.map((t) => t.name) }] };
+    expect(toolsFor('tool-model', settings)).toHaveLength(20);
+  });
+
   it('keep the tool-calling tags only for models that are chosen', () => {
     expect(sanitizeSettings({ ...WITH_TOOLS, functionCalling: ['tool-model', 'not-chosen', 'tool-model'] }).functionCalling).toEqual(['tool-model']);
   });
