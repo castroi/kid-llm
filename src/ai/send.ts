@@ -1,7 +1,8 @@
 import { imagePromptFor, systemPromptFor } from './baseline';
 import type { AiProviderId } from './catalog';
 import type { ModelInfo } from './models';
-import { ADAPTERS, AiError, type ChatMessage, type ChatResult, type FetchLike, type GeneratedImage } from './providers';
+import { ADAPTERS, AiError, type ChatMessage, type ChatResult, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
+import { McpSession, type EnabledTool } from './tools';
 
 /**
  * The only way the app calls a provider. It applies the timeout, tells her "עצירה" from
@@ -27,6 +28,18 @@ export const CHECK_TIMEOUT_MS = 20_000;
 export const MODELS_TIMEOUT_MS = 20_000;
 /** A picture arrives whole, with nothing in between; this is the longest she waits for one. */
 export const IMAGE_TIMEOUT_MS = 120_000;
+/** One tool call, from asking the server to its whole answer. */
+export const TOOL_TIMEOUT_MS = 20_000;
+/** Rounds of tool calls in one answer; after them the model answers with what it has. */
+export const MAX_TOOL_ROUNDS = 4;
+/** Tool calls run in one round; the model gets the limit line for the rest. */
+export const MAX_TOOL_CALLS_PER_ROUND = 4;
+
+/** What the model gets instead of a tool's answer. Fixed lines: nothing of a server's error reaches the model or her. */
+export const TOOL_REFUSED = 'This tool call was not allowed. Answer without it.';
+export const TOOL_FAILED = 'The tool failed and gave no answer. Answer without it.';
+export const TOOL_EMPTY = 'The tool found nothing.';
+export const TOOL_LIMIT = 'No more tool calls are allowed for this answer. Answer with what you have.';
 
 const defaultFetch: FetchLike = (url, init) => fetch(url, init);
 
@@ -112,6 +125,13 @@ export interface ChatRequest {
    * files with E2EE, so those go as ordinary calls to the same enclave (TEE).
    */
   e2ee?: boolean;
+  /**
+   * The tools mode: the tools the parent turned on, each with its server (src/ai/tools.ts).
+   * Sent with every request of the answer; never with a search call or a call with a file,
+   * and a call with tools is never end-to-end encrypted.
+   */
+  tools?: EnabledTool[];
+  toolTimeoutMs?: number;
   /** Called with each piece of the answer as it arrives, so she sees it being written. */
   onDelta: (text: string) => void;
   /** Her "עצירה". The pieces already given to onDelta stay hers to keep. */
@@ -123,41 +143,128 @@ export interface ChatRequest {
   noTextTimeoutMs?: number;
 }
 
+/** What `sendChat` returns: the answer, and in the tools mode what was asked of tools on the way. */
+export interface ChatAnswer extends ChatResult {
+  /**
+   * The tools mode: every reply that asked for tools and every tool's answer, in order (roles
+   * `assistant` with `toolCalls`, and `tool`). Kept with the answer so a follow-up has them.
+   * Absent when no tool was asked for.
+   */
+  toolTurns?: ChatMessage[];
+  /** Why a tool call was refused or failed, for the parent area only: never stored or logged. */
+  toolProblems?: string[];
+}
+
 /**
  * Sends the conversation to the provider the parent picked and streams the answer back.
+ * In the tools mode, when the model asks for tools the phone calls them (src/ai/tools.ts),
+ * adds their answers and asks again: at most `MAX_TOOL_ROUNDS` rounds.
  * Throws AiError with a reason the UI can explain; after a stop, a timeout or a dropped
  * connection the pieces already delivered are a partial answer the UI may keep.
  */
-export async function sendChat(req: ChatRequest): Promise<ChatResult> {
+export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   const apiKey = usableKey(req.apiKey);
-  // A search call never carries a file: what goes into a search also reaches a search engine.
-  const messages: ChatMessage[] = req.webSearch === true ? req.messages.map(({ role, content }) => ({ role, content })) : req.messages;
+  // A search call never carries a file or a tool's answer: what goes into a search also reaches a search engine.
+  const messages: ChatMessage[] = req.webSearch === true ? req.messages.filter((m) => m.role !== 'tool').map(({ role, content }) => ({ role, content })) : req.messages;
   // Only her messages carry files (an answer's are never sent), so only hers bring the lines about files.
   const withFile = messages.some((message) => message.role === 'user' && (message.files ?? []).length > 0);
+  const tools = req.webSearch === true || withFile ? [] : (req.tools ?? []);
+  const withTools = tools.length > 0;
   // One switch picks the built-in lines and the written ones, so a child's call can't carry
   // what was written for a parent, and a parent's can't carry what was written for her.
   const kidUse = req.kidUse !== false;
   const written = kidUse ? req.systemPrompt : (req.parentSystemPrompt ?? '');
-  const work = (signal: AbortSignal, alive: () => void, progress: () => void) =>
-    ADAPTERS[req.provider].streamChat({
-      model: req.model,
-      systemPrompt: systemPromptFor(written, req.webSearch === true, withFile, kidUse, req.now ?? new Date()),
-      messages,
-      apiKey,
-      webSearch: req.webSearch === true,
-      e2ee: req.e2ee === true && req.webSearch !== true && !withFile,
-      signal,
-      fetch: req.fetch ?? defaultFetch,
-      onDelta: (text) => {
-        progress();
-        req.onDelta(text);
-      },
-      onAlive: alive,
-    });
-  const result = await withDeadline(req.signal, req.idleTimeoutMs ?? CHAT_IDLE_TIMEOUT_MS, work, req.noTextTimeoutMs ?? CHAT_NO_TEXT_TIMEOUT_MS);
-  if (result.finishReason === 'content_filter') throw new AiError('refused');
-  if (result.text === '') throw new AiError('bad-response', 'no answer text');
-  return result;
+  const systemPrompt = systemPromptFor(written, req.webSearch === true, withFile, kidUse, req.now ?? new Date(), withTools);
+  const fetchFn = req.fetch ?? defaultFetch;
+  const ask = (conversation: ChatMessage[]) => {
+    const work = (signal: AbortSignal, alive: () => void, progress: () => void) =>
+      ADAPTERS[req.provider].streamChat({
+        model: req.model,
+        systemPrompt,
+        messages: conversation,
+        apiKey,
+        webSearch: req.webSearch === true,
+        // The phone reads and calls tools itself, so a call with tools is never encrypted.
+        e2ee: req.e2ee === true && req.webSearch !== true && !withFile && !withTools,
+        ...(withTools ? { tools: tools.map((tool) => tool.spec) } : {}),
+        signal,
+        fetch: fetchFn,
+        onDelta: (text) => {
+          progress();
+          req.onDelta(text);
+        },
+        onAlive: alive,
+      });
+    return withDeadline(req.signal, req.idleTimeoutMs ?? CHAT_IDLE_TIMEOUT_MS, work, req.noTextTimeoutMs ?? CHAT_NO_TEXT_TIMEOUT_MS);
+  };
+
+  const conversation = [...messages];
+  const turns: ChatMessage[] = [];
+  const problems: string[] = [];
+  const sessions = new Map<string, McpSession>();
+  let text = '';
+  // Each pass asks the model once; with tools, at most MAX_TOOL_ROUNDS rounds run, and one more
+  // pass gets the limit line. The tools stay offered on every pass, so the request stays valid.
+  for (let pass = 0; ; pass++) {
+    const result = await ask(conversation);
+    if (result.finishReason === 'content_filter') throw new AiError('refused');
+    text += result.text;
+    const calls = withTools ? (result.toolCalls ?? []) : [];
+    if (calls.length === 0 || pass > MAX_TOOL_ROUNDS) {
+      if (text === '') throw new AiError('bad-response', calls.length > 0 ? 'still asking for tools after the limit' : 'no answer text');
+      const { toolCalls: _asked, ...answer } = result;
+      void _asked;
+      return { ...answer, text, ...(turns.length > 0 ? { toolTurns: turns } : {}), ...(problems.length > 0 ? { toolProblems: problems } : {}) };
+    }
+    const runs = pass < MAX_TOOL_ROUNDS;
+    const answers = await Promise.all(
+      calls.map(async (call, index): Promise<ChatMessage> => ({
+        role: 'tool',
+        toolCallId: call.id,
+        content: runs && index < MAX_TOOL_CALLS_PER_ROUND ? await runTool(call, tools, sessions, fetchFn, req, problems) : TOOL_LIMIT,
+      })),
+    );
+    const asked: ChatMessage = { role: 'assistant', content: result.text, toolCalls: calls };
+    conversation.push(asked, ...answers);
+    turns.push(asked, ...answers);
+  }
+}
+
+/**
+ * Calls one tool the model asked for, and returns what the model gets back: the tool's answer,
+ * or a fixed line when the call is refused (a tool that is not on, arguments that are not a
+ * JSON object) or fails. Only her "עצירה" ends the whole answer.
+ */
+async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: Map<string, McpSession>, fetchFn: FetchLike, req: ChatRequest, problems: string[]): Promise<string> {
+  const tool = tools.find((t) => t.spec.name === call.name);
+  if (!tool) {
+    problems.push(`asked for a tool that is not on: ${call.name}`);
+    return TOOL_REFUSED;
+  }
+  let args: unknown;
+  try {
+    args = call.arguments.trim() === '' ? {} : JSON.parse(call.arguments);
+  } catch {
+    args = null;
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    problems.push(`${call.name}: arguments are not a JSON object`);
+    return TOOL_REFUSED;
+  }
+  let session = sessions.get(tool.server);
+  if (!session) {
+    session = new McpSession(tool.server, tool.token, fetchFn);
+    sessions.set(tool.server, session);
+  }
+  const running = session;
+  try {
+    const answer = await withDeadline(req.signal, req.toolTimeoutMs ?? TOOL_TIMEOUT_MS, (signal) => running.callTool(call.name, args as Record<string, unknown>, signal));
+    return answer.trim() === '' ? TOOL_EMPTY : answer;
+  } catch (err) {
+    if (err instanceof AiError && err.reason === 'cancelled') throw err;
+    problems.push(`${call.name}: ${err instanceof AiError ? `${err.reason} ${err.detail}`.trim() : 'failed'}`);
+    return TOOL_FAILED;
+  }
 }
 
 export interface ImageRequest {

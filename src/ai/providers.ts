@@ -5,6 +5,7 @@ import { sanitizeModels, type ModelInfo, type ModelKind } from './models';
 import { sanitizeSources, type Source } from './sources';
 import { LineTooLongError, sseData } from './sse';
 import { checkQuote } from './tdxQuote';
+import type { ToolSpec } from './tools';
 
 /**
  * One adapter per provider: how to ask for a chat answer and how to check a key.
@@ -48,12 +49,24 @@ export class AiError extends Error {
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
+/** A tool the model asked for: its name and its arguments as the JSON text the model wrote. */
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
 /** One turn of the conversation, as it is sent to the provider. */
 export interface ChatMessage {
-  role: 'user' | 'assistant';
+  /** `tool`: what a tool answered to the call `toolCallId` (tools mode only). */
+  role: 'user' | 'assistant' | 'tool';
   content: string;
   /** The pictures and documents she attached to this message, numbered (src/ai/files.ts). Only on a message of hers. */
   files?: SentFile[];
+  /** On an answer: the tools it asked for, before the text that came after their results. */
+  toolCalls?: ToolCall[];
+  /** On a tool's answer: which call it answers. */
+  toolCallId?: string;
 }
 
 export interface ChatCall {
@@ -73,6 +86,8 @@ export interface ChatCall {
    * Never together with `webSearch` or a file (send.ts decides).
    */
   e2ee: boolean;
+  /** The tools the model may ask for (tools mode). Never together with `webSearch`, a file or `e2ee` (send.ts decides). */
+  tools?: ToolSpec[];
   /** Called with each piece of the answer as it arrives. */
   onDelta: (text: string) => void;
   /** Called whenever the provider sends anything, also while a model thinks before it writes. */
@@ -86,6 +101,8 @@ export interface ChatResult {
   finishReason: string | null;
   /** Search mode only: the websites the answer was drawn from, when the provider named any (src/ai/sources.ts). */
   sources?: Source[];
+  /** The tools the model asked for in this reply, when it asked for any; the phone calls them (src/ai/send.ts). */
+  toolCalls?: ToolCall[];
 }
 
 /** A picture as it came from the provider and as it is kept on the phone. */
@@ -121,6 +138,12 @@ export interface ProviderAdapter {
 
 /** Far above any real answer; stops a runaway stream from filling the phone's memory. */
 export const MAX_ANSWER_CHARS = 200_000;
+
+/** Tool calls kept from one reply; send.ts calls fewer and refuses the rest. More than this ends the answer. */
+export const MAX_TOOL_CALLS_PER_REPLY = 16;
+/** The arguments of one tool call, as JSON text. */
+export const MAX_TOOL_ARGUMENTS_CHARS = 16_000;
+const TOOL_CALL_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 
 /** Some providers repeat the key in an auth error; it must never reach the screen or storage. */
 function redact(text: string, apiKey: string): string {
@@ -235,7 +258,7 @@ function headers(apiKey: string, json: boolean): Record<string, string> {
 
 interface StreamChunk {
   error?: unknown;
-  choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[];
+  choices?: { delta?: { content?: unknown; tool_calls?: unknown }; finish_reason?: unknown }[];
   /** Venice: the pages a web search found, in `web_search_citations` (its docs: "in the first chunk of a streaming result"). */
   venice_parameters?: { web_search_citations?: unknown } | null;
 }
@@ -249,6 +272,8 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
   let text = '';
   let finishReason: string | null = null;
   let sources: Source[] = [];
+  // Tool calls arrive in pieces, each piece naming the call by its index.
+  const calls: ToolCall[] = [];
   // An exception from the screen's own code is not a network failure; it passes through as it is.
   const fromCaller: { thrown: boolean; error?: unknown } = { thrown: false };
   try {
@@ -269,6 +294,7 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
       if (webSearch && sources.length === 0) sources = sanitizeSources(chunk?.venice_parameters?.web_search_citations);
       const choice = chunk?.choices?.[0];
       if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason;
+      collectToolCalls(calls, choice?.delta?.tool_calls);
       const content = choice?.delta?.content;
       const delta = typeof content === 'string' && content && decrypt ? decrypt(content) : content;
       if (typeof delta === 'string' && delta) {
@@ -290,7 +316,30 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
     if (err instanceof LineTooLongError) throw new AiError('bad-response', 'line too long');
     throw new AiError('network', errorName(err));
   }
-  return sources.length > 0 ? { text, finishReason, sources } : { text, finishReason };
+  const toolCalls = calls.filter((c) => c.name !== '');
+  return { text, finishReason, ...(sources.length > 0 ? { sources } : {}), ...(toolCalls.length > 0 ? { toolCalls } : {}) };
+}
+
+/** Adds the pieces of tool calls in one streamed chunk to `calls`. A call is named by its `index`; its arguments come in pieces. */
+function collectToolCalls(calls: ToolCall[], pieces: unknown): void {
+  if (!Array.isArray(pieces)) return;
+  pieces.forEach((raw: unknown, position) => {
+    if (!raw || typeof raw !== 'object') return;
+    const piece = raw as { index?: unknown; id?: unknown; function?: { name?: unknown; arguments?: unknown } };
+    const index = typeof piece.index === 'number' && Number.isInteger(piece.index) && piece.index >= 0 ? piece.index : position;
+    if (index >= MAX_TOOL_CALLS_PER_REPLY) throw new AiError('bad-response', 'too many tool calls');
+    while (calls.length <= index) calls.push({ id: '', name: '', arguments: '' });
+    const call = calls[index];
+    if (call.id === '' && typeof piece.id === 'string' && TOOL_CALL_ID.test(piece.id)) call.id = piece.id;
+    const fn = piece.function && typeof piece.function === 'object' ? piece.function : {};
+    // The name comes whole in one piece; a provider that repeats it doesn't make it longer.
+    if (call.name === '' && typeof fn.name === 'string') call.name = fn.name.slice(0, 100);
+    if (typeof fn.arguments === 'string') {
+      call.arguments += fn.arguments;
+      if (call.arguments.length > MAX_TOOL_ARGUMENTS_CHARS) throw new AiError('bad-response', 'tool arguments too long');
+    }
+    if (call.id === '') call.id = `call_${index}`;
+  });
 }
 
 /**
@@ -301,7 +350,11 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
  * (`file-3.pdf`), and Venice turns it into text before the model sees it.
  * Docs: https://docs.venice.ai/guides/features/file-inputs (one `file` block per file, the text first)
  */
-function veniceMessage({ role, content, files }: ChatMessage): unknown {
+function veniceMessage({ role, content, files, toolCalls, toolCallId }: ChatMessage): unknown {
+  if (role === 'tool') return { role, tool_call_id: toolCallId ?? '', content };
+  if (role === 'assistant' && toolCalls && toolCalls.length > 0) {
+    return { role, content, tool_calls: toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) };
+  }
   if (!files || files.length === 0 || role !== 'user') return { role, content };
   const parts = files.flatMap((file): unknown[] =>
     file.kind === 'image'
@@ -397,6 +450,10 @@ async function streamChatE2ee(chat: ChatCall): Promise<ChatResult> {
     // send.ts never asks for this; a file or a search would need the plain text outside the enclave.
     throw new AiError('bad-request', 'web search and files are not sent end-to-end encrypted');
   }
+  if ((chat.tools ?? []).length > 0 || messages.some((message) => message.role === 'tool' || (message.toolCalls ?? []).length > 0)) {
+    // send.ts never asks for this either: the phone reads and calls tools, so their text is outside the enclave anyway.
+    throw new AiError('bad-request', 'tools are not sent end-to-end encrypted');
+  }
   const keys = newClientKeys();
   try {
     const modelKey = await attest(model, apiKey, signal, fetch);
@@ -445,7 +502,7 @@ async function streamChatE2ee(chat: ChatCall): Promise<ChatResult> {
 const venice: ProviderAdapter = {
   async streamChat(chat) {
     if (chat.e2ee) return streamChatE2ee(chat);
-    const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch } = chat;
+    const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, tools } = chat;
     const init: RequestInit = {
       method: 'POST',
       headers: headers(apiKey, true),
@@ -453,6 +510,9 @@ const venice: ProviderAdapter = {
         model,
         messages: [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), ...messages.map(veniceMessage)],
         stream: true,
+        // The tools the parent turned on, with every request of the answer: the provider keeps nothing between calls.
+        // `tool_choice` is never sent: the model decides, and Venice has refused it.
+        ...(tools && tools.length > 0 ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
         // Venice adds its own system prompt unless told not to; only the parent's goes with her chat.
         // Search mode always searches ("on"), so she gets what she picked; other modes never do.
         // In search mode only, Venice also reads up to 5 addresses written in her message

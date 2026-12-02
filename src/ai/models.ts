@@ -33,6 +33,8 @@ export interface ModelInfo {
   webSearch: boolean;
   /** Can read pictures: what a model for attached files needs. */
   vision: boolean;
+  /** Can call tools (`supportsFunctionCalling`): what the tools mode needs. Saved with the choice, never guessed from the name. */
+  functionCalling: boolean;
   /**
    * The most pictures it reads in one message: the provider's `maxImages` when it says the
    * model takes more than one (`supportsMultipleImages`), otherwise 1. Saved with the choice
@@ -133,6 +135,7 @@ export function sanitizeModels(raw: unknown, kind: ModelKind): ModelInfo[] {
       e2ee: capabilities.supportsE2EE === true,
       webSearch: capabilities.supportsWebSearch === true,
       vision: capabilities.supportsVision === true,
+      functionCalling: capabilities.supportsFunctionCalling === true,
       maxImages: maxImagesOf(capabilities),
       price: kind === 'text' ? priceOf(spec.pricing) : null,
     });
