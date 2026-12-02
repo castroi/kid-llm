@@ -26,7 +26,7 @@ async function openSettings(initial: Partial<FakePhone> = {}) {
 }
 
 const card = () => within(screen.getByRole('heading', { name: 'כלים (מצב "כלים")' }).closest('section') as HTMLElement);
-const save = () => userEvent.click(screen.getByRole('button', { name: 'שמירה', exact: true }));
+const save = () => userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
 
 async function addServer(address: string, token = '') {
   await userEvent.type(screen.getByLabelText('כתובת של שרת כלים (MCP)'), address);
