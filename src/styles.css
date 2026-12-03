@@ -517,12 +517,19 @@ input.visually-hidden {
 .answer-table th,
 .answer-table td {
   padding: 8px 10px;
-  text-align: start;
   vertical-align: top;
-  /* Words stay whole, so a column is never narrower than its longest word; a very long one breaks. */
+  /* Words stay whole: a column is as wide as its longest word, and a very long one makes the box scroll. */
   overflow-wrap: break-word;
   border-bottom: 1px solid var(--line);
   border-inline-start: 1px solid var(--line);
+}
+
+.answer-table[dir='rtl'] :is(th, td) {
+  text-align: right;
+}
+
+.answer-table[dir='ltr'] :is(th, td) {
+  text-align: left;
 }
 
 .answer-table th:first-child,

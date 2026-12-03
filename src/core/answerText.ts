@@ -123,10 +123,11 @@ const TABLE_RULE = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?$|^\|\s*:?-+:?\s*\|$/;
 /**
  * A table's size limits. Every cell is parsed again with each piece of the answer that
  * arrives, and is one entry in the remembered lines: a table a model loops on can't
- * freeze the phone or empty that memory.
+ * freeze the phone or empty that memory. Rows past `MAX_TABLE_CELLS` go on in another
+ * table under the same header, so a long table is never shown as raw "|" lines.
  */
 export const MAX_TABLE_COLUMNS = 20;
-export const MAX_TABLE_ROWS = 50;
+export const MAX_TABLE_CELLS = 1_000;
 
 /**
  * A table row's cells: split on every "|" except "\\|", which is a "|" inside its cell
@@ -157,23 +158,25 @@ function tableCells(line: string): string[] {
 /** A line that starts another kind of block (a heading, a list item, a quote) ends a table. */
 const OTHER_BLOCK = /^(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|```)/;
 
-/** Hebrew or Arabic letters, and Latin ones: the first of either sets a table's direction. */
-const STRONG = /([\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF])|([A-Za-z\u00C0-\u024F])/;
+/**
+ * Hebrew or Arabic letters, and Latin ones: the first of either sets a table's direction.
+ * Not "×" and "÷" (U+00D7, U+00F7), nor Arabic digits (U+0660–U+0669, U+06F0–U+06F9).
+ */
+const STRONG = /([\u0590-\u065F\u066A-\u06EF\u06FA-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF])|([A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F])/;
 
 /**
- * Which way a table reads: by the first letter in its header, then in its rows; right to
- * left when it has none, like the app. Worked out here because a table's dir="auto" skips
- * every cell that sets its own direction, and maths in a cell is shown in its own <bdi>.
+ * Which way a table reads: by the first letter in its header; right to left when it has
+ * none, like the app. Only the header, so a table doesn't turn round while its rows arrive.
+ * Worked out here because a table's dir="auto" skips every cell that sets its own direction.
  */
-function tableDirection(head: Inline[][], rows: Inline[][][]): 'rtl' | 'ltr' {
-  for (const cells of [head, ...rows])
-    for (const cell of cells)
-      for (const part of cell) {
-        // Maths, code and a bare address are shown in their own box, and set no direction.
-        if (part.kind === 'ltr' || part.kind === 'code' || (part.kind === 'link' && part.text === part.url)) continue;
-        const found = STRONG.exec(part.text);
-        if (found) return found[1] ? 'rtl' : 'ltr';
-      }
+function tableDirection(head: Inline[][]): 'rtl' | 'ltr' {
+  for (const cell of head)
+    for (const part of cell) {
+      // Maths, code and a bare address are shown in their own box, and set no direction.
+      if (part.kind === 'ltr' || part.kind === 'code' || (part.kind === 'link' && part.text === part.url)) continue;
+      const found = STRONG.exec(part.text);
+      if (found) return found[1] ? 'rtl' : 'ltr';
+    }
   return 'rtl';
 }
 
@@ -215,17 +218,22 @@ export function parseAnswer(text: string): Block[] {
         return Array.from({ length: width }, (_, i) => parseInline(cells[i] ?? ''));
       };
       const head = cellsOf(line);
-      const rows: Inline[][][] = [];
+      const dir = tableDirection(head);
+      const maxRows = Math.max(1, Math.floor(MAX_TABLE_CELLS / width) - 1);
+      let rows: Inline[][][] = [];
       index += 2;
-      // Rows past the limit are shown as lines of text after the table.
-      while (index < lines.length && rows.length < MAX_TABLE_ROWS) {
+      while (index < lines.length) {
         const row = lines[index].trim();
         if (!row.includes('|') || OTHER_BLOCK.test(row) || row.length > MAX_INLINE_CHARS) break;
+        if (rows.length === maxRows) {
+          blocks.push({ kind: 'table', head, rows, dir });
+          rows = [];
+        }
         rows.push(cellsOf(row));
         index++;
       }
       index--;
-      blocks.push({ kind: 'table', head, rows, dir: tableDirection(head, rows) });
+      blocks.push({ kind: 'table', head, rows, dir });
       continue;
     }
     const heading = /^#{1,6}\s+/.test(line);

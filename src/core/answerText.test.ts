@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_INLINE_CHARS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, parseAnswer, parseInline, plainText } from './answerText';
+import { MAX_INLINE_CHARS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, parseAnswer, parseInline, plainText } from './answerText';
 
 const kinds = (line: string) => parseInline(line).map((part) => `${part.kind}:${part.text}`);
 
@@ -183,7 +183,7 @@ describe('tables', () => {
     expect(parseAnswer(`| a |\n|${'-'.repeat(MAX_INLINE_CHARS)}|`).map((block) => block.kind)).toEqual(['line', 'line']);
   });
 
-  it('reads a table right to left by the first letter of its header, then of its rows, and not by maths or code', () => {
+  it('reads a table right to left by the first letter of its header, not by maths, code, "×" or "÷"', () => {
     const dir = (text: string) => {
       const [table] = parseAnswer(text);
       if (table.kind !== 'table') throw new Error(table.kind);
@@ -191,23 +191,41 @@ describe('tables', () => {
     };
     expect(dir('| נושא | Answer |\n|---|---|')).toBe('rtl');
     expect(dir('| Aspect | תשובה |\n|---|---|')).toBe('ltr');
+    expect(dir('| Él | x |\n|---|---|')).toBe('ltr');
     expect(dir('| 2x + 1 | `code` | מה |\n|---|---|---|')).toBe('rtl');
-    expect(dir('| 1 | 2 |\n|---|---|\n| x | y |')).toBe('ltr');
-    expect(dir('| 1 | 2 |\n|---|---|')).toBe('rtl');
+    expect(dir('| × | חלוקה |\n|---|---|')).toBe('rtl');
+    expect(dir('| ÷ | ת |\n|---|---|')).toBe('rtl');
+    expect(dir('| ١٢ | x |\n|---|---|')).toBe('ltr');
+    // A header with no letters: right to left, and it stays so when rows with letters arrive.
+    expect(dir('| 1 | 2 |\n|---|---|\n| x | y |')).toBe('rtl');
   });
 
-  it('keeps a table a model loops on small: too many columns is text, rows past the limit are lines', () => {
+  it('ends a table without outer "|" at a row that starts like a list item, as GitHub does', () => {
+    expect(parseAnswer('סימן | שם\n--|--\n+ | חיבור').map((block) => block.kind)).toEqual(['table', 'line']);
+  });
+
+  it('keeps a table a model loops on small: too many columns is text, a long table goes on under the same header', () => {
     const wide = Array.from({ length: MAX_TABLE_COLUMNS + 1 }, () => 'a').join(' | ');
     const wideRule = Array.from({ length: MAX_TABLE_COLUMNS + 1 }, () => '-').join('|');
     expect(parseAnswer(`${wide}\n${wideRule}`).map((block) => block.kind)).toEqual(['line', 'line']);
-    const long = parseAnswer(`| a |\n|---|\n${'| r |\n'.repeat(MAX_TABLE_ROWS + 2)}`);
-    expect(long.map((block) => block.kind)).toEqual(['table', 'line', 'line']);
-    expect(long[0].kind === 'table' && long[0].rows.length).toBe(MAX_TABLE_ROWS);
+    const header = Array.from({ length: 10 }, () => 'h').join(' | ');
+    const rule = Array.from({ length: 10 }, () => '-').join('|');
+    const row = Array.from({ length: 10 }, () => 'r').join(' | ');
+    const long = parseAnswer(`${header}\n${rule}\n${`${row}\n`.repeat(250)}אחרי`);
+    expect(long.map((block) => block.kind)).toEqual(['table', 'table', 'table', 'line']);
+    for (const block of long.slice(0, 3)) {
+      if (block.kind !== 'table') throw new Error(block.kind);
+      expect((block.rows.length + 1) * 10 <= MAX_TABLE_CELLS).toBe(true);
+      expect(block.head.length).toBe(10);
+    }
+    expect(long.slice(0, 3).reduce((sum, block) => sum + (block.kind === 'table' ? block.rows.length : 0), 0)).toBe(250);
   });
 
-  it('parses a table as wide as a line may be in little time, again and again as an answer streams', () => {
-    const row = '|' + 'a|'.repeat(999);
-    const text = `${row}\n${'|' + '-|'.repeat(999)}\n${`${row}\n`.repeat(50)}`;
+  it('parses a wide, long table in little time, again and again as an answer streams', () => {
+    // 20 cells of about 100 characters: each row is near the longest a line may be.
+    const row = '|' + Array.from({ length: MAX_TABLE_COLUMNS }, () => ` ${'x'.repeat(95)} `).join('|') + '|';
+    const rule = '|' + '-|'.repeat(MAX_TABLE_COLUMNS);
+    const text = `${row}\n${rule}\n${`${row}\n`.repeat(60)}`;
     const started = performance.now();
     for (let piece = 200; piece <= text.length; piece += 200) parseAnswer(text.slice(0, piece));
     expect(performance.now() - started).toBeLessThan(2_000);

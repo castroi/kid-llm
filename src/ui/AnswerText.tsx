@@ -71,13 +71,14 @@ export function AnswerText({ text, links = false }: { text: string; links?: bool
           </pre>
         ) : block.kind === 'table' ? (
           // A wide table scrolls sideways inside its own box, like code; it can be reached
-          // and scrolled with a keyboard too. Cells take the table's direction, so a column lines up.
+          // and scrolled with a keyboard too. Each cell reads in its own direction (dir="auto"), and
+          // lines up by the table's (src/styles.css), so a column stays straight.
           <div key={index} className="answer-table-wrap" role="region" aria-label="טבלה" tabIndex={0}>
             <table dir={block.dir} className="answer-table">
               <thead>
                 <tr>
                   {block.head.map((cell, i) => (
-                    <th key={i}>
+                    <th key={i} dir="auto">
                       <Parts parts={cell} links={links} />
                     </th>
                   ))}
@@ -89,7 +90,7 @@ export function AnswerText({ text, links = false }: { text: string; links?: bool
                   {block.rows.map((row, r) => (
                     <tr key={r}>
                       {row.map((cell, i) => (
-                        <td key={i}>
+                        <td key={i} dir="auto">
                           <Parts parts={cell} links={links} />
                         </td>
                       ))}
