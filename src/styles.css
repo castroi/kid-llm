@@ -516,11 +516,11 @@ input.visually-hidden {
 
 .answer-table th,
 .answer-table td {
-  min-width: 6em;
   padding: 8px 10px;
   text-align: start;
   vertical-align: top;
-  overflow-wrap: normal;
+  /* Words stay whole, so a column is never narrower than its longest word; a very long one breaks. */
+  overflow-wrap: break-word;
   border-bottom: 1px solid var(--line);
   border-inline-start: 1px solid var(--line);
 }
@@ -530,7 +530,8 @@ input.visually-hidden {
   border-inline-start: none;
 }
 
-.answer-table tbody tr:last-child td {
+.answer-table tbody tr:last-child td,
+.answer-table thead:last-child th {
   border-bottom: none;
 }
 

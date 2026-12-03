@@ -70,29 +70,33 @@ export function AnswerText({ text, links = false }: { text: string; links?: bool
             <code>{block.text}</code>
           </pre>
         ) : block.kind === 'table' ? (
-          // A wide table scrolls sideways inside its own box, like code.
-          <div key={index} className="answer-table-wrap">
-            <table dir="auto" className="answer-table">
+          // A wide table scrolls sideways inside its own box, like code; it can be reached
+          // and scrolled with a keyboard too. Cells take the table's direction, so a column lines up.
+          <div key={index} className="answer-table-wrap" role="region" aria-label="טבלה" tabIndex={0}>
+            <table dir={block.dir} className="answer-table">
               <thead>
                 <tr>
                   {block.head.map((cell, i) => (
-                    <th key={i} dir="auto">
+                    <th key={i}>
                       <Parts parts={cell} links={links} />
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody>
-                {block.rows.map((row, r) => (
-                  <tr key={r}>
-                    {row.map((cell, i) => (
-                      <td key={i} dir="auto">
-                        <Parts parts={cell} links={links} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
+              {/* No empty body while the rows are still being written: its border would double the header's. */}
+              {block.rows.length > 0 && (
+                <tbody>
+                  {block.rows.map((row, r) => (
+                    <tr key={r}>
+                      {row.map((cell, i) => (
+                        <td key={i}>
+                          <Parts parts={cell} links={links} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              )}
             </table>
           </div>
         ) : (

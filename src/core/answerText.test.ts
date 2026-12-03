@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_INLINE_CHARS, parseAnswer, parseInline, plainText } from './answerText';
+import { MAX_INLINE_CHARS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, parseAnswer, parseInline, plainText } from './answerText';
 
 const kinds = (line: string) => parseInline(line).map((part) => `${part.kind}:${part.text}`);
 
@@ -141,8 +141,8 @@ describe('tables', () => {
     ]);
   });
 
-  it('keeps bold, maths and code inside a cell, and an escaped or code "|" inside its cell', () => {
-    const [table] = parseAnswer('a | b\n--|--\n**x** | 3 + 5 = 8\n`a|b` | c \\| d');
+  it('keeps bold, maths and code inside a cell, and an escaped "|" inside its cell, in code too', () => {
+    const [table] = parseAnswer('a | b\n--|--\n**x** | 3 + 5 = 8\n`a\\|b` | c \\| d');
     if (table.kind !== 'table') throw new Error(table.kind);
     expect(table.rows[0][0]).toEqual([{ kind: 'bold', text: 'x' }]);
     expect(table.rows[0][1]).toEqual([{ kind: 'ltr', text: '3 + 5 = 8' }]);
@@ -157,6 +157,60 @@ describe('tables', () => {
     expect(parseAnswer('| a | b |\n|---|').map((block) => block.kind)).toEqual(['line', 'line']);
     expect(parseAnswer('a\n---').map((block) => block.kind)).toEqual(['line', 'line']);
     expect(parseAnswer('| a |\n|---|')[0].kind).toBe('table');
+  });
+
+  it('never lets a lone "`" join cells, and keeps a trailing "\\|" in its cell', () => {
+    const [table] = parseAnswer("| it`s | b |\n|---|---|\n| don`t | x \\|");
+    if (table.kind !== 'table') throw new Error(table.kind);
+    expect(cells(table.head)).toEqual(['it`s', 'b']);
+    expect(table.rows.map(cells)).toEqual([['don`t', 'x |']]);
+  });
+
+  it('ends a table at a heading, a list item, a quote or a code block, even with a "|" in it', () => {
+    const table = '| a | b |\n|---|---|\n| 1 | 2 |\n';
+    for (const after of ['## x | y', '- x | y', '1. x | y', '> x | y']) {
+      expect(parseAnswer(table + after).map((block) => block.kind)).toEqual(['table', 'line']);
+    }
+    expect(parseAnswer(table + '```\nx | y\n```').map((block) => block.kind)).toEqual(['table', 'code']);
+    // A list item or heading with a "|" is not a table's header either.
+    expect(parseAnswer('- a | b\n|---|---|')[0].kind).toBe('line');
+  });
+
+  it('ends a table at a row longer than a line may be, and refuses a header or rule line that long', () => {
+    const long = `| ${'x'.repeat(MAX_INLINE_CHARS)} |`;
+    expect(parseAnswer(`| a |\n|---|\n${long}`).map((block) => block.kind)).toEqual(['table', 'line']);
+    expect(parseAnswer(`${long}\n|---|`).map((block) => block.kind)).toEqual(['line', 'line']);
+    expect(parseAnswer(`| a |\n|${'-'.repeat(MAX_INLINE_CHARS)}|`).map((block) => block.kind)).toEqual(['line', 'line']);
+  });
+
+  it('reads a table right to left by the first letter of its header, then of its rows, and not by maths or code', () => {
+    const dir = (text: string) => {
+      const [table] = parseAnswer(text);
+      if (table.kind !== 'table') throw new Error(table.kind);
+      return table.dir;
+    };
+    expect(dir('| נושא | Answer |\n|---|---|')).toBe('rtl');
+    expect(dir('| Aspect | תשובה |\n|---|---|')).toBe('ltr');
+    expect(dir('| 2x + 1 | `code` | מה |\n|---|---|---|')).toBe('rtl');
+    expect(dir('| 1 | 2 |\n|---|---|\n| x | y |')).toBe('ltr');
+    expect(dir('| 1 | 2 |\n|---|---|')).toBe('rtl');
+  });
+
+  it('keeps a table a model loops on small: too many columns is text, rows past the limit are lines', () => {
+    const wide = Array.from({ length: MAX_TABLE_COLUMNS + 1 }, () => 'a').join(' | ');
+    const wideRule = Array.from({ length: MAX_TABLE_COLUMNS + 1 }, () => '-').join('|');
+    expect(parseAnswer(`${wide}\n${wideRule}`).map((block) => block.kind)).toEqual(['line', 'line']);
+    const long = parseAnswer(`| a |\n|---|\n${'| r |\n'.repeat(MAX_TABLE_ROWS + 2)}`);
+    expect(long.map((block) => block.kind)).toEqual(['table', 'line', 'line']);
+    expect(long[0].kind === 'table' && long[0].rows.length).toBe(MAX_TABLE_ROWS);
+  });
+
+  it('parses a table as wide as a line may be in little time, again and again as an answer streams', () => {
+    const row = '|' + 'a|'.repeat(999);
+    const text = `${row}\n${'|' + '-|'.repeat(999)}\n${`${row}\n`.repeat(50)}`;
+    const started = performance.now();
+    for (let piece = 200; piece <= text.length; piece += 200) parseAnswer(text.slice(0, piece));
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('copies a table as rows of cells', () => {

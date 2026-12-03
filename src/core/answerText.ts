@@ -20,7 +20,7 @@ export interface LinkPart {
 export type Block =
   | { kind: 'code'; text: string }
   | { kind: 'line'; parts: Inline[]; heading: boolean }
-  | { kind: 'table'; head: Inline[][]; rows: Inline[][][] };
+  | { kind: 'table'; head: Inline[][]; rows: Inline[][][]; dir: 'rtl' | 'ltr' };
 
 /**
  * A number, a number with a letter ("2x"), or a single letter standing for one ("x").
@@ -120,24 +120,33 @@ const HIDDEN = /[\u061C\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]
 /** A markdown table's second line: "|---|:--:|---|". At least one "|", so a lone "---" is not one. */
 const TABLE_RULE = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?$|^\|\s*:?-+:?\s*\|$/;
 
-/** A table row's cells: split on "|", but not on "\\|" or on one inside `code`. */
-export function tableCells(line: string): string[] {
+/**
+ * A table's size limits. Every cell is parsed again with each piece of the answer that
+ * arrives, and is one entry in the remembered lines: a table a model loops on can't
+ * freeze the phone or empty that memory.
+ */
+export const MAX_TABLE_COLUMNS = 20;
+export const MAX_TABLE_ROWS = 50;
+
+/**
+ * A table row's cells: split on every "|" except "\\|", which is a "|" inside its cell
+ * (in `code` too), as GitHub reads tables. A "`" never joins cells.
+ */
+function tableCells(line: string): string[] {
   let row = line.trim();
   if (row.startsWith('|')) row = row.slice(1);
   if (row.endsWith('|') && !row.endsWith('\\|')) row = row.slice(0, -1);
   const cells: string[] = [];
   let cell = '';
-  let inCode = false;
   for (let i = 0; i < row.length; i++) {
     const char = row[i];
     if (char === '\\' && row[i + 1] === '|') {
       cell += '|';
       i++;
-    } else if (char === '|' && !inCode) {
+    } else if (char === '|') {
       cells.push(cell.trim());
       cell = '';
     } else {
-      if (char === '`') inCode = !inCode;
       cell += char;
     }
   }
@@ -145,10 +154,35 @@ export function tableCells(line: string): string[] {
   return cells;
 }
 
+/** A line that starts another kind of block (a heading, a list item, a quote) ends a table. */
+const OTHER_BLOCK = /^(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|```)/;
+
+/** Hebrew or Arabic letters, and Latin ones: the first of either sets a table's direction. */
+const STRONG = /([\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF])|([A-Za-z\u00C0-\u024F])/;
+
+/**
+ * Which way a table reads: by the first letter in its header, then in its rows; right to
+ * left when it has none, like the app. Worked out here because a table's dir="auto" skips
+ * every cell that sets its own direction, and maths in a cell is shown in its own <bdi>.
+ */
+function tableDirection(head: Inline[][], rows: Inline[][][]): 'rtl' | 'ltr' {
+  for (const cells of [head, ...rows])
+    for (const cell of cells)
+      for (const part of cell) {
+        // Maths, code and a bare address are shown in their own box, and set no direction.
+        if (part.kind === 'ltr' || part.kind === 'code' || (part.kind === 'link' && part.text === part.url)) continue;
+        const found = STRONG.exec(part.text);
+        if (found) return found[1] ? 'rtl' : 'ltr';
+      }
+  return 'rtl';
+}
+
 /** Whether `line` and `next` start a markdown table: a row of cells, then its rule line. */
 function startsTable(line: string, next: string | undefined): boolean {
   if (next === undefined || !line.includes('|') || line.length > MAX_INLINE_CHARS || next.length > MAX_INLINE_CHARS) return false;
-  return TABLE_RULE.test(next) && tableCells(next).length === tableCells(line).length;
+  if (OTHER_BLOCK.test(line) || !TABLE_RULE.test(next)) return false;
+  const width = tableCells(line).length;
+  return width <= MAX_TABLE_COLUMNS && tableCells(next).length === width;
 }
 
 /** The whole answer as blocks: code blocks (between ``` lines), tables and lines of text. */
@@ -176,18 +210,22 @@ export function parseAnswer(text: string): Block[] {
     if (startsTable(line, lines[index + 1]?.trim())) {
       const width = tableCells(line).length;
       // Every row gets the header's number of cells: a short row is filled, a long one cut.
-      const cellsOf = (row: string) => Array.from({ length: width }, (_, i) => parseInline(tableCells(row)[i] ?? ''));
+      const cellsOf = (row: string) => {
+        const cells = tableCells(row);
+        return Array.from({ length: width }, (_, i) => parseInline(cells[i] ?? ''));
+      };
       const head = cellsOf(line);
       const rows: Inline[][][] = [];
       index += 2;
-      while (index < lines.length) {
+      // Rows past the limit are shown as lines of text after the table.
+      while (index < lines.length && rows.length < MAX_TABLE_ROWS) {
         const row = lines[index].trim();
-        if (!row.includes('|') || row.startsWith('```') || row.length > MAX_INLINE_CHARS) break;
+        if (!row.includes('|') || OTHER_BLOCK.test(row) || row.length > MAX_INLINE_CHARS) break;
         rows.push(cellsOf(row));
         index++;
       }
       index--;
-      blocks.push({ kind: 'table', head, rows });
+      blocks.push({ kind: 'table', head, rows, dir: tableDirection(head, rows) });
       continue;
     }
     const heading = /^#{1,6}\s+/.test(line);
