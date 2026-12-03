@@ -255,11 +255,14 @@ function partText(part: Inline): string {
 /** The answer as plain text for "העתקה": without the markdown signs. */
 export function plainText(text: string): string {
   return parseAnswer(text)
-    .map((block) => {
+    .map((block, index, blocks) => {
       if (block.kind === 'code') return block.text;
       if (block.kind === 'line') return block.parts.map(partText).join('');
       const row = (cells: Inline[][]) => cells.map((cell) => cell.map(partText).join('')).join(' | ');
-      return [block.head, ...block.rows].map(row).join('\n');
+      // A long table goes on in another block under the same header; the copy has it once.
+      const previous = blocks[index - 1];
+      const continued = previous?.kind === 'table' && previous.head === block.head;
+      return (continued ? block.rows : [block.head, ...block.rows]).map(row).join('\n');
     })
     .join('\n');
 }
