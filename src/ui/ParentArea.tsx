@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
+import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
 import { looksUncensored, type ModelInfo } from '../ai/models';
 import { AiError } from '../ai/providers';
@@ -10,7 +10,8 @@ import type { AppVersion } from '../core/version';
 import { PIN_PATTERN, type PinResult } from '../storage/pin';
 import { BackupCard } from './BackupCard';
 import { ModelField } from './ModelField';
-import { MAX_DAILY_LIMIT, MAX_MODEL_CHARS, MAX_NAME_CHARS, MAX_SYSTEM_PROMPT_CHARS, type Settings } from '../storage/settings';
+import { ToolsCard } from './ToolsCard';
+import { MAX_DAILY_LIMIT, MAX_MODEL_CHARS, MAX_NAME_CHARS, MAX_SYSTEM_PROMPT_CHARS, type Settings, type ToolServer } from '../storage/settings';
 
 export interface ParentAreaProps {
   parent: ParentServices;
@@ -249,6 +250,15 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
     const known = listed(model);
     return known ? known.e2ee : (draft.e2ee ?? []).includes(model);
   };
+  /**
+   * Can call tools, by the provider's tag only (`supportsFunctionCalling`): when the list knows
+   * the model, its tag; otherwise the mark saved when it was chosen. Never by the name.
+   */
+  const callsTools = (model: string): boolean => {
+    if (model === '') return false;
+    const known = listed(model);
+    return known ? known.functionCalling : (draft.functionCalling ?? []).includes(model);
+  };
   /** Chosen for a child's phone, where it will not answer. */
   const blocked = (model: string | undefined): boolean => !parentUse && uncensored((model ?? '').trim());
   /** Typed for a child's phone, and the loaded list doesn't know it: whether it is uncensored can't be checked. */
@@ -293,6 +303,13 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
     setDraft((current) => ({ ...current, ...patch }));
     setSaveStatus('');
   };
+  const changeServers = (update: (servers: ToolServer[]) => ToolServer[]) => {
+    setDraft((current) => {
+      const servers = update(current.toolServers ?? []);
+      return { ...current, toolServers: servers.length > 0 ? servers : undefined };
+    });
+    setSaveStatus('');
+  };
 
   const checkKey = async () => {
     if (!keyText.trim() && !keySaved) return setCheck({ state: 'failed', text: 'צריך להזין מפתח קודם.', detail: '' });
@@ -317,6 +334,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
     const chosen = [...Object.values(draft.models), draft.fileModel ?? ''].map((model) => model.trim());
     const marks = [...new Set(chosen.filter(uncensored))];
     const encrypted = [...new Set(chosen.filter(e2ee))];
+    const calling = [...new Set(chosen.filter(callsTools))];
     // How many pictures the model for files reads is saved with it, from the provider's list; for
     // a model the list doesn't know, the number saved with it before, if it is the same model.
     const fileModel = (draft.fileModel ?? '').trim();
@@ -329,6 +347,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
       dailyLimit: limit,
       uncensored: marks.length > 0 ? marks : undefined,
       e2ee: encrypted.length > 0 ? encrypted : undefined,
+      functionCalling: calling.length > 0 ? calling : undefined,
       fileModelImages,
     });
     const savedKey = keyText.trim() ? parent.saveApiKey(provider, keyText) : true;
@@ -441,7 +460,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
             <>
               <p className="hint">נטענו {list.models.length} מודלים מהספק. אפשר לבחור מהרשימה או להקליד שם מודל. לכל שדה מוצגים רק המודלים שמתאימים לו.</p>
               <p className="hint">
-                התגיות הן של הספק. Private: הספק לא שומר דבר. Anonymized: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא. E2EE: בשיחה ובחשבון ההודעות מוצפנות באייפון למפתח שסביבה מוגנת בחומרה של Intel אישרה. לפני כל הודעה האפליקציה בודקת בעצמה את האימות (attestation) של הסביבה: שחומרה של Intel חתמה עליו, ושהמפתח שאליו מצפינים רשום בתוכו. אם הבדיקה נכשלת דבר לא נשלח. האפליקציה עוד לא בודקת איזו תוכנה רצה בסביבה המוגנת, וגם לא שהחומרה מעודכנת, ולכן ההגנה עדיין תלויה בכך ש-Venice מריצה שם את התוכנה הנכונה. התשובות הקודמות בשיחה נשלחות שוב כמו שהן, לא מוצפנות. חיפוש וקבצים מצורפים לא נשלחים מוצפנים גם במודל E2EE. המחיר הוא
+                התגיות הן של הספק. Private: הספק לא שומר דבר. Anonymized: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא. E2EE: בשיחה ובחשבון ההודעות מוצפנות באייפון למפתח שסביבה מוגנת בחומרה של Intel אישרה. לפני כל הודעה האפליקציה בודקת בעצמה את האימות (attestation) של הסביבה: שחומרה של Intel חתמה עליו, ושהמפתח שאליו מצפינים רשום בתוכו. אם הבדיקה נכשלת דבר לא נשלח. האפליקציה עוד לא בודקת איזו תוכנה רצה בסביבה המוגנת, וגם לא שהחומרה מעודכנת, ולכן ההגנה עדיין תלויה בכך ש-Venice מריצה שם את התוכנה הנכונה. גם התשובות הקודמות בשיחה נשלחות שוב מוצפנות. חיפוש וקבצים מצורפים לא נשלחים מוצפנים גם במודל E2EE. המחיר הוא
                 בדולרים (USD) למיליון טוקנים, מהזול (קלט שמור במטמון) עד היקר (פלט). מודלים עם התגית Uncensored מוצגים רק כשהתיבה "האפליקציה בשימוש של ילדה" לא מסומנת.
               </p>
             </>
@@ -469,7 +488,11 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
               parentUse={parentUse}
               blocked={blocked(draft.models[m.id])}
               unchecked={unchecked(draft.models[m.id])}
-            />
+            >
+              {m.id === 'tools' && draft.models.tools.trim() !== '' && !callsTools(draft.models.tools.trim()) && (
+                <p className="hint warning">הספק לא מסמן את המודל הזה כיודע להפעיל כלים (function calling), ולכן מצב "כלים" לא יהיה זמין לה. כדאי לטעון את רשימת המודלים ולבחור ממנה.</p>
+              )}
+            </ModelField>
           ))}
           <ModelField
             id="model-files"
@@ -495,6 +518,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
           <p className="hint">תמונה מוצגת רק אם הספק אישר שהיא לא סומנה כלא מתאימה. אם כל בקשת ציור נדחית, ייתכן שהדפדפן לא מצליח לקרוא את האישור הזה מהספק.</p>
           <p className="hint">במצב "חיפוש" מה שהיא כותבת במצב הזה נשלח, דרך הספק, גם למנוע חיפוש. אם היא כותבת בו כתובת של אתר, הספק גם נכנס לאתר הזה וקורא אותו במקום לחפש. מתחת לתשובת חיפוש מופיעים קישורים לאתרים שמהם היא הגיעה; לחיצה על קישור פותחת את האתר עצמו, בספארי. את האתרים האלה האפליקציה והנחיות הבטיחות לא בודקות: מה שמסנן אותם הוא רק "זמן מסך" של האייפון (הגבלת תוכן באתרים). מצב בלי שם מודל לא יהיה זמין לה.</p>
         </section>
+
+        <ToolsCard parent={parent} servers={draft.toolServers ?? []} onChange={changeServers} />
 
         <section className="card">
           <h2 className="card-title">הנחיות והגבלות</h2>
@@ -531,6 +556,10 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
               <p className="builtin-text" dir="ltr" lang="en">
                 {FILE_BASELINE}
               </p>
+              <p className="hint">במצב "כלים", בנוסף:</p>
+              <p className="builtin-text" dir="ltr" lang="en">
+                {TOOLS_BASELINE}
+              </p>
               <p className="hint">עם כל בקשת ציור (תמיד, גם בלי סימון):</p>
               <p className="builtin-text" dir="ltr" lang="en">
                 {IMAGE_BASELINE}
@@ -542,6 +571,10 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
               <p className="hint">בלי סימון, עם קובץ מצורף:</p>
               <p className="builtin-text" dir="ltr" lang="en">
                 {FILE_BASELINE_PARENT}
+              </p>
+              <p className="hint">בלי סימון, במצב "כלים":</p>
+              <p className="builtin-text" dir="ltr" lang="en">
+                {TOOLS_BASELINE_PARENT}
               </p>
               <p className="hint">התאריך של היום, לפי שעון ישראל, עם כל הודעה (תמיד, גם בלי סימון). כך זה נשלח עכשיו:</p>
               <p className="builtin-text" dir="ltr" lang="en">

@@ -1,0 +1,141 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { TOOLS_BASELINE, TOOLS_BASELINE_PARENT } from '../ai/baseline';
+import type { ModelInfo } from '../ai/models';
+import type { ToolSpec } from '../ai/tools';
+import { fakeParent, type FakePhone } from '../test/fakeParent';
+import { ParentArea } from './ParentArea';
+
+const SERVER = 'https://transit-mcp.foondy.uk/mcp';
+const SCHEMA = { type: 'object', properties: { query: { type: 'string' } } };
+const GEOCODE: ToolSpec = { name: 'geocode', description: 'Find a place by its name', parameters: SCHEMA };
+const DIRECTIONS: ToolSpec = { name: 'directions', description: 'Train and bus routes', parameters: SCHEMA };
+
+function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
+  return { id, name: id, kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null, ...extra };
+}
+
+async function openSettings(initial: Partial<FakePhone> = {}) {
+  const { parent, phone } = fakeParent({ pin: '2468', ...initial });
+  render(<ParentArea parent={parent} onClose={vi.fn()} onChatsDeleted={vi.fn()} />);
+  await userEvent.type(screen.getByLabelText('קוד הורים'), '2468');
+  await userEvent.click(screen.getByRole('button', { name: 'כניסה' }));
+  await screen.findByRole('heading', { name: 'חיבור' });
+  return phone;
+}
+
+const card = () => within(screen.getByRole('heading', { name: 'כלים (מצב "כלים")' }).closest('section') as HTMLElement);
+const save = () => userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+
+async function addServer(address: string, token = '') {
+  await userEvent.type(screen.getByLabelText('כתובת של שרת כלים (MCP)'), address);
+  if (token) await userEvent.type(screen.getByLabelText('טוקן לשרת (לא חובה)'), token);
+  await userEvent.click(screen.getByRole('button', { name: 'הוספת השרת וטעינת הכלים' }));
+}
+
+describe('tool servers in the parent area', () => {
+  it('refuses a server outside the tools domain, and asks it for nothing', async () => {
+    const phone = await openSettings();
+    for (const address of ['https://busnearby-mcp-9sc1.onrender.com/mcp', 'http://transit.foondy.uk/mcp', 'not an address']) {
+      await userEvent.clear(screen.getByLabelText('כתובת של שרת כלים (MCP)'));
+      await addServer(address);
+      expect(card().getByText(/הכתובת צריכה להתחיל ב-https:\/\/ ולהיות על foondy\.uk/)).toBeInTheDocument();
+    }
+    expect(phone.toolsAskedWith).toEqual([]);
+  });
+
+  it('refuses a token with spaces or letters a header cannot carry', async () => {
+    const phone = await openSettings();
+    await addServer(SERVER, 'two words');
+    expect(card().getByText('הטוקן יכול להכיל רק אותיות לטיניות, ספרות וסימנים, בלי רווחים.')).toBeInTheDocument();
+    expect(phone.toolsAskedWith).toEqual([]);
+  });
+
+  it('adds a server, loads its tools with its token, keeps every tool off, and saves the ones turned on', async () => {
+    const phone = await openSettings({ toolLists: { [SERVER]: [GEOCODE, DIRECTIONS] } });
+    await addServer(SERVER, 'tok-123');
+    expect(await card().findByText('נמצאו 2 כלים. כלי חדש כבוי עד שמסמנים אותו.')).toBeInTheDocument();
+    expect(phone.toolsAskedWith).toEqual([{ url: SERVER, token: 'tok-123' }]);
+    expect(card().getByText(SERVER)).toBeInTheDocument();
+    expect(card().getByText(/עם טוקן/)).toBeInTheDocument();
+    // The token is never shown back.
+    expect(screen.queryByDisplayValue('tok-123')).toBeNull();
+
+    const geocode = card().getByRole('checkbox', { name: /geocode/ });
+    const directions = card().getByRole('checkbox', { name: /directions/ });
+    expect(geocode).not.toBeChecked();
+    expect(directions).not.toBeChecked();
+    await userEvent.click(directions);
+    await save();
+    expect(phone.settings.toolServers).toEqual([{ url: SERVER, token: 'tok-123', tools: [GEOCODE, DIRECTIONS], on: ['directions'] }]);
+
+    await userEvent.click(directions);
+    await save();
+    expect(phone.settings.toolServers?.[0].on).toEqual([]);
+  });
+
+  it('says why the tools did not load, and does not add a server twice', async () => {
+    await openSettings();
+    await addServer(SERVER);
+    expect(await card().findByText(/הכלים לא נטענו:/)).toBeInTheDocument();
+    expect(card().getByText('tool server: TypeError')).toBeInTheDocument();
+    expect(card().getByText('עוד לא נטענו כלים מהשרת הזה.')).toBeInTheDocument();
+    await addServer(SERVER);
+    expect(card().getByText('השרת הזה כבר ברשימה.')).toBeInTheDocument();
+  });
+
+  it('loads the tools again, turning off a tool the server no longer has, and removes a server', async () => {
+    const phone = await openSettings({
+      toolLists: { [SERVER]: [DIRECTIONS] },
+      settings: { ...fakeParent().phone.settings, toolServers: [{ url: SERVER, tools: [GEOCODE, DIRECTIONS], on: ['geocode', 'directions'] }] },
+    });
+    await userEvent.click(card().getByRole('button', { name: 'טעינת הכלים' }));
+    expect(await card().findByText('נמצאו 1 כלים. כלי חדש כבוי עד שמסמנים אותו.')).toBeInTheDocument();
+    expect(card().queryByRole('checkbox', { name: /geocode/ })).toBeNull();
+    await save();
+    expect(phone.settings.toolServers).toEqual([{ url: SERVER, tools: [DIRECTIONS], on: ['directions'] }]);
+
+    await userEvent.click(card().getByRole('button', { name: 'הסרת השרת' }));
+    await save();
+    expect(phone.settings.toolServers).toBeUndefined();
+  });
+
+  it('says what leaves the phone, and shows recent tool problems', async () => {
+    await openSettings({ toolProblems: ['geocode: timeout'] });
+    expect(card().getByText(/מה שהיא שואלת במצב הזה יכול להגיע לשרת הכלים/)).toBeInTheDocument();
+    expect(card().getByText(/המפתח של הספק והמיקום של האייפון לא נשלחים לשרת/)).toBeInTheDocument();
+    expect(card().getByText(/מודל E2EE נקרא בו בלי הצפנה/)).toBeInTheDocument();
+    expect(card().getByText('geocode: timeout')).toBeInTheDocument();
+  });
+
+  it('shows the built-in tool lines word for word', async () => {
+    await openSettings();
+    expect(screen.getByText(TOOLS_BASELINE)).toBeInTheDocument();
+    expect(screen.getByText(TOOLS_BASELINE_PARENT)).toBeInTheDocument();
+  });
+});
+
+describe('the model of the tools mode', () => {
+  it('is picked only among models that can call tools, and is saved with its tag', async () => {
+    const phone = await openSettings({ apiKey: 'sk', models: [model('plain'), model('caller', { functionCalling: true })] });
+    await screen.findByText(/נטענו 2 מודלים/);
+    await userEvent.click(screen.getByRole('button', { name: 'מודל למצב "כלים": בחירה מהרשימה' }));
+    const offered = Array.from(document.querySelectorAll('.model-option .model-id')).map((el) => el.textContent);
+    expect(offered).toEqual(['caller']);
+    await userEvent.click(screen.getByRole('button', { name: /caller/ }));
+    expect(screen.getByLabelText('מודל למצב "כלים"')).toHaveValue('caller');
+    await save();
+    expect(phone.settings.models.tools).toBe('caller');
+    expect(phone.settings.functionCalling).toEqual(['caller']);
+  });
+
+  it('warns when the chosen model is not tagged as able to call tools', async () => {
+    const phone = await openSettings({ apiKey: 'sk', models: [model('plain')] });
+    await screen.findByText(/נטענו 1 מודלים/);
+    await userEvent.type(screen.getByLabelText('מודל למצב "כלים"'), 'plain');
+    expect(screen.getByText(/הספק לא מסמן את המודל הזה כיודע להפעיל כלים/)).toBeInTheDocument();
+    await save();
+    expect(phone.settings.functionCalling).toBeUndefined();
+  });
+});

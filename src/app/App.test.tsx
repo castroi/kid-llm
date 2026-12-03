@@ -13,7 +13,7 @@ import type { Services } from './useChat';
 
 const SETTINGS: Settings = {
   provider: 'venice',
-  models: { chat: 'model-chat', search: 'model-search', math: 'model-math', draw: 'model-draw' },
+  models: { chat: 'model-chat', search: 'model-search', math: 'model-math', draw: 'model-draw', tools: '' },
   systemPrompt: 'Be kind.',
   childName: 'נועה',
   dailyLimit: null,
@@ -117,12 +117,12 @@ describe('opening screen', () => {
     open();
     expect(screen.getByRole('heading', { name: 'היי נועה, על מה נדבר היום?' })).toBeInTheDocument();
     const modes = within(screen.getByRole('group', { name: 'מצב' })).getAllByRole('button');
-    expect(modes.map((m) => m.textContent)).toEqual(['שיחהלדבר על כל דבר', 'חיפושלמצוא תשובות באינטרנט', 'חשבוןעזרה בתרגילים', 'ציורליצור תמונה']);
+    expect(modes.map((m) => m.textContent)).toEqual(['שיחהלדבר על כל דבר', 'חיפושלמצוא תשובות באינטרנט', 'חשבוןעזרה בתרגילים', 'ציורליצור תמונה', 'כליםנסיעות ועוד']);
     expect(document.querySelector('.composer-model')).toHaveTextContent('model-chat');
   });
 
   it('shows no model for a mode that has none', () => {
-    open({ settings: { models: { chat: '', search: '', math: '', draw: '' } } });
+    open({ settings: { models: { chat: '', search: '', math: '', draw: '', tools: '' } } });
     expect(document.querySelector('.composer-model')).toBeNull();
   });
 

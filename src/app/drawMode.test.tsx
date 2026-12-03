@@ -35,7 +35,7 @@ function openApp(options: { draw?: Draw; store?: ChatStore | null; dailyLimit?: 
     store: options.store ?? null,
     loadSettings: () => ({
       provider: 'venice',
-      models: { chat: 'chat-model', search: '', math: '', draw: options.drawModel ?? 'image-model' },
+      models: { chat: 'chat-model', search: '', math: '', draw: options.drawModel ?? 'image-model', tools: '' },
       systemPrompt: 'Be kind.',
       childName: '',
       dailyLimit: options.dailyLimit ?? null,
