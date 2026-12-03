@@ -79,6 +79,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LOCKFILE: ${{ runner.temp }}/lockfile/package-lock.json
         run: |
+          # cp writes through a symlink, so a branch's package-lock.json must be a plain file.
+          if [ -L package-lock.json ]; then
+            echo "::error::package-lock.json is a symlink; not writing through it."
+            exit 1
+          fi
           cp "$LOCKFILE" package-lock.json
           if [ -z "$(git status --porcelain -- package-lock.json)" ]; then
             exit 0
