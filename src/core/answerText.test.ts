@@ -221,14 +221,25 @@ describe('tables', () => {
     expect(long.slice(0, 3).reduce((sum, block) => sum + (block.kind === 'table' ? block.rows.length : 0), 0)).toBe(250);
   });
 
-  it('parses a wide, long table in little time, again and again as an answer streams', () => {
+  it('parses a wide, long table, again and again as an answer streams, in time close to the same text as lines', () => {
     // 20 cells of about 100 characters: each row is near the longest a line may be.
     const row = '|' + Array.from({ length: MAX_TABLE_COLUMNS }, () => ` ${'x'.repeat(95)} `).join('|') + '|';
     const rule = '|' + '-|'.repeat(MAX_TABLE_COLUMNS);
-    const text = `${row}\n${rule}\n${`${row}\n`.repeat(60)}`;
-    const started = performance.now();
-    for (let piece = 200; piece <= text.length; piece += 200) parseAnswer(text.slice(0, piece));
-    expect(performance.now() - started).toBeLessThan(2_000);
+    const body = `${row}\n`.repeat(50);
+    // The fastest of a few runs, so a pause of the machine running the tests doesn't count.
+    const stream = (text: string) => {
+      let fastest = Infinity;
+      for (let run = 0; run < 3; run++) {
+        const started = performance.now();
+        for (let piece = 1_000; piece <= text.length; piece += 1_000) parseAnswer(text.slice(0, piece));
+        fastest = Math.min(fastest, performance.now() - started);
+      }
+      return fastest;
+    };
+    // Compared with the same rows as lines of text, so a slow machine (or coverage) slows both.
+    // About 8 times as long; splitting each row once per column made it about 100 times.
+    const lines = stream(`${row}\n${body}`);
+    expect(stream(`${row}\n${rule}\n${body}`)).toBeLessThan(30 * Math.max(lines, 1));
   });
 
   it('copies a table as rows of cells', () => {
