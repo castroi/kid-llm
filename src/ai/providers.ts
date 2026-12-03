@@ -81,8 +81,8 @@ export interface ChatCall {
   /** Search mode: the provider looks the question up on the web before it answers. */
   webSearch: boolean;
   /**
-   * End-to-end encryption (src/ai/e2ee.ts): the enclave's attestation is checked first, the
-   * system and user messages leave the phone encrypted, and the answer is decrypted here.
+   * End-to-end encryption (src/ai/e2ee.ts): the enclave's attestation is checked first, every
+   * message (earlier answers included) leaves the phone encrypted, and the answer is decrypted here.
    * Never together with `webSearch` or a file (send.ts decides).
    */
   e2ee: boolean;
@@ -438,7 +438,7 @@ export function encryptedRequestProblem(headers: Record<string, string>, message
 
 /**
  * The same chat call, end-to-end encrypted: a key pair for this call only, the enclave's
- * attestation checked, every system and user message encrypted to the model's key, the
+ * attestation checked, every message (earlier answers included) encrypted to the model's key, the
  * three X-Venice-TEE headers, and every piece of the answer decrypted. A piece that is
  * not encrypted, or that doesn't decrypt, ends the call: with E2EE on, a plain piece was
  * not written by the holder of the attested key.
