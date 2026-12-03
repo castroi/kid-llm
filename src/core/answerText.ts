@@ -17,7 +17,10 @@ export interface LinkPart {
   url: string;
 }
 
-export type Block = { kind: 'code'; text: string } | { kind: 'line'; parts: Inline[]; heading: boolean };
+export type Block =
+  | { kind: 'code'; text: string }
+  | { kind: 'line'; parts: Inline[]; heading: boolean }
+  | { kind: 'table'; head: Inline[][]; rows: Inline[][][]; dir: 'rtl' | 'ltr' };
 
 /**
  * A number, a number with a letter ("2x"), or a single letter standing for one ("x").
@@ -114,11 +117,84 @@ function splitInline(line: string): Inline[] {
  */
 const HIDDEN = /[\u061C\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 
-/** The whole answer as blocks: code blocks (between ``` lines) and lines of text. */
+/** A markdown table's second line: "|---|:--:|---|". At least one "|", so a lone "---" is not one. */
+const TABLE_RULE = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?$|^\|\s*:?-+:?\s*\|$/;
+
+/**
+ * A table's size limits. Every cell is parsed again with each piece of the answer that
+ * arrives, and is one entry in the remembered lines: a table a model loops on can't
+ * freeze the phone or empty that memory. Rows past `MAX_TABLE_CELLS` go on in another
+ * table under the same header, so a long table is never shown as raw "|" lines.
+ */
+export const MAX_TABLE_COLUMNS = 20;
+export const MAX_TABLE_CELLS = 1_000;
+
+/**
+ * A table row's cells: split on every "|" except "\\|", which is a "|" inside its cell
+ * (in `code` too), as GitHub reads tables. A "`" never joins cells.
+ */
+function tableCells(line: string): string[] {
+  let row = line.trim();
+  if (row.startsWith('|')) row = row.slice(1);
+  if (row.endsWith('|') && !row.endsWith('\\|')) row = row.slice(0, -1);
+  const cells: string[] = [];
+  let cell = '';
+  for (let i = 0; i < row.length; i++) {
+    const char = row[i];
+    if (char === '\\' && row[i + 1] === '|') {
+      cell += '|';
+      i++;
+    } else if (char === '|') {
+      cells.push(cell.trim());
+      cell = '';
+    } else {
+      cell += char;
+    }
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+/** A line that starts another kind of block (a heading, a list item, a quote) ends a table. */
+const OTHER_BLOCK = /^(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|```)/;
+
+/**
+ * Hebrew or Arabic letters, and Latin ones: the first of either sets a table's direction.
+ * Not "×" and "÷" (U+00D7, U+00F7), nor Arabic digits (U+0660–U+0669, U+06F0–U+06F9).
+ */
+const STRONG = /([\u0590-\u065F\u066A-\u06EF\u06FA-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF])|([A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F])/;
+
+/**
+ * Which way a table reads: by the first letter in its header; right to left when it has
+ * none, like the app. Only the header, so a table doesn't turn round while its rows arrive.
+ * Worked out here because a table's dir="auto" skips every cell that sets its own direction.
+ */
+function tableDirection(head: Inline[][]): 'rtl' | 'ltr' {
+  for (const cell of head)
+    for (const part of cell) {
+      // Maths, code and a bare address are shown in their own box, and set no direction.
+      if (part.kind === 'ltr' || part.kind === 'code' || (part.kind === 'link' && part.text === part.url)) continue;
+      const found = STRONG.exec(part.text);
+      if (found) return found[1] ? 'rtl' : 'ltr';
+    }
+  return 'rtl';
+}
+
+/** Whether `line` and `next` start a markdown table: a row of cells, then its rule line. */
+function startsTable(line: string, next: string | undefined): boolean {
+  if (next === undefined || !line.includes('|') || line.length > MAX_INLINE_CHARS || next.length > MAX_INLINE_CHARS) return false;
+  if (OTHER_BLOCK.test(line) || !TABLE_RULE.test(next)) return false;
+  const width = tableCells(line).length;
+  return width <= MAX_TABLE_COLUMNS && tableCells(next).length === width;
+}
+
+/** The whole answer as blocks: code blocks (between ``` lines), tables and lines of text. */
 export function parseAnswer(text: string): Block[] {
   const blocks: Block[] = [];
   let code: string[] | null = null;
-  for (const raw of text.replace(HIDDEN, '').split('\n')) {
+  const lines = text.replace(HIDDEN, '').split('\n');
+  for (let index = 0; index < lines.length; index++) {
+    const raw = lines[index];
     if (raw.trim().startsWith('```')) {
       if (code) {
         blocks.push({ kind: 'code', text: code.join('\n') });
@@ -134,6 +210,32 @@ export function parseAnswer(text: string): Block[] {
     }
     let line = raw.trim();
     if (!line) continue;
+    if (startsTable(line, lines[index + 1]?.trim())) {
+      const width = tableCells(line).length;
+      // Every row gets the header's number of cells: a short row is filled, a long one cut.
+      const cellsOf = (row: string) => {
+        const cells = tableCells(row);
+        return Array.from({ length: width }, (_, i) => parseInline(cells[i] ?? ''));
+      };
+      const head = cellsOf(line);
+      const dir = tableDirection(head);
+      const maxRows = Math.max(1, Math.floor(MAX_TABLE_CELLS / width) - 1);
+      let rows: Inline[][][] = [];
+      index += 2;
+      while (index < lines.length) {
+        const row = lines[index].trim();
+        if (!row.includes('|') || OTHER_BLOCK.test(row) || row.length > MAX_INLINE_CHARS) break;
+        if (rows.length === maxRows) {
+          blocks.push({ kind: 'table', head, rows, dir });
+          rows = [];
+        }
+        rows.push(cellsOf(row));
+        index++;
+      }
+      index--;
+      blocks.push({ kind: 'table', head, rows, dir });
+      continue;
+    }
     const heading = /^#{1,6}\s+/.test(line);
     if (heading) line = line.replace(/^#{1,6}\s+/, '');
     // A list item keeps its place with a bullet the reader knows.
@@ -153,6 +255,14 @@ function partText(part: Inline): string {
 /** The answer as plain text for "העתקה": without the markdown signs. */
 export function plainText(text: string): string {
   return parseAnswer(text)
-    .map((block) => (block.kind === 'code' ? block.text : block.parts.map(partText).join('')))
+    .map((block, index, blocks) => {
+      if (block.kind === 'code') return block.text;
+      if (block.kind === 'line') return block.parts.map(partText).join('');
+      const row = (cells: Inline[][]) => cells.map((cell) => cell.map(partText).join('')).join(' | ');
+      // A long table goes on in another block under the same header; the copy has it once.
+      const previous = blocks[index - 1];
+      const continued = previous?.kind === 'table' && previous.head === block.head;
+      return (continued ? block.rows : [block.head, ...block.rows]).map(row).join('\n');
+    })
     .join('\n');
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_INLINE_CHARS, parseAnswer, parseInline, plainText } from './answerText';
+import { MAX_INLINE_CHARS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, parseAnswer, parseInline, plainText } from './answerText';
 
 const kinds = (line: string) => parseInline(line).map((part) => `${part.kind}:${part.text}`);
 
@@ -124,5 +124,140 @@ describe('plainText', () => {
 
   it('is the answer without the markdown signs, for copying', () => {
     expect(plainText('**מודגש** ו`קוד`\n```\nx=1\n```\n## כותרת')).toBe('מודגש וקוד\nx=1\nכותרת');
+  });
+});
+
+describe('tables', () => {
+  const cells = (row: ReturnType<typeof parseInline>[]) => row.map((cell) => cell.map((part) => part.text).join(''));
+  /** The answer's first block, which the test expects to be a table. */
+  const firstTable = (text: string) => {
+    const [block] = parseAnswer(text);
+    if (block.kind !== 'table') throw new Error(`a ${block.kind}, not a table`);
+    return block;
+  };
+
+  it('reads a markdown table as a header and rows, filling a short row and cutting a long one', () => {
+    const table = firstTable('| Aspect | Web Chat | Harness |\n|---|:--|---:|\n| Access | Browser UI | API calls |\n| Short | only |\n| a | b | c | extra |');
+    expect(cells(table.head)).toEqual(['Aspect', 'Web Chat', 'Harness']);
+    expect(table.rows.map(cells)).toEqual([
+      ['Access', 'Browser UI', 'API calls'],
+      ['Short', 'only', ''],
+      ['a', 'b', 'c'],
+    ]);
+  });
+
+  it('keeps bold, maths and code inside a cell, and an escaped "|" inside its cell, in code too', () => {
+    const table = firstTable('a | b\n--|--\n**x** | 3 + 5 = 8\n`a\\|b` | c \\| d');
+    expect(table.rows[0][0]).toEqual([{ kind: 'bold', text: 'x' }]);
+    expect(table.rows[0][1]).toEqual([{ kind: 'ltr', text: '3 + 5 = 8' }]);
+    expect(table.rows[1].map((cell) => cell.map((part) => `${part.kind}:${part.text}`))).toEqual([['code:a|b'], ['text:c | d']]);
+  });
+
+  it('ends a table at a blank line or a line with no "|", and needs its rule line', () => {
+    expect(parseAnswer('| a | b |\n|---|---|\n| 1 | 2 |\n\nאחרי').map((block) => block.kind)).toEqual(['table', 'line']);
+    expect(parseAnswer('| a | b |\n|---|---|\n| 1 | 2 |\nאחרי').map((block) => block.kind)).toEqual(['table', 'line']);
+    // Still being written: the rule line hasn't arrived, or doesn't match the header.
+    expect(parseAnswer('| a | b |').map((block) => block.kind)).toEqual(['line']);
+    expect(parseAnswer('| a | b |\n|---|').map((block) => block.kind)).toEqual(['line', 'line']);
+    expect(parseAnswer('a\n---').map((block) => block.kind)).toEqual(['line', 'line']);
+    expect(parseAnswer('| a |\n|---|')[0].kind).toBe('table');
+  });
+
+  it('never lets a lone "`" join cells, and keeps a trailing "\\|" in its cell', () => {
+    const table = firstTable("| it`s | b |\n|---|---|\n| don`t | x \\|");
+    expect(cells(table.head)).toEqual(['it`s', 'b']);
+    expect(table.rows.map(cells)).toEqual([['don`t', 'x |']]);
+  });
+
+  it('ends a table at a heading, a list item, a quote or a code block, even with a "|" in it', () => {
+    const table = '| a | b |\n|---|---|\n| 1 | 2 |\n';
+    for (const after of ['## x | y', '- x | y', '1. x | y', '> x | y']) {
+      expect(parseAnswer(table + after).map((block) => block.kind)).toEqual(['table', 'line']);
+    }
+    expect(parseAnswer(table + '```\nx | y\n```').map((block) => block.kind)).toEqual(['table', 'code']);
+    // A list item or heading with a "|" is not a table's header either.
+    expect(parseAnswer('- a | b\n|---|---|')[0].kind).toBe('line');
+  });
+
+  it('ends a table at a row longer than a line may be, and refuses a header or rule line that long', () => {
+    const long = `| ${'x'.repeat(MAX_INLINE_CHARS)} |`;
+    expect(parseAnswer(`| a |\n|---|\n${long}`).map((block) => block.kind)).toEqual(['table', 'line']);
+    expect(parseAnswer(`${long}\n|---|`).map((block) => block.kind)).toEqual(['line', 'line']);
+    expect(parseAnswer(`| a |\n|${'-'.repeat(MAX_INLINE_CHARS)}|`).map((block) => block.kind)).toEqual(['line', 'line']);
+  });
+
+  it('reads a table right to left by the first letter of its header, not by maths, code, "×" or "÷"', () => {
+    const dir = (text: string) => firstTable(text).dir;
+    expect(dir('| נושא | Answer |\n|---|---|')).toBe('rtl');
+    expect(dir('| Aspect | תשובה |\n|---|---|')).toBe('ltr');
+    expect(dir('| Él | x |\n|---|---|')).toBe('ltr');
+    expect(dir('| 2x + 1 | `code` | מה |\n|---|---|---|')).toBe('rtl');
+    expect(dir('| × | חלוקה |\n|---|---|')).toBe('rtl');
+    expect(dir('| ÷ | ת |\n|---|---|')).toBe('rtl');
+    // Arabic digits set no direction, so the "x" after them does.
+    expect(dir('| ١٢ | x |\n|---|---|')).toBe('ltr');
+    // A header with no letters: right to left, and it stays so when rows with letters arrive.
+    expect(dir('| 1 | 2 |\n|---|---|\n| x | y |')).toBe('rtl');
+  });
+
+  it('ends a table without outer "|" at a row that starts like a list item, as GitHub does', () => {
+    expect(parseAnswer('סימן | שם\n--|--\n+ | חיבור').map((block) => block.kind)).toEqual(['table', 'line']);
+  });
+
+  it('keeps a table a model loops on small: too many columns is text, a long table goes on under the same header', () => {
+    const wide = Array.from({ length: MAX_TABLE_COLUMNS + 1 }, () => 'a').join(' | ');
+    const wideRule = Array.from({ length: MAX_TABLE_COLUMNS + 1 }, () => '-').join('|');
+    expect(parseAnswer(`${wide}\n${wideRule}`).map((block) => block.kind)).toEqual(['line', 'line']);
+    const header = Array.from({ length: 10 }, () => 'h').join(' | ');
+    const rule = Array.from({ length: 10 }, () => '-').join('|');
+    const row = Array.from({ length: 10 }, () => 'r').join(' | ');
+    const long = parseAnswer(`${header}\n${rule}\n${`${row}\n`.repeat(250)}אחרי`);
+    // 1,000 cells of 10 columns is 100 rows, one of them the header: 99 rows a block.
+    expect(MAX_TABLE_CELLS / 10 - 1).toBe(99);
+    expect(long.map((block) => (block.kind === 'table' ? block.rows.length : block.kind))).toEqual([99, 99, 52, 'line']);
+    const [first, ...rest] = long.slice(0, 3);
+    for (const block of rest) {
+      // The same header and direction as the first block.
+      expect(block.kind === 'table' && first.kind === 'table' && block.head === first.head && block.dir === first.dir).toBe(true);
+    }
+  });
+
+  it('parses a table with many columns, again and again as an answer streams, as fast as one column of the same size', () => {
+    // Rows near the longest a line may be: 20 cells of about 100 characters, or one of about 2,000.
+    const table = (columns: number, width: number) => {
+      const row = '|' + Array.from({ length: columns }, () => ` ${'x'.repeat(width)} `).join('|') + '|';
+      return `${row}\n|${'-|'.repeat(columns)}\n${`${row}\n`.repeat(50)}`;
+    };
+    // The fastest of a few runs, so a pause of the machine running the tests doesn't count.
+    const stream = (text: string) => {
+      let fastest = Infinity;
+      for (let run = 0; run < 3; run++) {
+        const started = performance.now();
+        for (let piece = 1_000; piece <= text.length; piece += 1_000) parseAnswer(text.slice(0, piece));
+        fastest = Math.min(fastest, performance.now() - started);
+      }
+      return fastest;
+    };
+    // Both run the same code, so a slow machine or coverage slows both alike: they take about
+    // as long, while splitting each row once per column made the wide one many times as slow.
+    const narrow = stream(table(1, 1_995));
+    const wide = stream(table(MAX_TABLE_COLUMNS, 95));
+    expect(wide).toBeLessThan(4 * Math.max(narrow, 1));
+    // And neither may come near freezing the phone, even on a slow machine with coverage on.
+    expect(wide).toBeLessThan(5_000);
+  });
+
+  it('copies a table as rows of cells, with the header of a long one only once', () => {
+    expect(plainText('| a | **b** |\n|---|---|\n| 1 | 2 |')).toBe('a | b\n1 | 2');
+    const rows = Array.from({ length: 502 }, (_, i) => `| ${i} | x |`);
+    expect(plainText(`| a | b |\n|---|---|\n${rows.join('\n')}`).split('\n')).toEqual(['a | b', ...rows.map((_, i) => `${i} | x`)]);
+    // Two tables one after another, each with its own header, keep both.
+    expect(plainText('| a |\n|---|\n| 1 |\n\n| a |\n|---|\n| 2 |')).toBe('a\n1\na\n2');
+  });
+
+  it('removes hidden direction characters before it looks for a table', () => {
+    const table = firstTable('|\u202E a\u200F |\u2066 b |\n|-\u200B--|---|\n| 1\u202D | 2 |');
+    expect(cells(table.head)).toEqual(['a', 'b']);
+    expect(table.rows.map(cells)).toEqual([['1', '2']]);
   });
 });

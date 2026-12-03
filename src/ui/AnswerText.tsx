@@ -51,6 +51,10 @@ function Part({ part, links }: { part: Inline; links: boolean }) {
   }
 }
 
+function Parts({ parts, links }: { parts: Inline[]; links: boolean }) {
+  return parts.map((part, i) => <Part key={i} part={part} links={links} />);
+}
+
 /**
  * An answer on the screen. The model's text is shown as text only (React escapes it);
  * nothing in it can become HTML, and nothing in it becomes a link she could tap. Only with
@@ -65,12 +69,41 @@ export function AnswerText({ text, links = false }: { text: string; links?: bool
           <pre key={index} dir="ltr" className="code-block">
             <code>{block.text}</code>
           </pre>
+        ) : block.kind === 'table' ? (
+          // A wide table scrolls sideways inside its own box, like code; it can be reached
+          // and scrolled with a keyboard too. Each cell reads in its own direction (dir="auto"), and
+          // lines up by the table's (src/styles.css), so a column stays straight.
+          <div key={index} className="answer-table-wrap" role="region" aria-label="טבלה" tabIndex={0}>
+            <table dir={block.dir} className="answer-table">
+              <thead>
+                <tr>
+                  {block.head.map((cell, i) => (
+                    <th key={i} dir="auto">
+                      <Parts parts={cell} links={links} />
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              {/* No empty body while the rows are still being written: its border would double the header's. */}
+              {block.rows.length > 0 && (
+                <tbody>
+                  {block.rows.map((row, r) => (
+                    <tr key={r}>
+                      {row.map((cell, i) => (
+                        <td key={i} dir="auto">
+                          <Parts parts={cell} links={links} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              )}
+            </table>
+          </div>
         ) : (
           // dir="auto": a line that is only maths or English reads left to right.
           <p key={index} dir="auto" className={block.heading ? 'answer-heading' : undefined}>
-            {block.parts.map((part, i) => (
-              <Part key={i} part={part} links={links} />
-            ))}
+            <Parts parts={block.parts} links={links} />
           </p>
         ),
       )}
