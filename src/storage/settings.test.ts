@@ -49,7 +49,7 @@ const refusing = {
 
 const SET_UP: Settings = {
   provider: 'venice',
-  models: { chat: 'model-a', search: 'model-b', math: 'model-c', draw: 'model-d' },
+  models: { chat: 'model-a', search: 'model-b', math: 'model-c', draw: 'model-d', tools: '' },
   systemPrompt: 'Be kind.',
   childName: 'נועה',
   dailyLimit: 50,
@@ -92,7 +92,7 @@ describe('settings', () => {
       apiKey: 'sk-should-not-be-here',
     });
     expect(clean.provider).toBe('venice');
-    expect(clean.models).toEqual({ chat: 'model-a', search: '', math: '', draw: '' });
+    expect(clean.models).toEqual({ chat: 'model-a', search: '', math: '', draw: '', tools: '' });
     expect(clean.systemPrompt).toHaveLength(MAX_SYSTEM_PROMPT_CHARS);
     expect(clean.childName).toBe('');
     expect(clean.dailyLimit).toBeNull();
@@ -380,6 +380,16 @@ describe('tool servers', () => {
     const tools = Array.from({ length: 30 }, (_, i) => ({ name: `t${i}`, description: '', parameters: SCHEMA }));
     const settings: Settings = { ...WITH_TOOLS, toolServers: [{ url: 'https://many.foondy.uk/mcp', tools, on: tools.map((t) => t.name) }] };
     expect(toolsFor('tool-model', settings)).toHaveLength(20);
+  });
+
+  it('make the tools mode ready only with a tool-calling model and a tool that is on', () => {
+    const ready: Settings = { ...WITH_TOOLS, models: { ...WITH_TOOLS.models, tools: 'tool-model' } };
+    expect(missingFor('tools', ready, 'sk')).toBeNull();
+    expect(missingFor('tools', ready, '')).toBe('key');
+    expect(missingFor('tools', { ...ready, models: { ...ready.models, tools: '' } }, 'sk')).toBe('model');
+    expect(missingFor('tools', { ...ready, functionCalling: undefined }, 'sk')).toBe('model');
+    expect(missingFor('tools', { ...ready, toolServers: [{ url: 'https://transit.foondy.uk/mcp', tools: [geocode], on: [] }] }, 'sk')).toBe('model');
+    expect(missingFor('tools', { ...ready, uncensored: ['tool-model'] }, 'sk')).toBe('model');
   });
 
   it('keep the tool-calling tags only for models that are chosen', () => {

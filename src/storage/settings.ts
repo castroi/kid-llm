@@ -85,7 +85,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   provider: 'venice',
-  models: { chat: '', search: '', math: '', draw: '' },
+  models: { chat: '', search: '', math: '', draw: '', tools: '' },
   systemPrompt: '',
   childName: '',
   dailyLimit: null,
@@ -296,7 +296,10 @@ export function instructionsFor(settings: Settings): Instructions {
 /** Why she can't chat in a mode yet, for the "ask a parent" screen; null when it is ready. */
 export function missingFor(mode: ModeId, settings: Settings, apiKey: string): 'key' | 'model' | null {
   if (!apiKey) return 'key';
-  if (!modelFor(mode, settings)) return 'model';
+  const model = modelFor(mode, settings);
+  if (!model) return 'model';
+  // The tools mode needs a model that can call tools, and at least one tool the parent turned on.
+  if (mode === 'tools' && toolsFor(model, settings).length === 0) return 'model';
   return null;
 }
 

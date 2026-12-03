@@ -166,7 +166,7 @@ describe('the two written system prompts, from the phone to the provider', () =>
 
   it('keeps the two apart across a save and a load, also when they hold the same words', async () => {
     const storage = memory();
-    const settings: Settings = { provider: 'venice', models: { chat: 'm', search: '', math: '', draw: '' }, systemPrompt: KID, parentSystemPrompt: ADULT, childName: '', dailyLimit: null };
+    const settings: Settings = { provider: 'venice', models: { chat: 'm', search: '', math: '', draw: '', tools: '' }, systemPrompt: KID, parentSystemPrompt: ADULT, childName: '', dailyLimit: null };
     expect(saveSettings(settings, storage)).toBe(true);
     const loaded = loadSettings(storage);
     expect(loaded.systemPrompt).toBe(KID);
@@ -220,7 +220,7 @@ describe('a chat call that is handed both texts', () => {
 });
 
 describe('instructionsFor', () => {
-  const hersOnly: Settings = { provider: 'venice', models: { chat: 'm', search: '', math: '', draw: '' }, systemPrompt: KID, childName: '', dailyLimit: null };
+  const hersOnly: Settings = { provider: 'venice', models: { chat: 'm', search: '', math: '', draw: '', tools: '' }, systemPrompt: KID, childName: '', dailyLimit: null };
   const base: Settings = { ...hersOnly, parentSystemPrompt: ADULT };
 
   it("gives a child's call her text and nothing of a parent's", () => {

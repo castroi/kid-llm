@@ -18,7 +18,7 @@ const NEWEST = '3333333333333333333333333333333333333333';
 
 const SETTINGS: Settings = {
   provider: 'venice',
-  models: { chat: 'model-chat', search: 'model-search', math: 'model-math', draw: 'model-draw' },
+  models: { chat: 'model-chat', search: 'model-search', math: 'model-math', draw: 'model-draw', tools: '' },
   systemPrompt: '',
   childName: '',
   dailyLimit: null,

@@ -2,7 +2,7 @@ import { imagePromptFor, systemPromptFor } from './baseline';
 import type { AiProviderId } from './catalog';
 import type { ModelInfo } from './models';
 import { ADAPTERS, AiError, type ChatMessage, type ChatResult, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
-import { cleanText, limitArguments, McpSession, type EnabledTool } from './tools';
+import { cleanText, limitArguments, LIST_TIMEOUT_MS, McpSession, type EnabledTool, type ToolSpec } from './tools';
 
 /**
  * The only way the app calls a provider. It applies the timeout, tells her "עצירה" from
@@ -313,6 +313,15 @@ export function checkConnection(
   return withDeadline(options.signal, options.timeoutMs ?? CHECK_TIMEOUT_MS, async (signal) =>
     ADAPTERS[provider].checkKey({ apiKey: usableKey(apiKey), signal, fetch: options.fetch ?? defaultFetch }),
   );
+}
+
+/**
+ * Asks a tool server which tools it has ("טעינת הכלים" in the parent area). The call carries the
+ * server's token, if any, and nothing else. Rejects with an AiError, also for an address
+ * outside the tools domain.
+ */
+export function listTools(url: string, token: string, options: { signal?: AbortSignal; fetch?: FetchLike; timeoutMs?: number } = {}): Promise<ToolSpec[]> {
+  return withDeadline(options.signal, options.timeoutMs ?? LIST_TIMEOUT_MS, async (signal) => new McpSession(url, token.trim(), options.fetch ?? defaultFetch).listTools(signal));
 }
 
 /**

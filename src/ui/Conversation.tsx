@@ -3,7 +3,7 @@ import { plainText } from '../core/answerText';
 import type { GeneratedImage } from '../ai/providers';
 import { siteName, type Source } from '../ai/sources';
 import type { Attachment } from '../core/attachment';
-import type { StoredMessage } from '../core/chat';
+import { toolNames, type StoredMessage } from '../core/chat';
 import { modeName } from '../core/modes';
 import { AnswerText } from './AnswerText';
 import { BlobImage } from './BlobImage';
@@ -75,6 +75,18 @@ function Sources({ sources }: { sources: readonly Source[] }) {
   );
 }
 
+/** The tools an answer used, after the model's name: names in Latin letters, so left to right. Nothing when it used none. */
+function ToolNames({ message }: { message: StoredMessage }) {
+  const names = toolNames(message);
+  if (names.length === 0) return null;
+  return (
+    <>
+      {' · '}
+      <bdi dir="ltr">{names.join(', ')}</bdi>
+    </>
+  );
+}
+
 /** The model that wrote an answer, after the mode's name: a name in Latin letters, so left to right. Nothing for an answer kept before names were. */
 function ModelName({ model }: { model?: string }) {
   if (!model) return null;
@@ -116,7 +128,8 @@ function Answer({ message, writing, last, onRetry, copyText, links }: { message:
           )}
           <span className="answer-meta">
             {modeName(message.mode)}
-            <ModelName model={message.model} /> · <bdi dir="ltr">{clock.format(message.at)}</bdi>
+            <ModelName model={message.model} />
+            <ToolNames message={message} /> · <bdi dir="ltr">{clock.format(message.at)}</bdi>
             {message.state === 'stopped' && ' · עצרת כאן'}
             {message.state === 'failed' && ' · התשובה נקטעה'}
           </span>

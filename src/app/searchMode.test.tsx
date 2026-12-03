@@ -8,7 +8,7 @@ import { fakeParent } from '../test/fakeParent';
 import { App } from './App';
 import type { Services } from './useChat';
 
-function openApp(models: { chat: string; search: string; math: string; draw: string }, sources?: Source[], parentUse?: true, uncensored?: string[]) {
+function openApp(models: { chat: string; search: string; math: string; draw: string; tools: string }, sources?: Source[], parentUse?: true, uncensored?: string[]) {
   const requests: ChatRequest[] = [];
   let id = 0;
   const services: Services = {
@@ -38,7 +38,7 @@ async function say(text: string) {
   await screen.findAllByText('תשובה');
 }
 
-const MODELS = { chat: 'chat-model', search: 'search-model', math: 'math-model', draw: '' };
+const MODELS = { chat: 'chat-model', search: 'search-model', math: 'math-model', draw: '', tools: '' };
 
 /** Once a chat has messages the mode is changed from the chip next to the message box. */
 async function pickFromSheet(name: RegExp) {
@@ -50,7 +50,7 @@ const pick = (name: RegExp) => userEvent.click(within(screen.getByRole('group', 
 
 describe('search mode', () => {
   it("searches the web with the search mode's own model, and only in that mode", async () => {
-    const requests = openApp({ chat: 'chat-model', search: 'search-model', math: 'math-model', draw: '' });
+    const requests = openApp({ chat: 'chat-model', search: 'search-model', math: 'math-model', draw: '', tools: '' });
     await pick(/חיפוש/);
     await say('מי המציא את הטלפון?');
     expect(requests[0].model).toBe('search-model');
@@ -67,14 +67,14 @@ describe('search mode', () => {
   });
 
   it('does not search in plain chat', async () => {
-    const requests = openApp({ chat: 'chat-model', search: 'search-model', math: 'math-model', draw: '' });
+    const requests = openApp({ chat: 'chat-model', search: 'search-model', math: 'math-model', draw: '', tools: '' });
     await say('שלום');
     expect(requests[0].model).toBe('chat-model');
     expect(requests[0].webSearch).toBe(false);
   });
 
   it('tells her the mode is not ready when the parent chose no model for it', async () => {
-    const requests = openApp({ chat: 'chat-model', search: '', math: 'math-model', draw: '' });
+    const requests = openApp({ chat: 'chat-model', search: '', math: 'math-model', draw: '', tools: '' });
     await pick(/חיפוש/);
     expect(screen.getByText(SETUP_MESSAGE)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('הודעה'), 'מה מזג האוויר?');
@@ -83,7 +83,7 @@ describe('search mode', () => {
   });
 
   it('never lets an uncensored model answer a child: its mode is not ready, and no call is made', async () => {
-    const requests = openApp({ chat: 'wild-model', search: 'search-uncensored', math: 'math-model', draw: '' }, undefined, undefined, ['wild-model']);
+    const requests = openApp({ chat: 'wild-model', search: 'search-uncensored', math: 'math-model', draw: '', tools: '' }, undefined, undefined, ['wild-model']);
     // Marked by the provider's list when the parent chose it.
     expect(screen.getByText(SETUP_MESSAGE)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('הודעה'), 'שלום');
@@ -99,7 +99,7 @@ describe('search mode', () => {
   });
 
   it("lets an uncensored model answer in a parent's own use", async () => {
-    const requests = openApp({ chat: 'wild-model', search: '', math: 'math-model', draw: '' }, undefined, true, ['wild-model']);
+    const requests = openApp({ chat: 'wild-model', search: '', math: 'math-model', draw: '', tools: '' }, undefined, true, ['wild-model']);
     await say('hello');
     expect(requests[0]).toMatchObject({ model: 'wild-model', kidUse: false });
   });

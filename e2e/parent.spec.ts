@@ -267,3 +267,50 @@ test("a parent writes one system prompt for her and one for a parent, and the ph
   await picker.selectOption('parent');
   await expect(textBox).toHaveValue('ADULT-ONLY words');
 });
+
+test('a parent sees the tool servers, turns a tool on, and a server outside the tools domain is refused', async ({ page }) => {
+  // The code first: settings found without a code would be cleared when one is chosen.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'השיחות שלי' }).tap();
+  await page.getByRole('button', { name: 'אזור הורים' }).tap();
+  await page.getByLabel('קוד חדש (4 עד 8 ספרות)').fill('2468');
+  await page.getByLabel('שוב, לאימות').fill('2468');
+  await page.getByRole('button', { name: 'שמירת הקוד' }).tap();
+  await expect(page.getByLabel('מפתח API')).toBeVisible();
+  // A server added before, with its tools already loaded: nothing here calls a tool server.
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'kid-llm.settings.v1',
+      JSON.stringify({
+        provider: 'venice',
+        models: { chat: 'test-model' },
+        systemPrompt: '',
+        childName: '',
+        dailyLimit: null,
+        toolServers: [{ url: 'https://transit-mcp.foondy.uk/mcp', tools: [{ name: 'directions', description: 'Train and bus routes', parameters: { type: 'object', properties: {} } }], on: [] }],
+      }),
+    );
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'השיחות שלי' }).tap();
+  await page.getByRole('button', { name: 'אזור הורים' }).tap();
+  await page.getByLabel('קוד הורים').fill('2468');
+  await page.getByRole('button', { name: 'כניסה' }).tap();
+  await expect(page.getByLabel('מפתח API')).toBeVisible();
+
+  const card = page.locator('section', { has: page.getByRole('heading', { name: 'כלים (מצב "כלים")' }) });
+  await expect(card.getByText('https://transit-mcp.foondy.uk/mcp')).toBeVisible();
+  const tool = card.getByRole('checkbox', { name: /directions/ });
+  await expect(tool).not.toBeChecked();
+  await tool.tap();
+  await page.getByRole('button', { name: 'שמירה', exact: true }).tap();
+  await expect(page.getByText('נשמר.', { exact: true })).toBeVisible();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('kid-llm.settings.v1') ?? '{}') as { toolServers?: { on: string[] }[] });
+  expect(saved.toolServers?.[0].on).toEqual(['directions']);
+
+  await page.getByLabel('כתובת של שרת כלים (MCP)').fill('https://busnearby-mcp-9sc1.onrender.com/mcp');
+  await page.getByRole('button', { name: 'הוספת השרת וטעינת הכלים' }).tap();
+  await expect(card.getByText(/הכתובת צריכה להתחיל ב-https:\/\/ ולהיות על foondy\.uk/)).toBeVisible();
+  const widths = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth }));
+  expect(widths.page).toBeLessThanOrEqual(widths.viewport);
+});

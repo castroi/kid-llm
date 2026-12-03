@@ -58,6 +58,11 @@ export interface EnabledTool {
 }
 
 const TOOL_NAME = /^[A-Za-z0-9_-]+$/;
+
+/** A name a tool may have: letters, digits, `_` and `-`, at most `MAX_TOOL_NAME_CHARS`. */
+export function isToolName(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_TOOL_NAME_CHARS && TOOL_NAME.test(value);
+}
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 /**

@@ -1,10 +1,12 @@
 import type { ModelInfo } from '../ai/models';
+import type { ToolSpec } from '../ai/tools';
 import type { ParentServices } from '../app/parentServices';
 import type { BackupSource, ImportResult } from '../core/backup';
 import type { Backup, HandOver } from '../storage/backup';
 import { appVersion, type AppVersion } from '../core/version';
 import type { PinResult } from '../storage/pin';
 import { DEFAULT_SETTINGS, type Settings } from '../storage/settings';
+import { AiError } from '../ai/providers';
 
 export interface FakePhone {
   settings: Settings;
@@ -23,6 +25,12 @@ export interface FakePhone {
   listFails: unknown;
   /** Every key the list of models was asked for with ('' = the saved one). */
   listedWith: string[];
+  /** What each tool server lists, by address. A server not here can't be reached. */
+  toolLists: Record<string, ToolSpec[]>;
+  /** Every tool server and token the tools were asked for with, in order. */
+  toolsAskedWith: { url: string; token: string }[];
+  /** Why tool calls failed lately, newest first. */
+  toolProblems: string[];
   /** How many chats the phone holds for a backup. */
   chats: number;
   /** Every backup that was handed over, in order. */
@@ -53,6 +61,9 @@ export function fakeParent(initial: Partial<FakePhone> = {}, check: () => Promis
     models: [],
     listFails: null,
     listedWith: [],
+    toolLists: {},
+    toolsAskedWith: [],
+    toolProblems: [],
     chats: 2,
     handed: [],
     handOver: 'shared',
@@ -84,6 +95,13 @@ export function fakeParent(initial: Partial<FakePhone> = {}, check: () => Promis
       if (phone.listFails) throw phone.listFails;
       return phone.models;
     },
+    listTools: async (url, token) => {
+      phone.toolsAskedWith.push({ url, token });
+      const tools = phone.toolLists[url];
+      if (!tools) throw new AiError('network', `tool server: TypeError`);
+      return tools;
+    },
+    recentToolProblems: () => phone.toolProblems,
     hasSetup: () => phone.apiKey !== '' || JSON.stringify(phone.settings) !== JSON.stringify(DEFAULT_SETTINGS),
     forgetSetup: () => {
       if (phone.refuses) return false;
