@@ -27,13 +27,22 @@ jobs:
         with:
           node-version: 22
 
-      # Installs exactly what package-lock.json lists; no install scripts run (.npmrc).
+      # Installs exactly what package-lock.json lists. No install scripts run: --ignore-scripts
+      # here as well as in .npmrc, so a pull request that edits .npmrc can't turn them back on.
       - name: Install
-        run: npm ci --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       # Known vulnerabilities in the libraries that ship inside the app (not the build tools).
       - name: Audit shipped libraries
         run: npm audit --omit=dev --audit-level=moderate
+
+      # Known vulnerabilities in the build and test tools too. A warning on the pull request,
+      # not a failure: they never reach her phone, and a fix may not exist yet.
+      - name: Audit build and test tools (warning only)
+        run: |
+          if ! npm audit --audit-level=moderate; then
+            echo "::warning title=npm audit::Known vulnerabilities in the build or test tools. See this step's log."
+          fi
 
       - name: Lint
         run: npm run lint
@@ -70,7 +79,7 @@ jobs:
           node-version: 22
 
       - name: Install
-        run: npm ci --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Playwright version
         id: playwright

@@ -3,6 +3,9 @@
 # match package.json, commits it to that branch and starts CI for the new commit.
 # It never touches main. Its own commit doesn't start it again (pushes made with the
 # workflow token never do). If it committed, pull before you push again.
+#
+# Two jobs: npm runs in "lockfile" with a read-only token; "commit" can write but runs no npm,
+# it only commits the file the first job made.
 name: Update lockfile
 
 on:
@@ -10,9 +13,7 @@ on:
     branches-ignore: [main]
   workflow_dispatch:
 
-permissions:
-  contents: write # commit the lockfile
-  actions: write # start CI for that commit (pushes by this workflow don't trigger it)
+permissions: {}
 
 concurrency: lockfile-${{ github.ref }}
 
@@ -20,11 +21,14 @@ jobs:
   lockfile:
     if: github.ref_type == 'branch' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
     steps:
-      # Pinned to exact commits because this job can write to the repository.
+      # Pinned to exact commits because this workflow can write to the repository.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Don't leave a write token in .git/config for the npm step; only the push below gets it.
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -32,17 +36,55 @@ jobs:
       # Only when `npm ci` would refuse the lockfile, so a push that changed no dependency
       # can't pick up lockfile churn. Resolves versions only; no package code runs.
       - name: Update package-lock.json
+        id: update
         run: |
           if [ -f package-lock.json ] && npm ci --dry-run --ignore-scripts --no-audit --no-fund >/dev/null 2>&1; then
             echo "package-lock.json already matches package.json"
             exit 0
           fi
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Commit if anything changed
+          if [ -n "$(git status --porcelain -- package-lock.json)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Hand the lockfile to the commit job
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-lock
+          path: package-lock.json
+          retention-days: 1
+          if-no-files-found: error
+
+  commit:
+    needs: lockfile
+    if: needs.lockfile.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # commit the lockfile
+      actions: write # start CI for that commit (pushes by this workflow don't trigger it)
+    steps:
+      # The same commit the first job read, so the lockfile matches it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Don't leave a write token in .git/config; only the push below gets it.
+          persist-credentials: false
+      # Outside the checkout, so nothing but package-lock.json can change there.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-lock
+          path: ${{ runner.temp }}/lockfile
+      - name: Commit and push
         id: commit
         env:
           GH_TOKEN: ${{ github.token }}
+          LOCKFILE: ${{ runner.temp }}/lockfile/package-lock.json
         run: |
+          # cp writes through a symlink, so a branch's package-lock.json must be a plain file.
+          if [ -L package-lock.json ]; then
+            echo "::error::package-lock.json is a symlink; not writing through it."
+            exit 1
+          fi
+          cp "$LOCKFILE" package-lock.json
           if [ -z "$(git status --porcelain -- package-lock.json)" ]; then
             exit 0
           fi
@@ -55,7 +97,6 @@ jobs:
           echo "::add-mask::${AUTH}"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" push origin "HEAD:${GITHUB_REF_NAME}"
           echo "pushed=true" >> "$GITHUB_OUTPUT"
-      # Works once ci.yml is on main; before that, push any commit to rerun CI.
       - name: Run CI on the new commit
         if: steps.commit.outputs.pushed == 'true'
         continue-on-error: true
