@@ -1,8 +1,9 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { checkConnection, generateImage, listModels, sendChat } from './ai/send';
+import { checkConnection, generateImage, listModels, listTools, sendChat } from './ai/send';
 import { App } from './app/App';
 import type { ParentServices } from './app/parentServices';
+import { noteToolProblems, recentToolProblems } from './app/toolProblems';
 import type { Services } from './app/useChat';
 import type { UpdateServices } from './app/useUpdateCheck';
 import { prepareAttachment, type PickedFile } from './core/attachment';
@@ -83,6 +84,7 @@ function browserServices(store: ChatStore | null): Services {
     loadSettings: () => loadSettings(),
     loadApiKey: (provider) => loadApiKey(provider),
     sendChat,
+    noteToolProblems,
     prepareAttachment: (file, smaller) => prepareAttachment(file, encodeImage, smaller),
     generateImage,
     sentToday: () => sentToday(Date.now()),
@@ -109,6 +111,8 @@ function browserParentServices(store: ChatStore | null): ParentServices {
     saveApiKey: (provider, apiKey) => saveApiKey(provider, apiKey),
     checkConnection: (provider, typedKey) => checkConnection(provider, typedKey.trim() || loadApiKey(provider)),
     listModels: (provider, typedKey) => listModels(provider, typedKey.trim() || loadApiKey(provider)),
+    listTools: (url, token) => listTools(url, token),
+    recentToolProblems: () => recentToolProblems(),
     hasSetup: () => hasSetup(),
     forgetSetup: () => forgetSetup(),
     hasPin: () => hasPin(),

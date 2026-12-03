@@ -48,7 +48,7 @@ function openApp(store: ChatStore | null, send: Send = answersNow, hands: { pare
   let id = 0;
   const services: Services = {
     store,
-    loadSettings: () => ({ provider: 'venice', models: { chat: 'm', search: '', math: 'm', draw: '' }, systemPrompt: '', childName: '', dailyLimit: null, ...(hands.parentUse ? { parentUse: true as const } : {}) }),
+    loadSettings: () => ({ provider: 'venice', models: { chat: 'm', search: '', math: 'm', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null, ...(hands.parentUse ? { parentUse: true as const } : {}) }),
     loadApiKey: () => 'sk-test',
     sendChat: send,
     prepareAttachment: () => Promise.reject(new Error('no files in this test')),

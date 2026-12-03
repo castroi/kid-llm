@@ -79,7 +79,7 @@ describe("the parent's code", () => {
   });
 
   it('starts from nothing when the code is missing but a key and settings are still on the phone', async () => {
-    const { phone } = open({ apiKey: KEY, settings: { provider: 'venice', models: { chat: 'm', search: '', math: '', draw: '' }, systemPrompt: 'Be kind.', childName: 'נועה', dailyLimit: 5 } });
+    const { phone } = open({ apiKey: KEY, settings: { provider: 'venice', models: { chat: 'm', search: '', math: '', draw: '', tools: '' }, systemPrompt: 'Be kind.', childName: 'נועה', dailyLimit: 5 } });
     expect(screen.getByText('לא נמצא קוד הורים באייפון הזה. בחירת קוד חדש תמחק את המפתח ואת ההגדרות השמורים.')).toBeInTheDocument();
     // Nothing is removed until a new code is really chosen.
     expect(phone.apiKey).toBe(KEY);
@@ -281,7 +281,7 @@ describe('the API key', () => {
 describe('the settings', () => {
   it('shows what is saved and saves what the parent changes', async () => {
     const { phone } = await openSettings({
-      settings: { provider: 'venice', models: { chat: 'old-chat', search: '', math: '', draw: 'keep-draw' }, systemPrompt: 'Be kind.', childName: 'נועה', dailyLimit: 30 },
+      settings: { provider: 'venice', models: { chat: 'old-chat', search: '', math: '', draw: 'keep-draw', tools: '' }, systemPrompt: 'Be kind.', childName: 'נועה', dailyLimit: 30 },
     });
     expect((screen.getByLabelText('מודל למצב "שיחה"') as HTMLInputElement).value).toBe('old-chat');
     expect((screen.getByLabelText('מספר הודעות מרבי ביום') as HTMLInputElement).value).toBe('30');
@@ -301,7 +301,7 @@ describe('the settings', () => {
     expect(phone.settings).toEqual({
       provider: 'venice',
       // A mode that isn't offered yet keeps what it had.
-      models: { chat: 'new-chat', search: '', math: 'new-math', draw: 'keep-draw' },
+      models: { chat: 'new-chat', search: '', math: 'new-math', draw: 'keep-draw', tools: '' },
       systemPrompt: 'Short answers.',
       childName: 'מאיה',
       dailyLimit: 50,
@@ -336,7 +336,7 @@ describe('the settings', () => {
   });
 
   it('means no limit when the daily limit is left empty, and refuses a limit of zero', async () => {
-    const { phone } = await openSettings({ settings: { provider: 'venice', models: { chat: '', search: '', math: '', draw: '' }, systemPrompt: '', childName: '', dailyLimit: 30 } });
+    const { phone } = await openSettings({ settings: { provider: 'venice', models: { chat: '', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: 30 } });
     const limit = screen.getByLabelText('מספר הודעות מרבי ביום');
     await userEvent.clear(limit);
     await userEvent.type(limit, '0');
@@ -370,7 +370,7 @@ describe('the settings', () => {
 describe('the two system prompts', () => {
   const KID = 'KID-ONLY words for her';
   const ADULT = 'ADULT-ONLY words for a parent';
-  const both = { provider: 'venice' as const, models: { chat: 'm', search: '', math: '', draw: '' }, systemPrompt: KID, parentSystemPrompt: ADULT, childName: '', dailyLimit: null };
+  const both = { provider: 'venice' as const, models: { chat: 'm', search: '', math: '', draw: '', tools: '' }, systemPrompt: KID, parentSystemPrompt: ADULT, childName: '', dailyLimit: null };
   const picker = () => screen.getByLabelText('למי ההנחיות שבתיבה') as HTMLSelectElement;
   const textBox = () => screen.getByLabelText('הנחיות מערכת (System prompt)') as HTMLTextAreaElement;
   const childBox = () => screen.getByRole('checkbox', { name: 'האפליקציה בשימוש של ילדה' }) as HTMLInputElement;
@@ -516,7 +516,7 @@ describe('who uses the app', () => {
 
   it("shows a saved parent's own use, and goes back to a child when it is ticked again and saved", async () => {
     const { phone } = await openSettings({
-      settings: { provider: 'venice', models: { chat: 'm', search: '', math: '', draw: '' }, systemPrompt: '', childName: '', dailyLimit: null, parentUse: true },
+      settings: { provider: 'venice', models: { chat: 'm', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null, parentUse: true },
     });
     expect(box().checked).toBe(false);
     expect(screen.getByText(/המודל עונה כמו למבוגר/)).toBeInTheDocument();
@@ -633,7 +633,7 @@ describe('the version line', () => {
 
 describe('the model picker', () => {
   function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
-    return { id, name: id, kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, maxImages: 1, price: null, ...extra };
+    return { id, name: id, kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null, ...extra };
   }
   const MODELS: ModelInfo[] = [
     model('deepseek-v4-1-flash', { name: 'DeepSeek V4.1 Flash', privacy: 'anonymized', tee: true, e2ee: true, price: { min: 0.03, max: 1.25 } }),
@@ -794,7 +794,7 @@ describe('the model picker', () => {
 
   it('warns that an uncensored model will not answer once the phone is set for a child again', async () => {
     const { phone } = await openWithList({
-      settings: { provider: 'venice', models: { chat: 'wild-model', search: '', math: 'llama-3.3-70b', draw: '' }, fileModel: 'wild-model', systemPrompt: '', childName: '', dailyLimit: null, parentUse: true, uncensored: ['wild-model'] },
+      settings: { provider: 'venice', models: { chat: 'wild-model', search: '', math: 'llama-3.3-70b', draw: '', tools: '' }, fileModel: 'wild-model', systemPrompt: '', childName: '', dailyLimit: null, parentUse: true, uncensored: ['wild-model'] },
     });
     expect(screen.queryByText(/מודל לא מצונזר: הוא עונה רק כשהתיבה/)).toBeNull();
 
@@ -820,7 +820,7 @@ describe('the model picker', () => {
   });
 
   it("keeps a saved mark for a model the list does not know, and drops it when the list says the model is ordinary", async () => {
-    const saved = { provider: 'venice' as const, models: { chat: 'gone-model', search: '', math: 'llama-3.3-70b', draw: '' }, systemPrompt: '', childName: '', dailyLimit: null, uncensored: ['gone-model', 'llama-3.3-70b'] };
+    const saved = { provider: 'venice' as const, models: { chat: 'gone-model', search: '', math: 'llama-3.3-70b', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null, uncensored: ['gone-model', 'llama-3.3-70b'] };
     const { phone } = await openWithList({ settings: saved });
     expect(screen.getAllByText(/מודל לא מצונזר: הוא עונה רק כשהתיבה/)).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
@@ -846,7 +846,7 @@ describe('the model picker', () => {
   });
 
   it('keeps a saved E2EE mark for a model the list does not know, and drops it when the list has no tag for the model', async () => {
-    const saved = { provider: 'venice' as const, models: { chat: 'gone-model', search: '', math: 'llama-3.3-70b', draw: '' }, systemPrompt: '', childName: '', dailyLimit: null, e2ee: ['gone-model', 'llama-3.3-70b'] };
+    const saved = { provider: 'venice' as const, models: { chat: 'gone-model', search: '', math: 'llama-3.3-70b', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null, e2ee: ['gone-model', 'llama-3.3-70b'] };
     const { phone } = await openWithList({ settings: saved });
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.e2ee).toEqual(['gone-model']);
@@ -868,7 +868,7 @@ describe('the model picker', () => {
     expect(note).not.toHaveTextContent('Venice מדווחת אמת');
     expect(note).not.toHaveTextContent('רק הסביבה המוגנת של המודל יכולה לפתוח');
     expect(note).not.toHaveTextContent('Venice מעבירה רק טקסט מוצפן');
-    expect(note).toHaveTextContent('התשובות הקודמות בשיחה נשלחות שוב כמו שהן, לא מוצפנות');
+    expect(note).toHaveTextContent('גם התשובות הקודמות בשיחה נשלחות שוב מוצפנות');
     expect(note).toHaveTextContent('חיפוש וקבצים מצורפים לא נשלחים מוצפנים');
   });
 

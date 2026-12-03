@@ -36,6 +36,7 @@ const MODE_PATHS: Record<ModeId, ReactNode> = {
       <path d="M4 16l5-4 4 3 3-2 4 3" />
     </>
   ),
+  tools: <path d="M14.5 5.5a4 4 0 0 0-5 5L4 16a2.1 2.1 0 0 0 3 3l5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z" />,
 };
 
 export function ModeIcon({ mode, size }: { mode: ModeId; size?: number }) {

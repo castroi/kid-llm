@@ -154,7 +154,7 @@ describe('a model the list tags E2EE', () => {
     expect(chat.headers['X-Venice-TEE-Signing-Algo']).toBe('ecdsa');
   });
 
-  it('encrypts every system and user message so only the enclave reads them; earlier answers go as they are', async () => {
+  it('encrypts every message, earlier answers included, so only the enclave reads them', async () => {
     const venice = fakeVenice();
     await sendChat(request(venice.fetch));
     const body = venice.chatCalls()[0].body!;
@@ -163,7 +163,7 @@ describe('a model the list tags E2EE', () => {
     const [system, first, answer, second] = body.messages;
     expect(enclaveDecrypt(venice.enclave, system.content as string)).toContain('Answer in simple Hebrew.');
     expect(enclaveDecrypt(venice.enclave, first.content as string)).toBe('כמה זה 3+5?');
-    expect(answer.content).toBe('8');
+    expect(enclaveDecrypt(venice.enclave, answer.content as string)).toBe('8');
     expect(enclaveDecrypt(venice.enclave, second.content as string)).toBe('ועוד 2?');
     // Nothing she or the parent wrote is readable in the request.
     const wire = venice.chatCalls()[0].init.body as string;
@@ -369,10 +369,10 @@ describe('the check just before an encrypted call leaves', () => {
   const messages = [
     { role: 'system', content: sealed },
     { role: 'user', content: sealed },
-    { role: 'assistant', content: '8' },
+    { role: 'assistant', content: sealed },
   ];
 
-  it('passes a call with the three headers and every system and user message encrypted', () => {
+  it('passes a call with the three headers and every message encrypted', () => {
     expect(encryptedRequestProblem(good, messages)).toBeNull();
     // The key without its 04, as an attestation may give it.
     expect(encryptedRequestProblem({ ...good, 'X-Venice-TEE-Model-Pub-Key': enclavePublic.slice(2) }, messages)).toBeNull();
@@ -390,7 +390,8 @@ describe('the check just before an encrypted call leaves', () => {
     expect(encryptedRequestProblem({ ...good, 'X-Venice-TEE-Signing-Algo': 'none' }, messages)).toBe('no signing algorithm header');
   });
 
-  it('stops a call with a system or user message in plain text', () => {
+  it('stops a call with a message of any role in plain text', () => {
+    expect(encryptedRequestProblem(good, [...messages, { role: 'assistant', content: '8' }])).toBe('a assistant message that is not encrypted');
     expect(encryptedRequestProblem(good, [...messages, { role: 'user', content: 'כמה זה 3+5?' }])).toBe('a user message that is not encrypted');
     expect(encryptedRequestProblem(good, [{ role: 'system', content: 'Be kind.' }])).toBe('a system message that is not encrypted');
     expect(encryptedRequestProblem(good, [{ role: 'user', content: [{ type: 'text', text: 'x' }] }])).toBe('a user message that is not encrypted');

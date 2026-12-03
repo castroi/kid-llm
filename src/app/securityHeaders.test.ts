@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import indexHtml from '../../index.html?raw';
 import vercel from '../../vercel.json';
 import { AI_PROVIDERS, allEndpoints } from '../ai/catalog';
+import { TOOLS_CSP_SOURCE, TOOLS_DOMAIN, toolServerUrl } from '../ai/tools';
 
 const siteHeaders = vercel.headers.find((rule) => rule.source === '/(.*)')?.headers ?? [];
 const header = (key: string) => siteHeaders.find((h) => h.key === key)?.value;
@@ -46,10 +47,14 @@ describe('security headers (vercel.json)', () => {
     expect(indexHtml).not.toMatch(/\sstyle=/);
   });
 
-  it("lets the page call only its own origin and the AI providers' exact endpoints", () => {
+  it("lets the page call only its own origin, the AI providers' exact endpoints and the owner's tools domain", () => {
     // Her chats may leave the phone only to these URLs; anything else stays blocked,
     // including other paths on the providers' own sites.
-    expect([...directive('connect-src')].sort()).toEqual(["'self'", ...allEndpoints()].sort());
+    expect([...directive('connect-src')].sort()).toEqual(["'self'", ...allEndpoints(), TOOLS_CSP_SOURCE].sort());
+    // One wildcard only, for tool servers, on the owner's own domain: never a shared host.
+    expect(TOOLS_CSP_SOURCE).toBe(`https://*.${TOOLS_DOMAIN}`);
+    expect(TOOLS_DOMAIN).toMatch(/^[a-z0-9-]+\.[a-z]+$/);
+    expect(directive('connect-src').filter((source) => source.includes('*'))).toEqual([TOOLS_CSP_SOURCE]);
     for (const provider of Object.values(AI_PROVIDERS)) {
       for (const url of Object.values(provider.endpoints)) {
         // A full path, not a folder: CSP treats a trailing "/" as "everything below".
@@ -65,6 +70,15 @@ describe('security headers (vercel.json)', () => {
     expect(header('X-Frame-Options')).toBe('DENY');
     expect(header('Permissions-Policy')).toContain('geolocation=()');
     expect(header('Strict-Transport-Security')).toBe('max-age=63072000; includeSubDomains');
+  });
+});
+
+describe('tool servers and the CSP', () => {
+  it('accepts as a tool server only an address the CSP lets the page call', () => {
+    expect(toolServerUrl(`https://transit.${TOOLS_DOMAIN}/mcp`)).toBe(`https://transit.${TOOLS_DOMAIN}/mcp`);
+    for (const outside of [`https://${TOOLS_DOMAIN}/mcp`, `http://transit.${TOOLS_DOMAIN}/mcp`, `https://transit.${TOOLS_DOMAIN}.evil.com/mcp`, 'https://transit.onrender.com/mcp', `https://evil${TOOLS_DOMAIN}/mcp`]) {
+      expect(toolServerUrl(outside), outside).toBeNull();
+    }
   });
 });
 

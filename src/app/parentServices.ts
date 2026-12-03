@@ -1,5 +1,6 @@
 import type { AiProviderId } from '../ai/catalog';
 import type { ModelInfo } from '../ai/models';
+import type { ToolSpec } from '../ai/tools';
 import type { BackupSource, ImportResult } from '../core/backup';
 import type { AppVersion } from '../core/version';
 import type { Backup, HandOver } from '../storage/backup';
@@ -21,6 +22,10 @@ export interface ParentServices {
   checkConnection: (provider: AiProviderId, typedKey: string) => Promise<string | null>;
   /** The provider's models, asked for with the typed key, or the saved one when nothing was typed. Rejects with an AiError. */
   listModels: (provider: AiProviderId, typedKey: string) => Promise<ModelInfo[]>;
+  /** A tool server's tools, asked for with its token ('' = none). Rejects with an AiError. */
+  listTools: (url: string, token: string) => Promise<ToolSpec[]>;
+  /** Why tool calls were refused or failed lately, newest first: in memory only (src/app/toolProblems.ts). */
+  recentToolProblems: () => string[];
   /** A key or settings other than the defaults are saved on the phone. */
   hasSetup: () => boolean;
   /** Removes the saved key and puts the settings back to the defaults. False when the phone refused. */

@@ -67,7 +67,7 @@ test('the mode picker opens from the chip, fits the screen, and changes the mode
   const sheet = page.getByRole('dialog', { name: 'במה להשתמש עכשיו?' });
   await expect(sheet).toBeVisible();
   const rows = sheet.getByRole('button');
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(5);
   const viewport = page.viewportSize()!;
   for (const row of await rows.all()) {
     const size = (await row.boundingBox())!;

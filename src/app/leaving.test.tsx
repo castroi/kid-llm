@@ -18,7 +18,7 @@ import { MAX_RESUMES, type Services, useChat } from './useChat';
 
 const SETTINGS: Settings = {
   provider: 'venice',
-  models: { chat: 'model-chat', search: 'model-search', math: '', draw: 'model-draw' },
+  models: { chat: 'model-chat', search: 'model-search', math: '', draw: 'model-draw', tools: '' },
   systemPrompt: '',
   childName: '',
   dailyLimit: null,

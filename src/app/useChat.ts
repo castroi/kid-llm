@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiProviderId } from '../ai/catalog';
-import { AiError, type AiErrorReason, type ChatResult, type GeneratedImage } from '../ai/providers';
-import type { ChatRequest, ImageRequest } from '../ai/send';
+import { AiError, type AiErrorReason, type GeneratedImage } from '../ai/providers';
+import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
 import type { Source } from '../ai/sources';
 import { forgetParsed } from '../core/answerText';
 import { canAttachIn, withinLimits, type Attachment } from '../core/attachment';
-import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, titleFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type StoredMessage } from '../core/chat';
+import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type StoredMessage, type ToolTurn } from '../core/chat';
 import { cut } from '../core/text';
 import { DEFAULT_MODE, isReady, type ModeId } from '../core/modes';
 import type { ChatStore } from '../storage/chatStore';
-import { fileModelFor, instructionsFor, isE2ee, missingFor, modelFor, pictureLimitFor, type Settings } from '../storage/settings';
+import { fileModelFor, instructionsFor, isE2ee, missingFor, modelFor, pictureLimitFor, toolsFor, type Settings } from '../storage/settings';
 
 /** Everything the chat needs from outside, so tests can stand in for the phone and the provider. */
 export interface Services {
@@ -17,7 +17,9 @@ export interface Services {
   store: ChatStore | null;
   loadSettings: () => Settings;
   loadApiKey: (provider: AiProviderId) => string;
-  sendChat: (request: ChatRequest) => Promise<ChatResult>;
+  sendChat: (request: ChatRequest) => Promise<ChatAnswer>;
+  /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */
+  noteToolProblems?: (problems: readonly string[]) => void;
   /**
    * Makes a file she picked ready to attach (src/core/attachment.ts); a picture is redrawn
    * smaller when `smaller` (the message has more than one). Rejects with an AttachmentError.
@@ -185,12 +187,14 @@ export function useChat(services: Services): ChatController {
       let text = '';
       let image: GeneratedImage | undefined;
       let sources: Source[] | undefined;
+      let toolTurns: ToolTurn[] | undefined;
       // If she moved to another chat meanwhile, this one keeps being written in the background only.
       const put = (next: Chat) => {
         current = next;
         if (shown.current.id === next.id) show(next);
       };
-      const write = (state?: StoredMessage['state']) => put(withUpdatedMessage(current, { ...reply, text, ...(image ? { image } : {}), ...(sources ? { sources } : {}), ...(state ? { state } : {}) }));
+      const write = (state?: StoredMessage['state']) =>
+        put(withUpdatedMessage(current, { ...reply, text, ...(image ? { image } : {}), ...(sources ? { sources } : {}), ...(toolTurns ? { toolTurns } : {}), ...(state ? { state } : {}) }));
       // Nothing new was written: the empty answer goes, and an answer this call was meant to replace comes back.
       const drop = () => put({ ...current, messages: [...base.messages, ...replaced] });
 
@@ -232,9 +236,12 @@ export function useChat(services: Services): ChatController {
             // What the parent wrote for whoever holds the app now, and never the other text. In a
             // parent's own use it comes with the mark that leaves the child baseline out.
             ...instructionsFor(settings),
-            messages: withFile ? talk : talk.map(({ role, content }) => ({ role, content })),
+            // A call without a file sends no file; tool turns go as they are (send.ts sends them only with tools).
+            messages: withFile ? talk : talk.map(({ role, content, toolCalls, toolCallId }) => ({ role, content, ...(toolCalls ? { toolCalls } : {}), ...(toolCallId !== undefined ? { toolCallId } : {}) })),
             apiKey,
             webSearch: forMode === 'search',
+            // Only the tools mode offers tools: those the parent turned on, for a model that can call them.
+            ...(forMode === 'tools' ? { tools: toolsFor(model, settings) } : {}),
             // By the provider's tag saved with the choice; send.ts leaves it off for a search or a file.
             ...(isE2ee(model, settings) ? { e2ee: true } : {}),
             signal: controller.signal,
@@ -249,6 +256,13 @@ export function useChat(services: Services): ChatController {
           // The sites a search answer came from are kept with it once it ended well; an answer
           // she stopped or that failed has none.
           if (forMode === 'search' && result.sources && result.sources.length > 0) sources = result.sources;
+          // What tools said is kept with the answer, so a follow-up has it. Why a tool call failed
+          // goes to the parent area's memory only, never into the chat.
+          if (forMode === 'tools') {
+            const turns = toolTurnsFrom(result.toolTurns);
+            if (turns.length > 0) toolTurns = turns;
+            if (result.toolProblems && result.toolProblems.length > 0) services.noteToolProblems?.(result.toolProblems);
+          }
         }
         write();
       } catch (err) {
