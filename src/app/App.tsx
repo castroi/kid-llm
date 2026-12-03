@@ -6,13 +6,14 @@ import { fileModelFor, missingFor, modelFor, pictureLimitFor } from '../storage/
 import { Composer } from '../ui/Composer';
 import { Conversation } from '../ui/Conversation';
 import { HistoryDrawer } from '../ui/HistoryDrawer';
-import { MenuIcon, ModeIcon, PlusIcon, RetryIcon } from '../ui/icons';
+import { MenuIcon, ModeIcon, MoonIcon, PlusIcon, RetryIcon, SunIcon } from '../ui/icons';
 import { ModeSheet } from '../ui/ModeSheet';
 import { ParentArea } from '../ui/ParentArea';
 import type { ParentServices } from './parentServices';
 import { useChat, type Services } from './useChat';
 import { usePageAtTop } from './usePageAtTop';
 import { useFileTrim } from './useFileTrim';
+import { useTheme } from './useTheme';
 import { useUpdateCheck, type UpdateServices } from './useUpdateCheck';
 
 /** The chat screen: the opening with the modes, then the conversation, with the composer below. */
@@ -41,6 +42,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // Files older than two weeks are trimmed in the background, never in the chat on the screen.
   useFileTrim(services.trimOldFiles, chat.id, writing);
   usePageAtTop();
+  // Hers to switch, on the chat screen; the parent area keeps whatever she picked.
+  const { theme, toggle: toggleTheme } = useTheme();
   // She has started a message: loading the new version now would throw it away.
   const [drafting, setDrafting] = useState(false);
   const [inHistory, setInHistory] = useState(false);
@@ -102,13 +105,20 @@ export function App({ services, parent, updates }: { services: Services; parent:
       {/* While the mode picker or the list of chats is open, nothing behind it can be reached. */}
       <div className="screen-content" inert={pickingMode || inHistory}>
       <header className="top-bar">
-        <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>
-          <MenuIcon />
-        </button>
+        <div className="top-bar-group">
+          <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>
+            <MenuIcon />
+          </button>
+        </div>
         <h1 className="top-bar-title">{chat.title}</h1>
-        <button type="button" className="icon-button" aria-label="שיחה חדשה" onClick={startNewChat}>
-          <PlusIcon />
-        </button>
+        <div className="top-bar-group end">
+          <button type="button" className="icon-button" aria-label="מצב כהה" aria-pressed={theme === 'dark'} onClick={toggleTheme}>
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+          </button>
+          <button type="button" className="icon-button" aria-label="שיחה חדשה" onClick={startNewChat}>
+            <PlusIcon />
+          </button>
+        </div>
       </header>
       {/* For as long as the child instructions are off, the chat screen says so: a phone handed back to her like this is noticed. */}
       {setup.parentUse && (

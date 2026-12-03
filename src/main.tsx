@@ -14,6 +14,7 @@ import { exportChats, handOver, importChats } from './storage/backup';
 import { openChatStore, requestPersistence, type ChatStore } from './storage/chatStore';
 import { checkPin, hasPin, lockedFor, setPin } from './storage/pin';
 import { forgetSetup, hasSetup, loadApiKey, loadSettings, saveApiKey, saveSettings } from './storage/settings';
+import { applyTheme, loadTheme } from './storage/theme';
 import { trimOldFiles } from './storage/trimFiles';
 import { countMessage, resetUsage, sentToday } from './storage/usage';
 import './styles.css';
@@ -146,6 +147,8 @@ const updates: UpdateServices = {
 };
 
 async function start() {
+  // Before the first paint, so a dark phone doesn't flash white while the chats load.
+  applyTheme(loadTheme());
   // Without usable storage she can still chat; the app says that the chat wasn't saved.
   const store = await openChatStore().catch(() => null);
   void requestPersistence();
