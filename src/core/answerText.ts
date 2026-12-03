@@ -17,7 +17,10 @@ export interface LinkPart {
   url: string;
 }
 
-export type Block = { kind: 'code'; text: string } | { kind: 'line'; parts: Inline[]; heading: boolean };
+export type Block =
+  | { kind: 'code'; text: string }
+  | { kind: 'line'; parts: Inline[]; heading: boolean }
+  | { kind: 'table'; head: Inline[][]; rows: Inline[][][] };
 
 /**
  * A number, a number with a letter ("2x"), or a single letter standing for one ("x").
@@ -114,11 +117,47 @@ function splitInline(line: string): Inline[] {
  */
 const HIDDEN = /[\u061C\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 
-/** The whole answer as blocks: code blocks (between ``` lines) and lines of text. */
+/** A markdown table's second line: "|---|:--:|---|". At least one "|", so a lone "---" is not one. */
+const TABLE_RULE = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?$|^\|\s*:?-+:?\s*\|$/;
+
+/** A table row's cells: split on "|", but not on "\\|" or on one inside `code`. */
+export function tableCells(line: string): string[] {
+  let row = line.trim();
+  if (row.startsWith('|')) row = row.slice(1);
+  if (row.endsWith('|') && !row.endsWith('\\|')) row = row.slice(0, -1);
+  const cells: string[] = [];
+  let cell = '';
+  let inCode = false;
+  for (let i = 0; i < row.length; i++) {
+    const char = row[i];
+    if (char === '\\' && row[i + 1] === '|') {
+      cell += '|';
+      i++;
+    } else if (char === '|' && !inCode) {
+      cells.push(cell.trim());
+      cell = '';
+    } else {
+      if (char === '`') inCode = !inCode;
+      cell += char;
+    }
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+/** Whether `line` and `next` start a markdown table: a row of cells, then its rule line. */
+function startsTable(line: string, next: string | undefined): boolean {
+  if (next === undefined || !line.includes('|') || line.length > MAX_INLINE_CHARS || next.length > MAX_INLINE_CHARS) return false;
+  return TABLE_RULE.test(next) && tableCells(next).length === tableCells(line).length;
+}
+
+/** The whole answer as blocks: code blocks (between ``` lines), tables and lines of text. */
 export function parseAnswer(text: string): Block[] {
   const blocks: Block[] = [];
   let code: string[] | null = null;
-  for (const raw of text.replace(HIDDEN, '').split('\n')) {
+  const lines = text.replace(HIDDEN, '').split('\n');
+  for (let index = 0; index < lines.length; index++) {
+    const raw = lines[index];
     if (raw.trim().startsWith('```')) {
       if (code) {
         blocks.push({ kind: 'code', text: code.join('\n') });
@@ -134,6 +173,23 @@ export function parseAnswer(text: string): Block[] {
     }
     let line = raw.trim();
     if (!line) continue;
+    if (startsTable(line, lines[index + 1]?.trim())) {
+      const width = tableCells(line).length;
+      // Every row gets the header's number of cells: a short row is filled, a long one cut.
+      const cellsOf = (row: string) => Array.from({ length: width }, (_, i) => parseInline(tableCells(row)[i] ?? ''));
+      const head = cellsOf(line);
+      const rows: Inline[][][] = [];
+      index += 2;
+      while (index < lines.length) {
+        const row = lines[index].trim();
+        if (!row.includes('|') || row.startsWith('```') || row.length > MAX_INLINE_CHARS) break;
+        rows.push(cellsOf(row));
+        index++;
+      }
+      index--;
+      blocks.push({ kind: 'table', head, rows });
+      continue;
+    }
     const heading = /^#{1,6}\s+/.test(line);
     if (heading) line = line.replace(/^#{1,6}\s+/, '');
     // A list item keeps its place with a bullet the reader knows.
@@ -153,6 +209,11 @@ function partText(part: Inline): string {
 /** The answer as plain text for "העתקה": without the markdown signs. */
 export function plainText(text: string): string {
   return parseAnswer(text)
-    .map((block) => (block.kind === 'code' ? block.text : block.parts.map(partText).join('')))
+    .map((block) => {
+      if (block.kind === 'code') return block.text;
+      if (block.kind === 'line') return block.parts.map(partText).join('');
+      const row = (cells: Inline[][]) => cells.map((cell) => cell.map(partText).join('')).join(' | ');
+      return [block.head, ...block.rows].map(row).join('\n');
+    })
     .join('\n');
 }

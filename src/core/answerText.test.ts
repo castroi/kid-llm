@@ -126,3 +126,40 @@ describe('plainText', () => {
     expect(plainText('**מודגש** ו`קוד`\n```\nx=1\n```\n## כותרת')).toBe('מודגש וקוד\nx=1\nכותרת');
   });
 });
+
+describe('tables', () => {
+  const cells = (row: ReturnType<typeof parseInline>[]) => row.map((cell) => cell.map((part) => part.text).join(''));
+
+  it('reads a markdown table as a header and rows, filling a short row and cutting a long one', () => {
+    const [table] = parseAnswer('| Aspect | Web Chat | Harness |\n|---|:--|---:|\n| Access | Browser UI | API calls |\n| Short | only |\n| a | b | c | extra |');
+    if (table.kind !== 'table') throw new Error(table.kind);
+    expect(cells(table.head)).toEqual(['Aspect', 'Web Chat', 'Harness']);
+    expect(table.rows.map(cells)).toEqual([
+      ['Access', 'Browser UI', 'API calls'],
+      ['Short', 'only', ''],
+      ['a', 'b', 'c'],
+    ]);
+  });
+
+  it('keeps bold, maths and code inside a cell, and an escaped or code "|" inside its cell', () => {
+    const [table] = parseAnswer('a | b\n--|--\n**x** | 3 + 5 = 8\n`a|b` | c \\| d');
+    if (table.kind !== 'table') throw new Error(table.kind);
+    expect(table.rows[0][0]).toEqual([{ kind: 'bold', text: 'x' }]);
+    expect(table.rows[0][1]).toEqual([{ kind: 'ltr', text: '3 + 5 = 8' }]);
+    expect(table.rows[1].map((cell) => cell.map((part) => `${part.kind}:${part.text}`))).toEqual([['code:a|b'], ['text:c | d']]);
+  });
+
+  it('ends a table at a blank line or a line with no "|", and needs its rule line', () => {
+    expect(parseAnswer('| a | b |\n|---|---|\n| 1 | 2 |\n\nאחרי').map((block) => block.kind)).toEqual(['table', 'line']);
+    expect(parseAnswer('| a | b |\n|---|---|\n| 1 | 2 |\nאחרי').map((block) => block.kind)).toEqual(['table', 'line']);
+    // Still being written: the rule line hasn't arrived, or doesn't match the header.
+    expect(parseAnswer('| a | b |').map((block) => block.kind)).toEqual(['line']);
+    expect(parseAnswer('| a | b |\n|---|').map((block) => block.kind)).toEqual(['line', 'line']);
+    expect(parseAnswer('a\n---').map((block) => block.kind)).toEqual(['line', 'line']);
+    expect(parseAnswer('| a |\n|---|')[0].kind).toBe('table');
+  });
+
+  it('copies a table as rows of cells', () => {
+    expect(plainText('| a | **b** |\n|---|---|\n| 1 | 2 |')).toBe('a | b\n1 | 2');
+  });
+});

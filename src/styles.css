@@ -500,6 +500,45 @@ input.visually-hidden {
   overflow-x: auto;
 }
 
+/* A table from an answer: scrolls sideways inside its own box when it is wider than the screen. */
+.answer-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.answer-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.answer-table th,
+.answer-table td {
+  min-width: 6em;
+  padding: 8px 10px;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: normal;
+  border-bottom: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
+}
+
+.answer-table th:first-child,
+.answer-table td:first-child {
+  border-inline-start: none;
+}
+
+.answer-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.answer-table th {
+  font-weight: 700;
+  background: var(--surface);
+}
+
 .answer-actions {
   display: flex;
   flex-wrap: wrap;
