@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiError, type ChatResult } from '../ai/providers';
 import type { ChatRequest } from '../ai/send';
 import { MAX_MESSAGE_CHARS, type Chat } from '../core/chat';
+import { THEME_KEY } from '../storage/theme';
 import { LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE } from '../core/kidMessages';
 import type { ChatStore } from '../storage/chatStore';
 import type { Settings } from '../storage/settings';
@@ -687,5 +688,35 @@ describe('saving on the phone', () => {
   it('says chats are kept on this iPhone when they are', () => {
     open();
     expect(screen.getByText('השיחות נשמרות רק באייפון הזה')).toBeInTheDocument();
+  });
+});
+
+describe('light and dark', () => {
+  afterEach(() => {
+    localStorage.removeItem(THEME_KEY);
+    delete document.documentElement.dataset.theme;
+  });
+
+  it('starts light on a phone set to light, and she can turn it dark and back', async () => {
+    open();
+    const toggle = screen.getByRole('button', { name: 'מצב כהה' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(document.documentElement.dataset.theme).toBe('light');
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(localStorage.getItem(THEME_KEY)).toBe('dark');
+
+    await userEvent.click(toggle);
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem(THEME_KEY)).toBe('light');
+  });
+
+  it('opens in the theme she picked last time', () => {
+    localStorage.setItem(THEME_KEY, 'dark');
+    open();
+    expect(screen.getByRole('button', { name: 'מצב כהה' })).toHaveAttribute('aria-pressed', 'true');
+    expect(document.documentElement.dataset.theme).toBe('dark');
   });
 });
