@@ -31,8 +31,9 @@ export function saveTheme(theme: Theme, storage: KeyValue = localStorage): void 
 }
 
 /**
- * Puts the theme on the page: the colour tokens in src/styles.css follow `data-theme`, and
- * Safari's bars follow the theme-color tag, which is given the page's own background token.
+ * Puts the theme on the page: the colour tokens in src/styles.css follow `data-theme`, and the
+ * theme-color tag is given the page's own background token (Safari's bars in a browser tab).
+ * On the home screen iOS colours the status bar by the phone's own setting, not by this tag.
  */
 export function applyTheme(theme: Theme, root: HTMLElement = document.documentElement): void {
   root.dataset.theme = theme;
@@ -41,6 +42,11 @@ export function applyTheme(theme: Theme, root: HTMLElement = document.documentEl
   if (bar && background) bar.setAttribute('content', background);
 }
 
+/** The phone's own setting, or null where the browser can't tell (tests, old browsers). */
+export function phoneSetting(): MediaQueryList | null {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+}
+
 function prefersDark(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  return phoneSetting()?.matches === true;
 }

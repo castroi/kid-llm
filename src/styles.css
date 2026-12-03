@@ -39,6 +39,24 @@
   color-scheme: dark;
 }
 
+/* The same, before any script runs, on a phone set to dark: no white flash while the app starts. Her "light" still wins. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #14161f;
+    --surface: #1f2230;
+    --ink: #eceef6;
+    --muted: #a9aec0;
+    --line: #3a3f52;
+    --accent: #a596ff;
+    --accent-tint: #2d2858;
+    --on-accent: #14161f;
+    --disabled: #8c91a4;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --danger: #ff8f85;
+    color-scheme: dark;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -118,6 +136,17 @@ input.visually-hidden {
 
 .top-bar-side {
   width: 48px;
+}
+
+/* Two buttons wide on both sides, so the chat's title stays in the middle. */
+.top-bar-group {
+  flex: none;
+  display: flex;
+  width: 96px;
+}
+
+.top-bar-group.end {
+  justify-content: flex-end;
 }
 
 .top-bar-title {

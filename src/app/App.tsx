@@ -105,16 +105,20 @@ export function App({ services, parent, updates }: { services: Services; parent:
       {/* While the mode picker or the list of chats is open, nothing behind it can be reached. */}
       <div className="screen-content" inert={pickingMode || inHistory}>
       <header className="top-bar">
-        <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>
-          <MenuIcon />
-        </button>
+        <div className="top-bar-group">
+          <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>
+            <MenuIcon />
+          </button>
+        </div>
         <h1 className="top-bar-title">{chat.title}</h1>
-        <button type="button" className="icon-button" aria-label="מצב כהה" aria-pressed={theme === 'dark'} onClick={toggleTheme}>
-          {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-        </button>
-        <button type="button" className="icon-button" aria-label="שיחה חדשה" onClick={startNewChat}>
-          <PlusIcon />
-        </button>
+        <div className="top-bar-group end">
+          <button type="button" className="icon-button" aria-label="מצב כהה" aria-pressed={theme === 'dark'} onClick={toggleTheme}>
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+          </button>
+          <button type="button" className="icon-button" aria-label="שיחה חדשה" onClick={startNewChat}>
+            <PlusIcon />
+          </button>
+        </div>
       </header>
       {/* For as long as the child instructions are off, the chat screen says so: a phone handed back to her like this is noticed. */}
       {setup.parentUse && (

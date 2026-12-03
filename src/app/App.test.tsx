@@ -1,13 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiError, type ChatResult } from '../ai/providers';
 import type { ChatRequest } from '../ai/send';
 import { MAX_MESSAGE_CHARS, type Chat } from '../core/chat';
-import { THEME_KEY } from '../storage/theme';
 import { LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE } from '../core/kidMessages';
 import type { ChatStore } from '../storage/chatStore';
 import type { Settings } from '../storage/settings';
+import { THEME_KEY } from '../storage/theme';
 import { fakeParent } from '../test/fakeParent';
 import { App } from './App';
 import type { Services } from './useChat';
@@ -691,10 +691,44 @@ describe('saving on the phone', () => {
   });
 });
 
+/** A phone whose dark setting the test changes, as iOS does at sunset with Automatic on. */
+function fakePhoneSetting(dark: boolean) {
+  const listeners = new Set<() => void>();
+  const setting = {
+    matches: dark,
+    addEventListener: (_: string, listener: () => void) => void listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => void listeners.delete(listener),
+  };
+  vi.stubGlobal('matchMedia', () => setting);
+  return {
+    listeners,
+    change(next: boolean) {
+      setting.matches = next;
+      act(() => listeners.forEach((listener) => listener()));
+    },
+  };
+}
+
 describe('light and dark', () => {
   afterEach(() => {
     localStorage.removeItem(THEME_KEY);
     delete document.documentElement.dataset.theme;
+    vi.unstubAllGlobals();
+  });
+
+  it('starts dark on a phone set to dark, and follows the phone until she picks', async () => {
+    const phone = fakePhoneSetting(true);
+    open();
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    phone.change(false);
+    expect(document.documentElement.dataset.theme).toBe('light');
+
+    await userEvent.click(screen.getByRole('button', { name: 'מצב כהה' }));
+    phone.change(false);
+    expect(document.documentElement.dataset.theme).toBe('dark');
+
+    cleanup();
+    expect(phone.listeners.size).toBe(0);
   });
 
   it('starts light on a phone set to light, and she can turn it dark and back', async () => {
