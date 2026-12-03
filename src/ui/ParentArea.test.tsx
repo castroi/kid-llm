@@ -868,7 +868,7 @@ describe('the model picker', () => {
     expect(note).not.toHaveTextContent('Venice מדווחת אמת');
     expect(note).not.toHaveTextContent('רק הסביבה המוגנת של המודל יכולה לפתוח');
     expect(note).not.toHaveTextContent('Venice מעבירה רק טקסט מוצפן');
-    expect(note).toHaveTextContent('התשובות הקודמות בשיחה נשלחות שוב כמו שהן, לא מוצפנות');
+    expect(note).toHaveTextContent('גם התשובות הקודמות בשיחה נשלחות שוב מוצפנות');
     expect(note).toHaveTextContent('חיפוש וקבצים מצורפים לא נשלחים מוצפנים');
   });
 

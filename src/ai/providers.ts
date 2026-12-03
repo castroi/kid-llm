@@ -425,13 +425,12 @@ async function attest(model: string, apiKey: string, signal: AbortSignal, fetchF
   return { key, asGiven: given };
 }
 
-/** The three headers that switch E2EE on, and nothing in a system or user message that isn't encrypted. */
+/** The three headers that switch E2EE on, and no message, of any role, that isn't encrypted. */
 export function encryptedRequestProblem(headers: Record<string, string>, messages: readonly { role: string; content: unknown }[]): string | null {
   if (!/^04[0-9a-f]{128}$/.test(headers['X-Venice-TEE-Client-Pub-Key'] ?? '')) return 'no valid client key header';
   if (modelKeyFrom(headers['X-Venice-TEE-Model-Pub-Key']) === null) return 'no valid model key header';
   if (headers['X-Venice-TEE-Signing-Algo'] !== 'ecdsa') return 'no signing algorithm header';
   for (const { role, content } of messages) {
-    if (role === 'assistant') continue;
     if (typeof content !== 'string' || !looksEncrypted(content)) return `a ${role} message that is not encrypted`;
   }
   return null;
@@ -460,10 +459,13 @@ async function streamChatE2ee(chat: ChatCall): Promise<ChatResult> {
     const modelKey = await attest(model, apiKey, signal, fetch);
     // Stopped (or timed out) while the attestation was checked: her messages are not sent.
     if (signal.aborted) throw new DOMException('The answer was stopped', 'AbortError');
-    // The docs: only system and user messages are encrypted; earlier answers go as they are.
-    const sent = [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), ...messages.map(({ role, content }) => ({ role, content }))].map((message) =>
-      message.role === 'assistant' ? message : { role: message.role, content: encryptFor(modelKey.key, message.content) },
-    );
+    // Every message is encrypted, earlier answers included: the enclave refuses a call with any
+    // plain text in it, so a plain answer broke every second message of a chat (the docs name only
+    // system and user messages, but github.com/elkimek/venice-e2ee and jooray/venice-e2ee-proxy encrypt every role).
+    const sent = [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), ...messages.map(({ role, content }) => ({ role, content }))].map((message) => ({
+      role: message.role,
+      content: encryptFor(modelKey.key, message.content),
+    }));
     const sentHeaders: Record<string, string> = {
       ...headers(apiKey, true),
       'X-Venice-TEE-Client-Pub-Key': keys.publicKeyHex,
