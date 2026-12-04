@@ -337,23 +337,26 @@ describe('the settings', () => {
 
   it('offers PayPerQ, clears the model choices when the provider changes, and offers no drawing with it', async () => {
     const { phone } = await openSettings({
-      settings: { provider: 'venice', models: { chat: 'venice-chat', search: '', math: '', draw: 'venice-draw', tools: '' }, fileModel: 'venice-eyes', e2ee: ['venice-chat'], systemPrompt: '', childName: '', dailyLimit: null },
+      settings: { provider: 'venice', models: { chat: 'venice-chat', search: 'venice-search', math: 'venice-math', draw: 'venice-draw', tools: 'venice-tools' }, fileModel: 'venice-eyes', fileModelImages: 3, e2ee: ['venice-chat'], uncensored: ['venice-math'], functionCalling: ['venice-tools'], systemPrompt: '', childName: '', dailyLimit: null },
     });
     expect(screen.getByRole('option', { name: 'PayPerQ' })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
-    expect(screen.getByLabelText('מודל למצב "שיחה"')).toHaveValue('');
-    expect(screen.getByLabelText('מודל לתמונות ולקבצים שהיא מצרפת')).toHaveValue('');
+    // Every mode's model is cleared, not only the one on the screen first.
+    for (const label of ['מודל למצב "שיחה"', 'מודל למצב "חיפוש"', 'מודל למצב "חשבון"', 'מודל לתמונות ולקבצים שהיא מצרפת']) expect(screen.getByLabelText(label)).toHaveValue('');
+    if (screen.queryByLabelText('מודל למצב "כלים"')) expect(screen.getByLabelText('מודל למצב "כלים"')).toHaveValue('');
     expect(screen.queryByLabelText('מודל למצב "ציור"')).toBeNull();
     expect(screen.getByText(/מצב "ציור" לא זמין עם PayPerQ/)).toBeInTheDocument();
     expect(screen.getByText(/ב-PayPerQ כל חיפוש עולה בנוסף כ-USD 0\.02/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('מודל למצב "שיחה"'), 'openai/gpt-test');
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.provider).toBe('payperq');
-    expect(phone.settings.models.chat).toBe('openai/gpt-test');
-    expect(phone.settings.models.draw).toBe('');
+    expect(phone.settings.models).toEqual({ chat: 'openai/gpt-test', search: '', math: '', draw: '', tools: '' });
     expect(phone.settings.fileModel).toBeUndefined();
-    // A tag Venice gave is never carried over to another provider's model.
+    expect(phone.settings.fileModelImages).toBeUndefined();
+    // No tag Venice gave is carried over to another provider's model.
     expect(phone.settings.e2ee).toBeUndefined();
+    expect(phone.settings.uncensored).toBeUndefined();
+    expect(phone.settings.functionCalling).toBeUndefined();
   });
 
   it('means no limit when the daily limit is left empty, and refuses a limit of zero', async () => {
