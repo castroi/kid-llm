@@ -15,6 +15,8 @@ export interface AiProvider {
    * other, the drawing mode counts as not set up (`modelFor`, src/storage/settings.ts).
    */
   drawing: boolean;
+  /** Whether its list of models takes the key. Without, the list is loaded with no key at all, also before one is saved. */
+  modelsNeedKey: boolean;
   /** Every URL the app calls at this provider; only these are in the CSP. */
   endpoints: {
     /** Chat completions (OpenAI-compatible), streamed. */
@@ -35,6 +37,7 @@ export const AI_PROVIDERS = {
     name: 'Venice AI',
     origin: 'https://api.venice.ai',
     drawing: true,
+    modelsNeedKey: true,
     endpoints: {
       chat: 'https://api.venice.ai/api/v1/chat/completions',
       check: 'https://api.venice.ai/api/v1/api_keys/rate_limits',
@@ -53,6 +56,7 @@ export const AI_PROVIDERS = {
     name: 'PayPerQ',
     origin: 'https://api.ppq.ai',
     drawing: false,
+    modelsNeedKey: false,
     endpoints: {
       chat: 'https://api.ppq.ai/v1/chat/completions',
       models: 'https://api.ppq.ai/v1/models',
@@ -67,4 +71,14 @@ export function allEndpoints(): string[] {
 /** The provider draws pictures in a way the app can check (`AiProvider.drawing`). */
 export function canDraw(provider: AiProviderId): boolean {
   return (AI_PROVIDERS[provider] as AiProvider).drawing;
+}
+
+/** Its list of models takes the key (`AiProvider.modelsNeedKey`). */
+export function modelsNeedKey(provider: AiProviderId): boolean {
+  return (AI_PROVIDERS[provider] as AiProvider).modelsNeedKey;
+}
+
+/** It has a call that checks the key itself (`endpoints.check`); otherwise "בדיקת חיבור" only shows it can be reached. */
+export function canCheckKey(provider: AiProviderId): boolean {
+  return (AI_PROVIDERS[provider] as AiProvider).endpoints.check !== undefined;
 }

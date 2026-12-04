@@ -96,6 +96,26 @@ export function looksUncensored(model: string): boolean {
   return /uncensored|abliterat/i.test(model);
 }
 
+/**
+ * A model that searches the web on every call, whatever it is asked: Perplexity's (Sonar), or
+ * any name with `:online`, which PayPerQ reads as "search first". Offered and called only in
+ * search mode, so what she writes elsewhere never reaches a search engine.
+ */
+export function alwaysSearches(model: string): boolean {
+  return /perplexity|sonar|:online(?![a-z0-9])/i.test(model);
+}
+
+/** A router (`auto`, `openrouter/auto`) that picks another model for each call: nothing about the model that answers can be checked. */
+export function isRouterModel(model: string): boolean {
+  return /^(?:[^/]*\/)?auto(?::[a-z0-9-]+)?$/i.test(model);
+}
+
+/**
+ * Names PayPerQ's makers give models that rarely refuse, without saying "uncensored". PayPerQ
+ * has no mark for them, so a model named so is treated as uncensored: never offered to her.
+ */
+const LOW_REFUSAL = /dolphin|hermes|refusal|nsfw|roleplay|erotic/i;
+
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 
 function priceOf(pricing: unknown): PriceRange | null {
@@ -155,13 +175,14 @@ function ppqPriceOf(pricing: unknown): PriceRange | null {
 /**
  * Makes the picker's list out of PayPerQ's answer to `GET /v1/models` (`{ data: [...] }`).
  * Only chat models: the app doesn't draw with PayPerQ (src/ai/catalog.ts). A model with no
- * `architecture` is left out: that is "auto", which picks some other model per call, so
- * nothing about the model that answers could be checked. Never throws.
+ * `architecture`, and a router (`auto`), are left out: a router picks some other model per
+ * call, so nothing about the model that answers could be checked. Never throws.
  * - privacy: `zdr` (the model's provider keeps nothing) is shown as private, `e2e` (runs in a
  *   Tinfoil enclave) as private and TEE, `anon` as anonymized. The app does no encryption of
  *   its own with PayPerQ, so `e2ee` stays false: PayPerQ's own enclave seals the call.
  * - web search: any PayPerQ model can search, through its `web` plugin.
- * - uncensored: by its name only (PayPerQ has no mark for it): its id, name or maker.
+ * - uncensored: by its name only (PayPerQ has no mark for it): its id, name or maker, also
+ *   names of models that rarely refuse (`LOW_REFUSAL`).
  * Docs: https://ppq.ai/api-docs ("Models endpoint")
  */
 export function sanitizePpqModels(raw: unknown): ModelInfo[] {
@@ -174,7 +195,7 @@ export function sanitizePpqModels(raw: unknown): ModelInfo[] {
     const value = record(entry);
     const { id, type } = value;
     if (typeof id !== 'string' || id.length > MAX_MODEL_ID_CHARS || !MODEL_ID.test(id) || seen.has(id)) continue;
-    if (type !== 'chat') continue;
+    if (type !== 'chat' || isRouterModel(id)) continue;
     const architecture = record(value.architecture);
     const inputs = Array.isArray(architecture.input_modalities) ? architecture.input_modalities : null;
     if (inputs === null) continue;
@@ -188,7 +209,7 @@ export function sanitizePpqModels(raw: unknown): ModelInfo[] {
       name: name || id,
       kind: 'text',
       privacy: level === 'zdr' || level === 'e2e' ? 'private' : level === 'anon' ? 'anonymized' : null,
-      uncensored: looksUncensored(`${id} ${name} ${maker}`),
+      uncensored: looksUncensored(`${id} ${name} ${maker}`) || LOW_REFUSAL.test(`${id} ${name} ${maker}`),
       tee: level === 'e2e',
       e2ee: false,
       webSearch: true,
@@ -205,13 +226,14 @@ export function sanitizePpqModels(raw: unknown): ModelInfo[] {
 /**
  * The models a field can use: image models for drawing and text models elsewhere, only
  * models that search the web for search mode, only models that read pictures for attached
- * files, only models that can call tools for the tools mode. Uncensored models are offered only when `withUncensored` (a parent's own use).
+ * files, only models that can call tools for the tools mode; a model that always searches only for search mode. Uncensored models are offered only when `withUncensored` (a parent's own use).
  */
 export function modelsFor(field: ModelField, models: readonly ModelInfo[], withUncensored: boolean): ModelInfo[] {
   return models.filter(
     (model) =>
       model.kind === (field === 'draw' ? 'image' : 'text') &&
       (field !== 'search' || model.webSearch) &&
+      (field === 'search' || !alwaysSearches(model.id)) &&
       (field !== 'files' || model.vision) &&
       (field !== 'tools' || model.functionCalling) &&
       (withUncensored || !model.uncensored),

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
-import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
-import { looksUncensored, type ModelInfo } from '../ai/models';
+import { AI_PROVIDERS, canCheckKey, canDraw, modelsNeedKey, type AiProviderId } from '../ai/catalog';
+import { alwaysSearches, isRouterModel, looksUncensored, type ModelInfo } from '../ai/models';
 import { AiError } from '../ai/providers';
 import type { ParentServices } from '../app/parentServices';
 import { isReady, MODES } from '../core/modes';
@@ -205,6 +205,9 @@ function listFailure(err: unknown): ModelList {
   return { state: 'failed', text: parentMessage(failed.reason), detail: failed.detail };
 }
 
+/** Shown under a model field whose name the app never calls there. */
+const REFUSED_HERE = 'האפליקציה לא תשלח הודעות למודל הזה כאן: מודל שבוחר בכל פעם מודל אחר (auto) לא נשלח לעולם, ומודל שמחפש ברשת בכל הודעה (למשל Perplexity / Sonar, או שם שמסתיים ב-:online) נשלח רק במצב "חיפוש". בלי מודל אחר המצב הזה לא יהיה זמין לה.';
+
 type Check = { state: 'idle' } | { state: 'checking' } | { state: 'ok'; note: string | null } | { state: 'failed'; text: string; detail: string };
 
 function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServices; onChatsDeleted: () => void; onLocked: () => void }) {
@@ -221,8 +224,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
   const [changingCode, setChangingCode] = useState(false);
   // Whose written instructions the one text box shows: at first, those of whoever the app is set for.
   const [promptFor, setPromptFor] = useState<'child' | 'parent'>(() => (draft.parentUse === true ? 'parent' : 'child'));
-  // With a saved key the list is asked for as the settings open; without one there is nothing to ask with.
-  const [list, setList] = useState<ModelList>(() => (parent.hasApiKey(draft.provider) ? { state: 'loading' } : { state: 'idle' }));
+  // With a saved key the list is asked for as the settings open; without one there is nothing to ask with,
+  // unless the provider's list takes no key (`modelsNeedKey`).
+  const [list, setList] = useState<ModelList>(() => (canList(draft.provider) ? { state: 'loading' } : { state: 'idle' }));
   // Only the newest request's answer is shown.
   const listRequest = useRef(0);
 
@@ -267,6 +271,16 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
     return !parentUse && models !== null && name !== '' && !blocked(name) && listed(name) === undefined;
   };
 
+  /** The list can be asked for: with the saved key, or with none when the provider's list takes none. */
+  function canList(id: AiProviderId): boolean {
+    return parent.hasApiKey(id) || !modelsNeedKey(id);
+  }
+  /** A name this field never calls: a router (`auto`), or a model that always searches outside search mode. */
+  const refusedHere = (model: string, forSearch: boolean): boolean => {
+    const name = model.trim();
+    return name !== '' && (isRouterModel(name) || (!forSearch && alwaysSearches(name)));
+  };
+
   const askForList = (typedKey: string) => {
     listRequest.current += 1;
     const mine = listRequest.current;
@@ -279,9 +293,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
       },
     );
   };
-  // As the settings open: with the saved key. The screen never holds that key.
+  // As the settings open: with the saved key, or with none for a list that takes none. The screen never holds that key.
   useEffect(() => {
-    if (!parent.hasApiKey(provider)) return;
+    if (!parent.hasApiKey(provider) && modelsNeedKey(provider)) return;
     listRequest.current += 1;
     const mine = listRequest.current;
     parent.listModels(provider, '').then(
@@ -295,7 +309,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
   }, [parent, provider]);
 
   const loadList = () => {
-    if (!keyText.trim() && !keySaved) return setList({ state: 'failed', text: 'צריך להזין מפתח קודם.', detail: '' });
+    if (modelsNeedKey(provider) && !keyText.trim() && !keySaved) return setList({ state: 'failed', text: 'צריך להזין מפתח קודם.', detail: '' });
     setList({ state: 'loading' });
     askForList(keyText);
   };
@@ -396,7 +410,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
                 setCheck({ state: 'idle' });
                 // The other provider's list is never shown for this one; with a saved key the new list is asked for.
                 listRequest.current += 1;
-                setList(parent.hasApiKey(next) ? { state: 'loading' } : { state: 'idle' });
+                setList(canList(next) ? { state: 'loading' } : { state: 'idle' });
               }}
             >
               {Object.entries(AI_PROVIDERS).map(([id, info]) => (
@@ -439,7 +453,12 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
           </div>
           <div className="status" role="status">
             {check.state === 'checking' && <p>בודק...</p>}
-            {check.state === 'ok' && <p>החיבור תקין.{check.note ? ` ${check.note}` : ''}</p>}
+            {check.state === 'ok' &&
+              (canCheckKey(provider) ? (
+                <p>החיבור תקין.{check.note ? ` ${check.note}` : ''}</p>
+              ) : (
+                <p>{AI_PROVIDERS[provider].name} זמין, אבל המפתח עצמו לא נבדק: אצל הספק הזה אין דרך לבדוק מפתח בלי לשלוח הודעה. המפתח ייבדק בהודעה הראשונה.</p>
+              ))}
             {check.state === 'failed' && (
               <>
                 <p>{check.text}</p>
@@ -502,6 +521,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
               blocked={blocked(draft.models[m.id])}
               unchecked={unchecked(draft.models[m.id])}
             >
+              {refusedHere(draft.models[m.id], m.id === 'search') && <p className="hint warning">{REFUSED_HERE}</p>}
               {m.id === 'tools' && draft.models.tools.trim() !== '' && !callsTools(draft.models.tools.trim()) && (
                 <p className="hint warning">הספק לא מסמן את המודל הזה כיודע להפעיל כלים (function calling), ולכן מצב "כלים" לא יהיה זמין לה. כדאי לטעון את רשימת המודלים ולבחור ממנה.</p>
               )}
@@ -519,6 +539,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
             blocked={blocked(draft.fileModel)}
             unchecked={unchecked(draft.fileModel)}
           >
+            {refusedHere(draft.fileModel ?? '', false) && <p className="hint warning">{REFUSED_HERE}</p>}
             <p className="hint">
               ריק = היא לא יכולה לצרף קבצים. עם שם מודל, במצבים "שיחה" ו"חשבון" היא יכולה לצרף להודעה כמה קבצים: עד 5 מסמכים (PDF או Word), ותמונות כמה שהמודל קורא בהודעה אחת, עד 5 (תמונה אחת כשאין רשימת מודלים לבדוק בה). הקבצים נשלחים לספק עם ההודעה, ושוב כולם עם כל הודעה שבאה אחריה באותה שיחה, עד שהיא מצרפת קבצים אחרים; כל שליחה כזאת עולה כסף, וכל קובץ מוסיף למחיר. כל עוד יש קובץ בשיחה, כל השיחה נשלחת למודל הזה ולא למודל של המצב. צריך מודל שיודע לקרוא תמונות (vision).
             </p>

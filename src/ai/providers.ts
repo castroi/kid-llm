@@ -655,9 +655,10 @@ const payperq: ProviderAdapter = {
   },
   async checkKey({ signal, fetch }) {
     // PayPerQ has no call that checks an API key without running a model; its list of models
-    // takes no key. Reaching the list shows the phone can reach PayPerQ (the CSP and the network).
+    // takes no key. Reaching the list shows the phone can reach PayPerQ (the CSP and the network);
+    // the parent area says the key itself is checked by the first message (`canCheckKey`).
     await ppqModels(signal, fetch);
-    return 'PayPerQ לא מאפשר לבדוק את המפתח עצמו בלי לשלוח הודעה. המפתח ייבדק בהודעה הראשונה.';
+    return null;
   },
   async listModels({ signal, fetch }) {
     return ppqModels(signal, fetch);

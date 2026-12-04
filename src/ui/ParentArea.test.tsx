@@ -359,6 +359,32 @@ describe('the settings', () => {
     expect(phone.settings.functionCalling).toBeUndefined();
   });
 
+  it('loads PayPerQ\'s list with no key, and says the key itself is not checked', async () => {
+    const ppqModels: ModelInfo[] = [{ id: 'openai/gpt-x', name: 'GPT X', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: true, vision: false, functionCalling: false, maxImages: 1, price: null }];
+    const { phone } = await openSettings({ models: ppqModels });
+    expect(phone.listedWith).toEqual([]);
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
+    await screen.findByText(/נטענו 1 מודלים מהספק/);
+    expect(phone.listedWith).toEqual(['']);
+    await userEvent.click(screen.getByRole('button', { name: 'בדיקת חיבור' }));
+    expect(screen.getByText(/צריך להזין מפתח קודם/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('מפתח API'), 'sk-ppq');
+    await userEvent.click(screen.getByRole('button', { name: 'בדיקת חיבור' }));
+    expect(await screen.findByText(/PayPerQ זמין, אבל המפתח עצמו לא נבדק/)).toBeInTheDocument();
+    expect(screen.queryByText(/^החיבור תקין/)).toBeNull();
+  });
+
+  it('warns under a field whose model the app would never call there', async () => {
+    await openSettings();
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
+    await userEvent.type(screen.getByLabelText('מודל למצב "שיחה"'), 'perplexity/sonar');
+    expect(screen.getAllByText(/האפליקציה לא תשלח הודעות למודל הזה כאן/)).toHaveLength(1);
+    await userEvent.type(screen.getByLabelText('מודל למצב "חיפוש"'), 'perplexity/sonar');
+    expect(screen.getAllByText(/האפליקציה לא תשלח הודעות למודל הזה כאן/)).toHaveLength(1);
+    await userEvent.type(screen.getByLabelText('מודל למצב "חשבון"'), 'auto');
+    expect(screen.getAllByText(/האפליקציה לא תשלח הודעות למודל הזה כאן/)).toHaveLength(2);
+  });
+
   it('means no limit when the daily limit is left empty, and refuses a limit of zero', async () => {
     const { phone } = await openSettings({ settings: { provider: 'venice', models: { chat: '', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: 30 } });
     const limit = screen.getByLabelText('מספר הודעות מרבי ביום');

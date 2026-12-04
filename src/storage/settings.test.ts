@@ -237,6 +237,19 @@ describe('missingFor', () => {
     expect(modelFor('draw', SET_UP)).toBe('model-d');
     expect(sanitizeSettings({ ...SET_UP, provider: 'openai' }).provider).toBe('venice');
   });
+
+  it('never calls a router, and calls a model that always searches only in search mode', () => {
+    const sonar = { ...SET_UP, provider: 'payperq' as const, models: { chat: 'perplexity/sonar', search: 'perplexity/sonar', math: 'openai/gpt-x:online', draw: '', tools: 'auto' }, fileModel: 'perplexity/sonar' };
+    for (const settings of [sonar, { ...sonar, parentUse: true as const }]) {
+      expect(modelFor('chat', settings)).toBe('');
+      expect(modelFor('math', settings)).toBe('');
+      expect(modelFor('tools', settings)).toBe('');
+      expect(fileModelFor(settings)).toBe('');
+      expect(modelFor('search', settings)).toBe('perplexity/sonar');
+    }
+    expect(modelFor('search', { ...sonar, models: { ...sonar.models, search: 'openrouter/auto' } })).toBe('');
+    expect(missingFor('chat', sonar, 'sk-secret')).toBe('model');
+  });
 });
 
 describe('the model for files', () => {
