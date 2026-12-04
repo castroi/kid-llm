@@ -347,7 +347,9 @@ describe('the settings', () => {
     expect(screen.queryByLabelText('מודל למצב "ציור"')).toBeNull();
     expect(screen.getByText(/מצב "ציור" לא זמין עם PayPerQ/)).toBeInTheDocument();
     expect(screen.getByLabelText('ספק AI')).toHaveAccessibleDescription(/בחירת המודלים נוקתה\. שום דבר לא נשמר עד שלוחצים "שמירה"/);
-    expect(screen.getByText(/ב-PayPerQ כל חיפוש עולה בנוסף כ-USD 0\.02/)).toBeInTheDocument();
+    // The amount is in its own left-to-right span, so the paragraph is matched by its whole text.
+    const searchCost = screen.getByText((_, element) => element?.tagName === 'P' && /ב-PayPerQ כל חיפוש עולה בנוסף כ-USD 0\.02 \(מנוע Exa\)/.test(element.textContent ?? ''));
+    expect(searchCost.querySelector('bdi[dir="ltr"]')).toHaveTextContent('USD 0.02');
     await userEvent.type(screen.getByLabelText('מודל למצב "שיחה"'), 'openai/gpt-test');
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.provider).toBe('payperq');
