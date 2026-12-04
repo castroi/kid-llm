@@ -91,6 +91,11 @@ export interface ChatCall {
   tools?: ToolSpec[];
   /** Called with each piece of the answer as it arrives. */
   onDelta: (text: string) => void;
+  /**
+   * E2EE only: called once, when the enclave's attestation passed every check and the call is
+   * about to leave encrypted. Every piece given to onDelta after it was decrypted from the enclave.
+   */
+  onEncrypted?: () => void;
   /** Called whenever the provider sends anything, also while a model thinks before it writes. */
   onAlive: () => void;
 }
@@ -491,6 +496,8 @@ async function streamChatE2ee(chat: ChatCall): Promise<ChatResult> {
     // Checked once more just before it leaves: without these headers Venice would not treat the call as E2EE.
     const problem = encryptedRequestProblem(sentHeaders, sent);
     if (problem) throw new AiError('bad-request', problem);
+    // Only now: the attestation passed and nothing in the call is plain. The answer is marked as encrypted.
+    chat.onEncrypted?.();
     const init: RequestInit = {
       method: 'POST',
       headers: sentHeaders,

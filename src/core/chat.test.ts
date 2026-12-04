@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_DOCUMENTS, MAX_PICTURES } from './attachment';
 import { MAX_CONTEXT_CHARS, newChat, sanitizeChat, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
+import type { ModeId } from './modes';
 
 let counter = 0;
 function message(role: StoredMessage['role'], text: string, extra: Partial<StoredMessage> = {}): StoredMessage {
@@ -154,6 +155,16 @@ describe('sanitizeChat', () => {
     // Her own message has no model, and a name that could not be a model's is dropped.
     expect(withAnswer('deepseek-4-1', 'user')?.messages[1]).not.toHaveProperty('model');
     for (const bad of ['', 'two words', 'שם', 'a\u202eb', 'x'.repeat(201), 7, null, {}]) expect(withAnswer(bad)?.messages[1]).not.toHaveProperty('model');
+  });
+
+  it('keeps the encrypted mark only as exactly that mark, on a chat or maths answer', () => {
+    const withMark = (e2ee: unknown, role: 'user' | 'assistant' = 'assistant', mode: ModeId = 'math') => sanitizeChat({ ...good, messages: [...good.messages, { ...message(role, '4', { mode }), e2ee }] })?.messages[1];
+    expect(withMark(true)?.e2ee).toBe(true);
+    expect(withMark(true, 'assistant', 'chat')?.e2ee).toBe(true);
+    // Never on her own message, and never in a mode that is not encrypted.
+    expect(withMark(true, 'user')).not.toHaveProperty('e2ee');
+    for (const mode of ['search', 'draw', 'tools'] as const) expect(withMark(true, 'assistant', mode)).not.toHaveProperty('e2ee');
+    for (const bad of [false, 'true', 1, null, {}]) expect(withMark(bad)).not.toHaveProperty('e2ee');
   });
 
   it("gives the list the model of the chat's newest answer that has one", () => {

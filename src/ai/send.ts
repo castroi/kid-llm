@@ -134,6 +134,8 @@ export interface ChatRequest {
   toolTimeoutMs?: number;
   /** Called with each piece of the answer as it arrives, so she sees it being written. */
   onDelta: (text: string) => void;
+  /** E2EE only: called once the enclave's attestation passed and the call leaves encrypted (providers.ts). Never for an ordinary call. */
+  onEncrypted?: () => void;
   /** Her "עצירה". The pieces already given to onDelta stay hers to keep. */
   signal?: AbortSignal;
   fetch?: FetchLike;
@@ -197,6 +199,7 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
           progress();
           req.onDelta(text);
         },
+        ...(req.onEncrypted ? { onEncrypted: req.onEncrypted } : {}),
         onAlive: alive,
       });
     return withDeadline(req.signal, req.idleTimeoutMs ?? CHAT_IDLE_TIMEOUT_MS, work, req.noTextTimeoutMs ?? CHAT_NO_TEXT_TIMEOUT_MS);

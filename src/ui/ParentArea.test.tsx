@@ -966,6 +966,7 @@ describe('the model picker', () => {
     expect(note).not.toHaveTextContent('רק הסביבה המוגנת של המודל יכולה לפתוח');
     expect(note).not.toHaveTextContent('Venice מעבירה רק טקסט מוצפן');
     expect(note).toHaveTextContent('גם התשובות הקודמות בשיחה נשלחות שוב מוצפנות');
+    expect(note).toHaveTextContent('תשובה שהגיעה כך מסומנת מתחתיה במנעול ובמילה "מוצפן"');
     expect(note).toHaveTextContent('חיפוש וקבצים מצורפים לא נשלחים מוצפנים');
   });
 
