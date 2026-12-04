@@ -59,6 +59,14 @@ describe('a backup file', () => {
     expect(new Uint8Array(records[1]!.messages[3].image!.bytes)).toEqual(WEBP);
   });
 
+  it('brings no encrypted mark in: a file cannot prove an answer was encrypted', async () => {
+    const marked: Chat = { ...chat('c1', 5), messages: [...chat('c1', 5).messages, { id: 'a1', role: 'assistant', text: '8', at: 6, mode: 'chat', model: 'test-model', e2ee: true }] };
+    // The mark is written out like the rest of the chat, and dropped on the way in.
+    expect(new TextDecoder().decode(new Uint8Array(encodeChat(marked)[0]).subarray(4))).toContain('"e2ee":true');
+    const { records } = await readAll(backupOf(marked));
+    expect(records[0]!.messages[1]).toEqual({ id: 'a1', role: 'assistant', text: '8', at: 6, mode: 'chat', model: 'test-model' });
+  });
+
   it('writes pictures as they are, not as text, and only what a chat may hold', async () => {
     const withExtras = { ...full('c1'), apiKey: 'sk-secret', settings: { provider: 'venice' }, pin: '2468' } as Chat;
     const parts = encodeChat(withExtras);

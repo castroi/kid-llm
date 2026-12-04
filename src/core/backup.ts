@@ -186,7 +186,24 @@ export async function readBackup(file: BackupSource, onRecord: (chat: Chat | nul
       at += wanted;
       holder.bytes = bytes;
     }
-    await onRecord(sanitizeChat(raw));
+    await onRecord(withoutEncryptedMarks(sanitizeChat(raw)));
   }
   return true;
+}
+
+/**
+ * A file can't prove an answer came end-to-end encrypted: anyone who can change it can write the
+ * mark. So an imported chat brings none; only this phone sets it, when the enclave's check passed.
+ */
+function withoutEncryptedMarks(chat: Chat | null): Chat | null {
+  if (!chat || !chat.messages.some((m) => m.e2ee)) return chat;
+  return {
+    ...chat,
+    messages: chat.messages.map((m) => {
+      if (!m.e2ee) return m;
+      const copy = { ...m };
+      delete copy.e2ee;
+      return copy;
+    }),
+  };
 }
