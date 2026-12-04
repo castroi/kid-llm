@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BASELINE_PROMPT, DATE_LINE_RULE, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT } from '../ai/baseline';
@@ -343,9 +343,10 @@ describe('the settings', () => {
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
     // Every mode's model is cleared, not only the one on the screen first.
     for (const label of ['מודל למצב "שיחה"', 'מודל למצב "חיפוש"', 'מודל למצב "חשבון"', 'מודל לתמונות ולקבצים שהיא מצרפת']) expect(screen.getByLabelText(label)).toHaveValue('');
-    if (screen.queryByLabelText('מודל למצב "כלים"')) expect(screen.getByLabelText('מודל למצב "כלים"')).toHaveValue('');
+    expect(screen.getByLabelText('מודל למצב "כלים"')).toHaveValue('');
     expect(screen.queryByLabelText('מודל למצב "ציור"')).toBeNull();
     expect(screen.getByText(/מצב "ציור" לא זמין עם PayPerQ/)).toBeInTheDocument();
+    expect(screen.getByLabelText('ספק AI')).toHaveAccessibleDescription(/בחירת המודלים נוקתה\. שום דבר לא נשמר עד שלוחצים "שמירה"/);
     expect(screen.getByText(/ב-PayPerQ כל חיפוש עולה בנוסף כ-USD 0\.02/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('מודל למצב "שיחה"'), 'openai/gpt-test');
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
@@ -359,30 +360,74 @@ describe('the settings', () => {
     expect(phone.settings.functionCalling).toBeUndefined();
   });
 
-  it('loads PayPerQ\'s list with no key, and says the key itself is not checked', async () => {
+  it('loads PayPerQ\'s list with no key, and offers no connection check, which it has not', async () => {
     const ppqModels: ModelInfo[] = [{ id: 'openai/gpt-x', name: 'GPT X', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: true, vision: false, functionCalling: false, maxImages: 1, price: null }];
     const { phone } = await openSettings({ models: ppqModels });
     expect(phone.listedWith).toEqual([]);
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
     await screen.findByText(/נטענו 1 מודלים מהספק/);
     expect(phone.listedWith).toEqual(['']);
-    await userEvent.click(screen.getByRole('button', { name: 'בדיקת חיבור' }));
-    expect(screen.getByText(/צריך להזין מפתח קודם/)).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('מפתח API'), 'sk-ppq');
-    await userEvent.click(screen.getByRole('button', { name: 'בדיקת חיבור' }));
-    expect(await screen.findByText(/PayPerQ זמין, אבל המפתח עצמו לא נבדק/)).toBeInTheDocument();
-    expect(screen.queryByText(/^החיבור תקין/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'בדיקת חיבור' })).toBeNull();
+    expect(screen.getByText(/אצל PayPerQ אין בדיקת מפתח\. כדאי לשלוח הודעת בדיקה אחת/)).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'venice');
+    expect(screen.getByRole('button', { name: 'בדיקת חיבור' })).toBeInTheDocument();
   });
 
-  it('warns under a field whose model the app would never call there', async () => {
+  it('brings back the saved choices when the saved provider is picked again', async () => {
+    const { phone } = await openSettings({
+      settings: { provider: 'venice', models: { chat: 'venice-chat', search: 'venice-search', math: '', draw: 'venice-draw', tools: '' }, fileModel: 'venice-eyes', e2ee: ['venice-chat'], systemPrompt: '', childName: '', dailyLimit: null },
+    });
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
+    expect(screen.getByLabelText('מודל למצב "שיחה"')).toHaveValue('');
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'venice');
+    expect(screen.getByLabelText('מודל למצב "שיחה"')).toHaveValue('venice-chat');
+    expect(screen.getByLabelText('מודל למצב "חיפוש"')).toHaveValue('venice-search');
+    expect(screen.getByLabelText('מודל לתמונות ולקבצים שהיא מצרפת')).toHaveValue('venice-eyes');
+    expect(screen.getByLabelText('ספק AI')).toHaveAccessibleDescription(/בחירת המודלים השמורה של Venice AI חזרה/);
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(phone.settings.models.draw).toBe('venice-draw');
+    expect(phone.settings.e2ee).toEqual(['venice-chat']);
+  });
+
+  it('shows no answer of a connection check once the provider was changed meanwhile', async () => {
+    let finish: (note: string | null) => void = () => undefined;
+    await openSettings({ apiKey: KEY }, () => new Promise((resolve) => (finish = resolve)));
+    await userEvent.click(screen.getByRole('button', { name: 'בדיקת חיבור' }));
+    expect(screen.getByText('בודק...')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
+    expect(screen.queryByText('בודק...')).toBeNull();
+    await act(async () => finish(null));
+    expect(screen.queryByText(/החיבור תקין/)).toBeNull();
+  });
+
+  it('never shows the list of the provider it switched away from', async () => {
+    const veniceModels: ModelInfo[] = [{ id: 'venice-only', name: 'Venice Only', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null }];
+    let finish: (models: ModelInfo[]) => void = () => undefined;
+    const venicePending = new Promise<ModelInfo[]>((resolve) => (finish = resolve));
+    const { parent } = fakeParent({ pin: '2468', apiKey: KEY });
+    parent.listModels = (provider) => (provider === 'venice' ? venicePending : Promise.resolve([]));
+    render(<ParentArea parent={parent} onClose={vi.fn()} onChatsDeleted={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText('קוד הורים'), '2468');
+    await userEvent.click(screen.getByRole('button', { name: 'כניסה' }));
+    expect(await screen.findByText('טוען את רשימת המודלים...')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
+    await screen.findByText(/נטענו 0 מודלים מהספק/);
+    await act(async () => finish(veniceModels));
+    expect(screen.getByText(/נטענו 0 מודלים מהספק/)).toBeInTheDocument();
+    expect(screen.queryByText(/נטענו 1 מודלים/)).toBeNull();
+  });
+
+  it('warns under a field whose model the app would never call there, and says why for each case', async () => {
     await openSettings();
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
     await userEvent.type(screen.getByLabelText('מודל למצב "שיחה"'), 'perplexity/sonar');
-    expect(screen.getAllByText(/האפליקציה לא תשלח הודעות למודל הזה כאן/)).toHaveLength(1);
+    expect(screen.getByLabelText('מודל למצב "שיחה"')).toHaveAccessibleDescription(/מחפש ברשת בכל הודעה.*המצב הזה לא זמין לה/);
     await userEvent.type(screen.getByLabelText('מודל למצב "חיפוש"'), 'perplexity/sonar');
-    expect(screen.getAllByText(/האפליקציה לא תשלח הודעות למודל הזה כאן/)).toHaveLength(1);
+    expect(screen.getByLabelText('מודל למצב "חיפוש"')).not.toHaveAccessibleDescription(/מחפש ברשת בכל הודעה/);
     await userEvent.type(screen.getByLabelText('מודל למצב "חשבון"'), 'auto');
-    expect(screen.getAllByText(/האפליקציה לא תשלח הודעות למודל הזה כאן/)).toHaveLength(2);
+    expect(screen.getByLabelText('מודל למצב "חשבון"')).toHaveAccessibleDescription(/auto בוחר בכל פעם מודל אחר/);
+    await userEvent.type(screen.getByLabelText('מודל לתמונות ולקבצים שהיא מצרפת'), 'perplexity/sonar');
+    expect(screen.getByLabelText('מודל לתמונות ולקבצים שהיא מצרפת')).toHaveAccessibleDescription(/היא לא יכולה לצרף קבצים עד שבוחרים מודל אחר/);
   });
 
   it('means no limit when the daily limit is left empty, and refuses a limit of zero', async () => {

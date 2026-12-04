@@ -205,10 +205,30 @@ function listFailure(err: unknown): ModelList {
   return { state: 'failed', text: parentMessage(failed.reason), detail: failed.detail };
 }
 
-/** Shown under a model field whose name the app never calls there. */
-const REFUSED_HERE = 'האפליקציה לא תשלח הודעות למודל הזה כאן: מודל שבוחר בכל פעם מודל אחר (auto) לא נשלח לעולם, ומודל שמחפש ברשת בכל הודעה (למשל Perplexity / Sonar, או שם שמסתיים ב-:online) נשלח רק במצב "חיפוש". בלי מודל אחר המצב הזה לא יהיה זמין לה.';
+/**
+ * Shown under a model field whose name the app never calls there (`allowed`, src/storage/settings.ts):
+ * why, in one sentence for its case, and what it means for that field. Model names stay left to right.
+ */
+function RefusedHere({ id, model, field }: { id: string; model: string; field: 'mode' | 'files' }) {
+  const result = field === 'files' ? 'היא לא יכולה לצרף קבצים עד שבוחרים מודל אחר.' : 'המצב הזה לא זמין לה עד שבוחרים מודל אחר.';
+  return (
+    <p id={id} className="hint warning">
+      {isRouterModel(model.trim()) ? (
+        <>
+          <bdi dir="ltr">{model.trim()}</bdi> בוחר בכל פעם מודל אחר, ולכן האפליקציה לא שולחת אליו הודעות.
+        </>
+      ) : (
+        <>המודל הזה מחפש ברשת בכל הודעה, ולכן הוא נשלח רק במצב "חיפוש".</>
+      )}{' '}
+      {result}
+    </p>
+  );
+}
 
 type Check = { state: 'idle' } | { state: 'checking' } | { state: 'ok'; note: string | null } | { state: 'failed'; text: string; detail: string };
+
+/** Ids of the hints a field's input points to (aria-describedby); only those on the screen. */
+const describedBy = (...ids: (string | false)[]): string | undefined => ids.filter(Boolean).join(' ') || undefined;
 
 function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServices; onChatsDeleted: () => void; onLocked: () => void }) {
   const [draft, setDraft] = useState<Settings>(() => parent.loadSettings());
@@ -217,6 +237,10 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
   const [keyText, setKeyText] = useState('');
   const [keySaved, setKeySaved] = useState(() => parent.hasApiKey(draft.provider));
   const [check, setCheck] = useState<Check>({ state: 'idle' });
+  // Only the newest check's answer is shown: a check started for one provider never answers for another.
+  const checkRequest = useRef(0);
+  // What changing the provider did to the model choices, until the next change or save.
+  const [switchStatus, setSwitchStatus] = useState('');
   const [saveStatus, setSaveStatus] = useState('');
   const [sent, setSent] = useState(() => parent.sentToday());
   const [dataStatus, setDataStatus] = useState('');
@@ -327,14 +351,22 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
 
   const checkKey = async () => {
     if (!keyText.trim() && !keySaved) return setCheck({ state: 'failed', text: 'צריך להזין מפתח קודם.', detail: '' });
+    checkRequest.current += 1;
+    const mine = checkRequest.current;
     setCheck({ state: 'checking' });
     try {
-      setCheck({ state: 'ok', note: await parent.checkConnection(provider, keyText) });
+      const note = await parent.checkConnection(provider, keyText);
+      if (mine === checkRequest.current) setCheck({ state: 'ok', note });
     } catch (err) {
       // The provider's own message is shown here only; it is never saved anywhere.
       const failed = err instanceof AiError ? err : new AiError('bad-response');
-      setCheck({ state: 'failed', text: parentMessage(failed.reason), detail: failed.detail });
+      if (mine === checkRequest.current) setCheck({ state: 'failed', text: parentMessage(failed.reason), detail: failed.detail });
     }
+  };
+  /** Forgets any check on its way: its answer would be about another provider or key. */
+  const resetCheck = () => {
+    checkRequest.current += 1;
+    setCheck({ state: 'idle' });
   };
 
   const save = (event: FormEvent) => {
@@ -367,6 +399,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
     const savedKey = keyText.trim() ? parent.saveApiKey(provider, keyText) : true;
     if (savedKey) setKeyText('');
     setKeySaved(parent.hasApiKey(provider));
+    setSwitchStatus('');
     const saved = !parentUse && marks.length > 0 ? 'נשמר. מודל לא מצונזר לא עונה כשהאפליקציה בשימוש של ילדה.' : 'נשמר.';
     setSaveStatus(savedSettings && savedKey ? saved : 'לא נשמר. ייתכן שהאחסון בדפדפן חסום או מלא.');
   };
@@ -375,7 +408,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
     parent.saveApiKey(provider, '');
     setKeyText('');
     setKeySaved(parent.hasApiKey(provider));
-    setCheck({ state: 'idle' });
+    resetCheck();
   };
 
   const deleteAll = async () => {
@@ -399,15 +432,32 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
             <select
               id="provider"
               className="input"
+              aria-describedby={describedBy('provider-hint', switchStatus !== '' && 'provider-switch')}
               value={provider}
               onChange={(event) => {
                 const next = event.target.value as AiProviderId;
                 // Model names and their tags belong to one provider: a name from another would
-                // fail, or carry a tag (E2EE, tools) this provider never gave it.
-                change({ provider: next, models: { ...DEFAULT_SETTINGS.models }, fileModel: undefined, fileModelImages: undefined, uncensored: undefined, e2ee: undefined, functionCalling: undefined });
+                // fail, or carry a tag (E2EE, tools) this provider never gave it. Going back to the
+                // saved provider brings back its saved choices, so a wrong tap is undone by another.
+                const saved = parent.loadSettings();
+                const back = saved.provider === next;
+                change({
+                  provider: next,
+                  models: back ? { ...saved.models } : { ...DEFAULT_SETTINGS.models },
+                  fileModel: back ? saved.fileModel : undefined,
+                  fileModelImages: back ? saved.fileModelImages : undefined,
+                  uncensored: back ? saved.uncensored : undefined,
+                  e2ee: back ? saved.e2ee : undefined,
+                  functionCalling: back ? saved.functionCalling : undefined,
+                });
+                setSwitchStatus(
+                  back
+                    ? `בחירת המודלים השמורה של ${AI_PROVIDERS[next].name} חזרה.`
+                    : `בחירת המודלים נוקתה. שום דבר לא נשמר עד שלוחצים "שמירה"; בחירה חוזרת ב-${AI_PROVIDERS[saved.provider].name} מחזירה את הבחירה השמורה.`,
+                );
                 setKeyText('');
                 setKeySaved(parent.hasApiKey(next));
-                setCheck({ state: 'idle' });
+                resetCheck();
                 // The other provider's list is never shown for this one; with a saved key the new list is asked for.
                 listRequest.current += 1;
                 setList(canList(next) ? { state: 'loading' } : { state: 'idle' });
@@ -419,7 +469,16 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
                 </option>
               ))}
             </select>
-            <p className="hint">החלפת ספק מנקה את בחירת המודלים: כל ספק והשמות של המודלים שלו. לכל ספק נשמר מפתח משלו.</p>
+            <p id="provider-hint" className="hint">
+              החלפת ספק מנקה את בחירת המודלים, כי לכל ספק יש שמות משלו. לכל ספק נשמר מפתח משלו. שום דבר לא נשמר עד שלוחצים "שמירה".
+            </p>
+            <div className="status" role="status">
+              {switchStatus !== '' && (
+                <p id="provider-switch" className="hint warning">
+                  {switchStatus}
+                </p>
+              )}
+            </div>
           </div>
           <div className="field">
             <label htmlFor="api-key">מפתח API</label>
@@ -441,10 +500,15 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
             />
             <p className="hint">המפתח נשמר רק באייפון הזה, ואי אפשר להציג אותו שוב. כדאי להגדיר אצל הספק מגבלת הוצאה.</p>
           </div>
+          {!canCheckKey(provider) && (
+            <p className="hint">אצל {AI_PROVIDERS[provider].name} אין בדיקת מפתח. כדאי לשלוח הודעת בדיקה אחת לפני שהיא משתמשת באפליקציה.</p>
+          )}
           <div className="button-row">
-            <button type="button" className="button" disabled={check.state === 'checking'} onClick={() => void checkKey()}>
-              בדיקת חיבור
-            </button>
+            {canCheckKey(provider) && (
+              <button type="button" className="button" disabled={check.state === 'checking'} onClick={() => void checkKey()}>
+                בדיקת חיבור
+              </button>
+            )}
             {keySaved && (
               <button type="button" className="button" onClick={removeKey}>
                 מחיקת המפתח
@@ -453,12 +517,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
           </div>
           <div className="status" role="status">
             {check.state === 'checking' && <p>בודק...</p>}
-            {check.state === 'ok' &&
-              (canCheckKey(provider) ? (
-                <p>החיבור תקין.{check.note ? ` ${check.note}` : ''}</p>
-              ) : (
-                <p>{AI_PROVIDERS[provider].name} זמין, אבל המפתח עצמו לא נבדק: אצל הספק הזה אין דרך לבדוק מפתח בלי לשלוח הודעה. המפתח ייבדק בהודעה הראשונה.</p>
-              ))}
+            {check.state === 'ok' && <p>החיבור תקין.{check.note ? ` ${check.note}` : ''}</p>}
             {check.state === 'failed' && (
               <>
                 <p>{check.text}</p>
@@ -480,29 +539,35 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
             </button>
           </div>
           {list.state === 'idle' && <p className="hint">עם מפתח אפשר לטעון את רשימת המודלים של הספק ולבחור ממנה. בלי הרשימה מקלידים את שם המודל.</p>}
-          {list.state === 'loading' && <p className="hint">טוען את רשימת המודלים...</p>}
+          <div className="status" role="status">
+            {list.state === 'loading' && <p className="hint">טוען את רשימת המודלים...</p>}
+            {list.state === 'ready' && <p className="hint">נטענו {list.models.length} מודלים מהספק. אפשר לבחור מהרשימה או להקליד שם מודל. לכל שדה מוצגים רק המודלים שמתאימים לו.</p>}
+            {list.state === 'failed' && (
+              <>
+                <p className="hint">רשימת המודלים לא נטענה: {list.text} אפשר להקליד את שם המודל.</p>
+                {list.detail && (
+                  <p className="hint detail" dir="auto">
+                    {list.detail}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
           {list.state === 'ready' && (
             <>
-              <p className="hint">נטענו {list.models.length} מודלים מהספק. אפשר לבחור מהרשימה או להקליד שם מודל. לכל שדה מוצגים רק המודלים שמתאימים לו.</p>
               {provider === 'payperq' ? (
-                <p className="hint">
-                  התגיות הן של PayPerQ. Private: הספק של המודל לא שומר דבר (ZDR). Anonymized: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: מודל private/* שרץ בסביבה מוגנת בחומרה של Tinfoil. לפי PayPerQ, כל הודעה נפתחת אצלו רק בתוך סביבה מוגנת (AWS Nitro) ולא בשרתים שלו, ובמודלים private/* גם הספק של המודל לא רואה אותה. האפליקציה לא יכולה לבדוק את זה מהאייפון עדיין, ולכן זו הבטחה של PayPerQ ולא הצפנה שהאפליקציה בודקת; עם
-                  PayPerQ אין E2EE של האפליקציה. סימון Uncensored נקבע רק לפי שם המודל, כי PayPerQ לא מסמן מודלים כאלה. המחיר הוא בדולרים (USD) למיליון טוקנים.
-                </p>
+                <>
+                  <p className="hint">
+                    התגיות הן של PayPerQ. Private: הספק של המודל לא שומר דבר (ZDR). Anonymized: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: מודל <bdi dir="ltr">private/*</bdi> שרץ בסביבה מוגנת בחומרה של Tinfoil. סימון Uncensored נקבע רק לפי שם המודל, כי PayPerQ לא מסמן מודלים כאלה. המחיר הוא בדולרים (USD) למיליון טוקנים.
+                  </p>
+                  <p className="hint warning">
+                    לפי PayPerQ, כל הודעה נפתחת אצלו רק בתוך סביבה מוגנת (AWS Nitro) ולא בשרתים שלו, ובמודלים <bdi dir="ltr">private/*</bdi> גם הספק של המודל לא רואה אותה. האפליקציה לא בודקת את זה, ולכן זו הבטחה של PayPerQ. עם PayPerQ אין E2EE של האפליקציה.
+                  </p>
+                </>
               ) : (
                 <p className="hint">
                   התגיות הן של הספק. Private: הספק לא שומר דבר. Anonymized: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא. E2EE: בשיחה ובחשבון ההודעות מוצפנות באייפון למפתח שסביבה מוגנת בחומרה של Intel אישרה. לפני כל הודעה האפליקציה בודקת בעצמה את האימות (attestation) של הסביבה: שחומרה של Intel חתמה עליו, ושהמפתח שאליו מצפינים רשום בתוכו. אם הבדיקה נכשלת דבר לא נשלח. האפליקציה עוד לא בודקת איזו תוכנה רצה בסביבה המוגנת, וגם לא שהחומרה מעודכנת, ולכן ההגנה עדיין תלויה בכך ש-Venice מריצה שם את התוכנה הנכונה. גם התשובות הקודמות בשיחה נשלחות שוב מוצפנות. חיפוש וקבצים מצורפים לא נשלחים מוצפנים גם במודל E2EE. המחיר הוא
                   בדולרים (USD) למיליון טוקנים, מהזול (קלט שמור במטמון) עד היקר (פלט). מודלים עם התגית Uncensored מוצגים רק כשהתיבה "האפליקציה בשימוש של ילדה" לא מסומנת.
-                </p>
-              )}
-            </>
-          )}
-          {list.state === 'failed' && (
-            <>
-              <p className="hint">רשימת המודלים לא נטענה: {list.text} אפשר להקליד את שם המודל.</p>
-              {list.detail && (
-                <p className="hint detail" dir="auto">
-                  {list.detail}
                 </p>
               )}
             </>
@@ -520,8 +585,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
               parentUse={parentUse}
               blocked={blocked(draft.models[m.id])}
               unchecked={unchecked(draft.models[m.id])}
+              describedBy={describedBy(refusedHere(draft.models[m.id], m.id === 'search') && `model-${m.id}-refused`)}
             >
-              {refusedHere(draft.models[m.id], m.id === 'search') && <p className="hint warning">{REFUSED_HERE}</p>}
+              {refusedHere(draft.models[m.id], m.id === 'search') && <RefusedHere id={`model-${m.id}-refused`} model={draft.models[m.id]} field="mode" />}
               {m.id === 'tools' && draft.models.tools.trim() !== '' && !callsTools(draft.models.tools.trim()) && (
                 <p className="hint warning">הספק לא מסמן את המודל הזה כיודע להפעיל כלים (function calling), ולכן מצב "כלים" לא יהיה זמין לה. כדאי לטעון את רשימת המודלים ולבחור ממנה.</p>
               )}
@@ -538,8 +604,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
             parentUse={parentUse}
             blocked={blocked(draft.fileModel)}
             unchecked={unchecked(draft.fileModel)}
+            describedBy={describedBy(refusedHere(draft.fileModel ?? '', false) && 'model-files-refused')}
           >
-            {refusedHere(draft.fileModel ?? '', false) && <p className="hint warning">{REFUSED_HERE}</p>}
+            {refusedHere(draft.fileModel ?? '', false) && <RefusedHere id="model-files-refused" model={draft.fileModel ?? ''} field="files" />}
             <p className="hint">
               ריק = היא לא יכולה לצרף קבצים. עם שם מודל, במצבים "שיחה" ו"חשבון" היא יכולה לצרף להודעה כמה קבצים: עד 5 מסמכים (PDF או Word), ותמונות כמה שהמודל קורא בהודעה אחת, עד 5 (תמונה אחת כשאין רשימת מודלים לבדוק בה). הקבצים נשלחים לספק עם ההודעה, ושוב כולם עם כל הודעה שבאה אחריה באותה שיחה, עד שהיא מצרפת קבצים אחרים; כל שליחה כזאת עולה כסף, וכל קובץ מוסיף למחיר. כל עוד יש קובץ בשיחה, כל השיחה נשלחת למודל הזה ולא למודל של המצב. צריך מודל שיודע לקרוא תמונות (vision).
             </p>
@@ -556,7 +623,14 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
           ) : (
             <p className="hint">מצב "ציור" לא זמין עם {AI_PROVIDERS[provider].name}: הספק לא מחזיר אישור שהתמונה עברה סינון תוכן, ולכן האפליקציה לא מציגה ממנו תמונות.</p>
           )}
-          <p className="hint">במצב "חיפוש" מה שהיא כותבת במצב הזה נשלח, דרך הספק, גם למנוע חיפוש.{provider === 'payperq' ? ' ב-PayPerQ כל חיפוש עולה בנוסף כ-USD 0.02 (מנוע Exa), חוץ ממודלים שמחפשים בעצמם.' : ' אם היא כותבת בו כתובת של אתר, הספק גם נכנס לאתר הזה וקורא אותו במקום לחפש.'} מתחת לתשובת חיפוש מופיעים קישורים לאתרים שמהם היא הגיעה; לחיצה על קישור פותחת את האתר עצמו, בספארי. את האתרים האלה האפליקציה והנחיות הבטיחות לא בודקות: מה שמסנן אותם הוא רק "זמן מסך" של האייפון (הגבלת תוכן באתרים). מצב בלי שם מודל לא יהיה זמין לה.</p>
+          <p className="hint">במצב "חיפוש" מה שהיא כותבת במצב הזה נשלח, דרך הספק, גם למנוע חיפוש.{provider === 'payperq' ? (
+              <>
+                {' '}
+                ב-PayPerQ כל חיפוש עולה בנוסף כ-<bdi dir="ltr">USD 0.02</bdi> (מנוע Exa), חוץ ממודלים שמחפשים בעצמם.
+              </>
+            ) : (
+              ' אם היא כותבת בו כתובת של אתר, הספק גם נכנס לאתר הזה וקורא אותו במקום לחפש.'
+            )} מתחת לתשובת חיפוש מופיעים קישורים לאתרים שמהם היא הגיעה; לחיצה על קישור פותחת את האתר עצמו, בספארי. את האתרים האלה האפליקציה והנחיות הבטיחות לא בודקות: מה שמסנן אותם הוא רק "זמן מסך" של האייפון (הגבלת תוכן באתרים). מצב בלי שם מודל לא יהיה זמין לה.</p>
         </section>
 
         <ToolsCard parent={parent} servers={draft.toolServers ?? []} onChange={changeServers} />
