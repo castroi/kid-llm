@@ -149,7 +149,7 @@ function Answer({ message, writing, last, onRetry, copyText, links }: { message:
             {modeName(message.mode)}
             <ModelName model={message.model} />
             <ToolNames message={message} />
-            <EncryptedMark message={message} /> ·<bdi dir="ltr">{clock.format(message.at)}</bdi>
+            <EncryptedMark message={message} /> · <bdi dir="ltr">{clock.format(message.at)}</bdi>
             {message.state === 'stopped' && ' · עצרת כאן'}
             {message.state === 'failed' && ' · התשובה נקטעה'}
           </span>
