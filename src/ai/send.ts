@@ -1,5 +1,5 @@
 import { imagePromptFor, systemPromptFor } from './baseline';
-import type { AiProviderId } from './catalog';
+import { modelsNeedKey, type AiProviderId } from './catalog';
 import type { ModelInfo } from './models';
 import { ADAPTERS, AiError, type ChatMessage, type ChatResult, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
 import { cleanText, limitArguments, LIST_TIMEOUT_MS, McpSession, type EnabledTool, type ToolSpec } from './tools';
@@ -330,6 +330,7 @@ export function listTools(url: string, token: string, options: { signal?: AbortS
  */
 export function listModels(provider: AiProviderId, apiKey: string, options: { signal?: AbortSignal; fetch?: FetchLike; timeoutMs?: number } = {}): Promise<ModelInfo[]> {
   return withDeadline(options.signal, options.timeoutMs ?? MODELS_TIMEOUT_MS, async (signal) =>
-    ADAPTERS[provider].listModels({ apiKey: usableKey(apiKey), signal, fetch: options.fetch ?? defaultFetch }),
+    // A list that takes no key is asked for without one, so it can be loaded before a key is saved.
+    ADAPTERS[provider].listModels({ apiKey: modelsNeedKey(provider) ? usableKey(apiKey) : '', signal, fetch: options.fetch ?? defaultFetch }),
   );
 }

@@ -1,5 +1,5 @@
-import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
-import { looksUncensored, MAX_LISTED_IMAGES } from '../ai/models';
+import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
+import { alwaysSearches, isRouterModel, looksUncensored, MAX_LISTED_IMAGES } from '../ai/models';
 import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
 import { MAX_PICTURES } from '../core/attachment';
 import { MODES, type ModeId } from '../core/modes';
@@ -251,8 +251,13 @@ export function toolsFor(model: string, settings: Settings): EnabledTool[] {
   return tools;
 }
 
-/** A model as it may be called now: an uncensored one only in a parent's own use, otherwise none. */
-function allowed(model: string, settings: Settings): string {
+/**
+ * A model as it may be called now: an uncensored one only in a parent's own use, otherwise none;
+ * a router (`auto`) never, since the model that answers can't be known; one that always searches
+ * only in search mode, so what is written elsewhere never reaches a search engine.
+ */
+function allowed(model: string, settings: Settings, forSearch: boolean): string {
+  if (isRouterModel(model) || (!forSearch && alwaysSearches(model))) return '';
   return settings.parentUse !== true && isUncensored(model, settings) ? '' : model;
 }
 
@@ -262,12 +267,14 @@ function allowed(model: string, settings: Settings): string {
  * `fileModelFor`, so an uncensored model can't answer her.
  */
 export function modelFor(mode: ModeId, settings: Settings): string {
-  return allowed(settings.models[mode], settings);
+  // A provider whose pictures can't be checked never draws for her, nor for a parent.
+  if (mode === 'draw' && !canDraw(settings.provider)) return '';
+  return allowed(settings.models[mode], settings, mode === 'search');
 }
 
 /** The model her attached files go to, under the same rule as `modelFor`; empty = no attaching. */
 export function fileModelFor(settings: Settings): string {
-  return allowed(settings.fileModel ?? '', settings);
+  return allowed(settings.fileModel ?? '', settings, false);
 }
 
 /**
