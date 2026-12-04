@@ -202,6 +202,17 @@ describe('the API key', () => {
     expect(loadApiKey('venice', storage)).toBe('');
   });
 
+  it('is kept for each provider on its own', () => {
+    const storage = memory();
+    saveApiKey('venice', 'sk-venice', storage);
+    saveApiKey('payperq', 'sk-ppq', storage);
+    expect(loadApiKey('venice', storage)).toBe('sk-venice');
+    expect(loadApiKey('payperq', storage)).toBe('sk-ppq');
+    saveApiKey('payperq', '', storage);
+    expect(loadApiKey('venice', storage)).toBe('sk-venice');
+    expect(loadApiKey('payperq', storage)).toBe('');
+  });
+
   it('is simply missing when the browser refuses', () => {
     expect(loadApiKey('venice', refusing)).toBe('');
     expect(saveApiKey('venice', 'sk-secret', refusing)).toBe(false);
@@ -213,6 +224,18 @@ describe('missingFor', () => {
     expect(missingFor('chat', SET_UP, '')).toBe('key');
     expect(missingFor('chat', { ...SET_UP, models: { ...SET_UP.models, chat: '' } }, 'sk-secret')).toBe('model');
     expect(missingFor('chat', SET_UP, 'sk-secret')).toBeNull();
+  });
+
+  it('keeps PayPerQ as the provider, and never draws with it, for a child or a parent', () => {
+    const ppq = sanitizeSettings({ ...SET_UP, provider: 'payperq' });
+    expect(ppq.provider).toBe('payperq');
+    expect(ppq.models.draw).toBe('model-d');
+    expect(modelFor('draw', ppq)).toBe('');
+    expect(modelFor('draw', { ...ppq, parentUse: true })).toBe('');
+    expect(missingFor('draw', ppq, 'sk-secret')).toBe('model');
+    expect(modelFor('chat', ppq)).toBe('model-a');
+    expect(modelFor('draw', SET_UP)).toBe('model-d');
+    expect(sanitizeSettings({ ...SET_UP, provider: 'openai' }).provider).toBe('venice');
   });
 });
 

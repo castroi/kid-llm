@@ -335,6 +335,27 @@ describe('the settings', () => {
     expect(screen.getByText(/במצב "ציור" נשלח לספק רק מה שהיא ביקשה לצייר, עם סינון תוכן למבוגרים\. האפליקציה שומרת את התמונות רק באייפון הזה; בלחיצה ארוכה על תמונה היא יכולה לשמור או לשתף אותה בעצמה/)).toBeInTheDocument();
   });
 
+  it('offers PayPerQ, clears the model choices when the provider changes, and offers no drawing with it', async () => {
+    const { phone } = await openSettings({
+      settings: { provider: 'venice', models: { chat: 'venice-chat', search: '', math: '', draw: 'venice-draw', tools: '' }, fileModel: 'venice-eyes', e2ee: ['venice-chat'], systemPrompt: '', childName: '', dailyLimit: null },
+    });
+    expect(screen.getByRole('option', { name: 'PayPerQ' })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
+    expect(screen.getByLabelText('מודל למצב "שיחה"')).toHaveValue('');
+    expect(screen.getByLabelText('מודל לתמונות ולקבצים שהיא מצרפת')).toHaveValue('');
+    expect(screen.queryByLabelText('מודל למצב "ציור"')).toBeNull();
+    expect(screen.getByText(/מצב "ציור" לא זמין עם PayPerQ/)).toBeInTheDocument();
+    expect(screen.getByText(/ב-PayPerQ כל חיפוש עולה בנוסף כ-USD 0\.02/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('מודל למצב "שיחה"'), 'openai/gpt-test');
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(phone.settings.provider).toBe('payperq');
+    expect(phone.settings.models.chat).toBe('openai/gpt-test');
+    expect(phone.settings.models.draw).toBe('');
+    expect(phone.settings.fileModel).toBeUndefined();
+    // A tag Venice gave is never carried over to another provider's model.
+    expect(phone.settings.e2ee).toBeUndefined();
+  });
+
   it('means no limit when the daily limit is left empty, and refuses a limit of zero', async () => {
     const { phone } = await openSettings({ settings: { provider: 'venice', models: { chat: '', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: 30 } });
     const limit = screen.getByLabelText('מספר הודעות מרבי ביום');

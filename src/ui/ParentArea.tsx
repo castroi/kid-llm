@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
-import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
+import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
 import { looksUncensored, type ModelInfo } from '../ai/models';
 import { AiError } from '../ai/providers';
 import type { ParentServices } from '../app/parentServices';
@@ -11,7 +11,7 @@ import { PIN_PATTERN, type PinResult } from '../storage/pin';
 import { BackupCard } from './BackupCard';
 import { ModelField } from './ModelField';
 import { ToolsCard } from './ToolsCard';
-import { MAX_DAILY_LIMIT, MAX_MODEL_CHARS, MAX_NAME_CHARS, MAX_SYSTEM_PROMPT_CHARS, type Settings, type ToolServer } from '../storage/settings';
+import { DEFAULT_SETTINGS, MAX_DAILY_LIMIT, MAX_MODEL_CHARS, MAX_NAME_CHARS, MAX_SYSTEM_PROMPT_CHARS, type Settings, type ToolServer } from '../storage/settings';
 
 export interface ParentAreaProps {
   parent: ParentServices;
@@ -388,10 +388,15 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
               value={provider}
               onChange={(event) => {
                 const next = event.target.value as AiProviderId;
-                change({ provider: next });
+                // Model names and their tags belong to one provider: a name from another would
+                // fail, or carry a tag (E2EE, tools) this provider never gave it.
+                change({ provider: next, models: { ...DEFAULT_SETTINGS.models }, fileModel: undefined, fileModelImages: undefined, uncensored: undefined, e2ee: undefined, functionCalling: undefined });
                 setKeyText('');
                 setKeySaved(parent.hasApiKey(next));
                 setCheck({ state: 'idle' });
+                // The other provider's list is never shown for this one; with a saved key the new list is asked for.
+                listRequest.current += 1;
+                setList(parent.hasApiKey(next) ? { state: 'loading' } : { state: 'idle' });
               }}
             >
               {Object.entries(AI_PROVIDERS).map(([id, info]) => (
@@ -400,6 +405,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
                 </option>
               ))}
             </select>
+            <p className="hint">החלפת ספק מנקה את בחירת המודלים: כל ספק והשמות של המודלים שלו. לכל ספק נשמר מפתח משלו.</p>
           </div>
           <div className="field">
             <label htmlFor="api-key">מפתח API</label>
@@ -459,10 +465,17 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
           {list.state === 'ready' && (
             <>
               <p className="hint">נטענו {list.models.length} מודלים מהספק. אפשר לבחור מהרשימה או להקליד שם מודל. לכל שדה מוצגים רק המודלים שמתאימים לו.</p>
-              <p className="hint">
-                התגיות הן של הספק. Private: הספק לא שומר דבר. Anonymized: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא. E2EE: בשיחה ובחשבון ההודעות מוצפנות באייפון למפתח שסביבה מוגנת בחומרה של Intel אישרה. לפני כל הודעה האפליקציה בודקת בעצמה את האימות (attestation) של הסביבה: שחומרה של Intel חתמה עליו, ושהמפתח שאליו מצפינים רשום בתוכו. אם הבדיקה נכשלת דבר לא נשלח. האפליקציה עוד לא בודקת איזו תוכנה רצה בסביבה המוגנת, וגם לא שהחומרה מעודכנת, ולכן ההגנה עדיין תלויה בכך ש-Venice מריצה שם את התוכנה הנכונה. גם התשובות הקודמות בשיחה נשלחות שוב מוצפנות. חיפוש וקבצים מצורפים לא נשלחים מוצפנים גם במודל E2EE. המחיר הוא
-                בדולרים (USD) למיליון טוקנים, מהזול (קלט שמור במטמון) עד היקר (פלט). מודלים עם התגית Uncensored מוצגים רק כשהתיבה "האפליקציה בשימוש של ילדה" לא מסומנת.
-              </p>
+              {provider === 'payperq' ? (
+                <p className="hint">
+                  התגיות הן של PayPerQ. Private: הספק של המודל לא שומר דבר (ZDR). Anonymized: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: מודל private/* שרץ בסביבה מוגנת בחומרה של Tinfoil. לפי PayPerQ, כל הודעה נפתחת אצלו רק בתוך סביבה מוגנת (AWS Nitro) ולא בשרתים שלו, ובמודלים private/* גם הספק של המודל לא רואה אותה. האפליקציה לא יכולה לבדוק את זה מהאייפון עדיין, ולכן זו הבטחה של PayPerQ ולא הצפנה שהאפליקציה בודקת; עם
+                  PayPerQ אין E2EE של האפליקציה. סימון Uncensored נקבע רק לפי שם המודל, כי PayPerQ לא מסמן מודלים כאלה. המחיר הוא בדולרים (USD) למיליון טוקנים.
+                </p>
+              ) : (
+                <p className="hint">
+                  התגיות הן של הספק. Private: הספק לא שומר דבר. Anonymized: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא. E2EE: בשיחה ובחשבון ההודעות מוצפנות באייפון למפתח שסביבה מוגנת בחומרה של Intel אישרה. לפני כל הודעה האפליקציה בודקת בעצמה את האימות (attestation) של הסביבה: שחומרה של Intel חתמה עליו, ושהמפתח שאליו מצפינים רשום בתוכו. אם הבדיקה נכשלת דבר לא נשלח. האפליקציה עוד לא בודקת איזו תוכנה רצה בסביבה המוגנת, וגם לא שהחומרה מעודכנת, ולכן ההגנה עדיין תלויה בכך ש-Venice מריצה שם את התוכנה הנכונה. גם התשובות הקודמות בשיחה נשלחות שוב מוצפנות. חיפוש וקבצים מצורפים לא נשלחים מוצפנים גם במודל E2EE. המחיר הוא
+                  בדולרים (USD) למיליון טוקנים, מהזול (קלט שמור במטמון) עד היקר (פלט). מודלים עם התגית Uncensored מוצגים רק כשהתיבה "האפליקציה בשימוש של ילדה" לא מסומנת.
+                </p>
+              )}
             </>
           )}
           {list.state === 'failed' && (
@@ -475,7 +488,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
               )}
             </>
           )}
-          {MODES.filter((m) => isReady(m.id)).map((m) => (
+          {MODES.filter((m) => isReady(m.id) && (m.id !== 'draw' || canDraw(provider))).map((m) => (
             <ModelField
               key={m.id}
               id={`model-${m.id}`}
@@ -514,9 +527,15 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
             </p>
           </ModelField>
           <p className="hint">שם המודל כפי שהוא מופיע אצל הספק. הילדה רואה רק את שם המצב. כדאי לבחור רק מודלים עם סינון תוכן.</p>
-          <p className="hint">במצב "ציור" נשלח לספק רק מה שהיא ביקשה לצייר, עם סינון תוכן למבוגרים. האפליקציה שומרת את התמונות רק באייפון הזה; בלחיצה ארוכה על תמונה היא יכולה לשמור או לשתף אותה בעצמה.</p>
-          <p className="hint">תמונה מוצגת רק אם הספק אישר שהיא לא סומנה כלא מתאימה. אם כל בקשת ציור נדחית, ייתכן שהדפדפן לא מצליח לקרוא את האישור הזה מהספק.</p>
-          <p className="hint">במצב "חיפוש" מה שהיא כותבת במצב הזה נשלח, דרך הספק, גם למנוע חיפוש. אם היא כותבת בו כתובת של אתר, הספק גם נכנס לאתר הזה וקורא אותו במקום לחפש. מתחת לתשובת חיפוש מופיעים קישורים לאתרים שמהם היא הגיעה; לחיצה על קישור פותחת את האתר עצמו, בספארי. את האתרים האלה האפליקציה והנחיות הבטיחות לא בודקות: מה שמסנן אותם הוא רק "זמן מסך" של האייפון (הגבלת תוכן באתרים). מצב בלי שם מודל לא יהיה זמין לה.</p>
+          {canDraw(provider) ? (
+            <>
+              <p className="hint">במצב "ציור" נשלח לספק רק מה שהיא ביקשה לצייר, עם סינון תוכן למבוגרים. האפליקציה שומרת את התמונות רק באייפון הזה; בלחיצה ארוכה על תמונה היא יכולה לשמור או לשתף אותה בעצמה.</p>
+              <p className="hint">תמונה מוצגת רק אם הספק אישר שהיא לא סומנה כלא מתאימה. אם כל בקשת ציור נדחית, ייתכן שהדפדפן לא מצליח לקרוא את האישור הזה מהספק.</p>
+            </>
+          ) : (
+            <p className="hint">מצב "ציור" לא זמין עם {AI_PROVIDERS[provider].name}: הספק לא מחזיר אישור שהתמונה עברה סינון תוכן, ולכן האפליקציה לא מציגה ממנו תמונות.</p>
+          )}
+          <p className="hint">במצב "חיפוש" מה שהיא כותבת במצב הזה נשלח, דרך הספק, גם למנוע חיפוש.{provider === 'payperq' ? ' ב-PayPerQ כל חיפוש עולה בנוסף כ-USD 0.02 (מנוע Exa), חוץ ממודלים שמחפשים בעצמם.' : ' אם היא כותבת בו כתובת של אתר, הספק גם נכנס לאתר הזה וקורא אותו במקום לחפש.'} מתחת לתשובת חיפוש מופיעים קישורים לאתרים שמהם היא הגיעה; לחיצה על קישור פותחת את האתר עצמו, בספארי. את האתרים האלה האפליקציה והנחיות הבטיחות לא בודקות: מה שמסנן אותם הוא רק "זמן מסך" של האייפון (הגבלת תוכן באתרים). מצב בלי שם מודל לא יהיה זמין לה.</p>
         </section>
 
         <ToolsCard parent={parent} servers={draft.toolServers ?? []} onChange={changeServers} />

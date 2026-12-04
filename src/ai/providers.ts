@@ -1,8 +1,8 @@
 import { AI_PROVIDERS, type AiProviderId } from './catalog';
 import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, wipe } from './e2ee';
 import { dataUrl, sentFileName, type SentFile } from './files';
-import { sanitizeModels, type ModelInfo, type ModelKind } from './models';
-import { sanitizeSources, type Source } from './sources';
+import { sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
+import { MAX_SOURCES, sanitizeSources, type Source } from './sources';
 import { LineTooLongError, sseData } from './sse';
 import { checkQuote } from './tdxQuote';
 import type { ToolSpec } from './tools';
@@ -16,6 +16,7 @@ import type { ToolSpec } from './tools';
  *       and https://docs.venice.ai/api-reference/endpoint/image/generate
  *       Files in a chat: https://docs.venice.ai/guides/features/vision and .../guides/features/file-inputs
  *       The list of models: https://docs.venice.ai/api-reference/endpoint/models/list
+ *       PayPerQ https://ppq.ai/api-docs and https://ppq.ai/llms.txt (OpenAI-compatible)
  */
 
 /** Why a call failed. The kid sees one friendly line; the parent area shows the reason. */
@@ -259,7 +260,8 @@ function headers(apiKey: string, json: boolean): Record<string, string> {
 
 interface StreamChunk {
   error?: unknown;
-  choices?: { delta?: { content?: unknown; tool_calls?: unknown }; finish_reason?: unknown }[];
+  /** `annotations`: the pages a web search found, as OpenAI-style `url_citation`s (PayPerQ). */
+  choices?: { delta?: { content?: unknown; tool_calls?: unknown; annotations?: unknown }; finish_reason?: unknown }[];
   /** Venice: the pages a web search found, in `web_search_citations` (its docs: "in the first chunk of a streaming result"). */
   venice_parameters?: { web_search_citations?: unknown } | null;
 }
@@ -294,6 +296,7 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
       // holds a usable address is kept. Only the addresses are taken (src/ai/sources.ts).
       if (webSearch && sources.length === 0) sources = sanitizeSources(chunk?.venice_parameters?.web_search_citations);
       const choice = chunk?.choices?.[0];
+      if (webSearch && sources.length === 0) sources = sanitizeSources(urlCitations(choice?.delta?.annotations));
       if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason;
       collectToolCalls(calls, choice?.delta?.tool_calls);
       const content = choice?.delta?.content;
@@ -319,6 +322,19 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
   }
   const toolCalls = calls.filter((c) => c.name !== '');
   return { text, finishReason, ...(sources.length > 0 ? { sources } : {}), ...(toolCalls.length > 0 ? { toolCalls } : {}) };
+}
+
+/**
+ * The pages of OpenAI-style annotations (`{ type: 'url_citation', url_citation: { url, title } }`),
+ * as objects with a `url` for `sanitizeSources`, which keeps only the address. Anything else is dropped.
+ */
+function urlCitations(annotations: unknown): unknown[] {
+  if (!Array.isArray(annotations)) return [];
+  return annotations.flatMap((item: unknown) => {
+    if (!item || typeof item !== 'object') return [];
+    const { type, url_citation } = item as { type?: unknown; url_citation?: unknown };
+    return type === 'url_citation' && url_citation && typeof url_citation === 'object' ? [url_citation] : [];
+  });
 }
 
 /** Adds the pieces of tool calls in one streamed chunk to `calls`. A call is named by its `index`; its arguments come in pieces. */
@@ -597,4 +613,76 @@ async function veniceModels(kind: ModelKind, { apiKey, signal, fetch }: { apiKey
   return sanitizeModels(list, kind);
 }
 
-export const ADAPTERS: Record<AiProviderId, ProviderAdapter> = { venice };
+/**
+ * PayPerQ: an OpenAI-compatible gateway to many providers' models.
+ * - A turn is sent as for Venice (`veniceMessage`, OpenAI's format): files inside the request
+ *   as `data:` addresses, tool calls and their answers.
+ * - Search mode turns on its `web` plugin, which searches before the model answers (Exa, or the
+ *   model's own provider's search for some models); the pages come back as `url_citation`
+ *   annotations. It reads no addresses written in her message.
+ * - No end-to-end encryption by the app: PayPerQ's own enclave seals the call (its `private/*`
+ *   models run in Tinfoil enclaves), which the app can't check from a browser yet. A call
+ *   marked `e2ee` is refused, so nothing goes out believed encrypted when it is not.
+ * - No drawing (src/ai/catalog.ts) and no key check: it has no endpoint for either that the app can use.
+ * Docs: https://ppq.ai/api-docs, https://ppq.ai/llms.txt ("Online Mode (Web Search)")
+ */
+const payperq: ProviderAdapter = {
+  async streamChat(chat) {
+    // send.ts takes `e2ee` from a tag a PayPerQ model never has; one left over from another provider fails closed.
+    if (chat.e2ee) throw new AiError('bad-request', 'PayPerQ calls are not end-to-end encrypted by the app');
+    const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, tools } = chat;
+    const init: RequestInit = {
+      method: 'POST',
+      headers: headers(apiKey, true),
+      body: JSON.stringify({
+        model,
+        messages: [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), ...messages.map(veniceMessage)],
+        stream: true,
+        // As for Venice: the tools that are on, with every request; `tool_choice` is never sent.
+        ...(tools && tools.length > 0 ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
+        // Search mode always searches; other modes never do. At most 5 pages, as many as are shown.
+        ...(webSearch ? { plugins: [{ id: 'web', max_results: MAX_SOURCES }] } : {}),
+      }),
+      signal,
+    };
+    const response = await call(fetch, AI_PROVIDERS.payperq.endpoints.chat, init);
+    if (!response.ok) throw await failure(response, apiKey);
+    return readChatStream(response, chat);
+  },
+  async generateImage() {
+    // modelFor never gives a drawing model for PayPerQ; this is the last line of that rule.
+    throw new AiError('refused', 'PayPerQ pictures have no safety check the app can read');
+  },
+  async checkKey({ signal, fetch }) {
+    // PayPerQ has no call that checks an API key without running a model; its list of models
+    // takes no key. Reaching the list shows the phone can reach PayPerQ (the CSP and the network).
+    await ppqModels(signal, fetch);
+    return 'PayPerQ לא מאפשר לבדוק את המפתח עצמו בלי לשלוח הודעה. המפתח ייבדק בהודעה הראשונה.';
+  },
+  async listModels({ signal, fetch }) {
+    return ppqModels(signal, fetch);
+  },
+};
+
+/** PayPerQ's chat models, read with a size limit and cleaned (src/ai/models.ts). The list needs no key, so none is sent. */
+async function ppqModels(signal: AbortSignal, fetchFn: FetchLike): Promise<ModelInfo[]> {
+  const response = await call(fetchFn, `${AI_PROVIDERS.payperq.endpoints.models}?type=chat`, { method: 'GET', signal });
+  if (!response.ok) throw await failure(response, '');
+  let text: string;
+  try {
+    text = await readLimitedText(response, MAX_MODELS_BODY_CHARS);
+  } catch (err) {
+    if (signal.aborted) throw err; // send.ts tells a timeout from a stop
+    throw new AiError('network', errorName(err));
+  }
+  if (text.length > MAX_MODELS_BODY_CHARS) throw new AiError('bad-response', 'models list too long');
+  let list: unknown;
+  try {
+    list = JSON.parse(text);
+  } catch {
+    throw new AiError('bad-response', 'models list unreadable');
+  }
+  return sanitizePpqModels(list);
+}
+
+export const ADAPTERS: Record<AiProviderId, ProviderAdapter> = { venice, payperq };

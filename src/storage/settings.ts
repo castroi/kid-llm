@@ -1,4 +1,4 @@
-import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
+import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
 import { looksUncensored, MAX_LISTED_IMAGES } from '../ai/models';
 import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
 import { MAX_PICTURES } from '../core/attachment';
@@ -262,6 +262,8 @@ function allowed(model: string, settings: Settings): string {
  * `fileModelFor`, so an uncensored model can't answer her.
  */
 export function modelFor(mode: ModeId, settings: Settings): string {
+  // A provider whose pictures can't be checked never draws for her, nor for a parent.
+  if (mode === 'draw' && !canDraw(settings.provider)) return '';
   return allowed(settings.models[mode], settings);
 }
 
