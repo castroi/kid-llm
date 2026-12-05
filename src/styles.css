@@ -1219,8 +1219,23 @@ textarea.input {
   font-size: 15px;
 }
 
+/*
+ * An empty status takes no room but stays in the accessibility tree: a live region that is
+ * display: none while empty is not there to change, and VoiceOver often skips a region that
+ * appears already holding text.
+ */
 .status:empty {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Headings and the delete question take focus only from the code, to keep a screen reader's place. */
+.card-title[tabindex='-1']:focus,
+.confirm p[tabindex='-1']:focus {
+  outline: none;
 }
 
 .status p {

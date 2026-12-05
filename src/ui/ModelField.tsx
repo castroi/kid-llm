@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { filterModels, modelsFor, priceText, type ModelField as Field, type ModelInfo } from '../ai/models';
 
 /** A phone screen holds a short list; typing narrows it. */
@@ -49,6 +49,7 @@ export interface ModelFieldProps {
  */
 export function ModelField({ id, label, field, value, maxLength, onChange, models, parentUse, blocked, unchecked, describedBy, open, onOpen, children }: ModelFieldProps) {
   const [typed, setTyped] = useState('');
+  const nameField = useRef<HTMLInputElement>(null);
   const chosen = models?.find((model) => model.id === value.trim());
   const matching = models && open ? filterModels(modelsFor(field, models, parentUse), typed) : [];
 
@@ -57,6 +58,7 @@ export function ModelField({ id, label, field, value, maxLength, onChange, model
       <label htmlFor={id}>{label}</label>
       <input
         id={id}
+        ref={nameField}
         className="input"
         type="text"
         autoComplete="off"
@@ -83,7 +85,7 @@ export function ModelField({ id, label, field, value, maxLength, onChange, model
       {unchecked && <p id={`${id}-unchecked`} className="hint warning">השם הזה לא מופיע ברשימת המודלים של הספק, ולכן אי אפשר לבדוק אם המודל לא מצונזר. כדאי לבחור מהרשימה.</p>}
       {models && (
         <>
-          <button type="button" className="button" aria-expanded={open} aria-label={`${label}: בחירה מהרשימה`} onClick={() => onOpen(!open)}>
+          <button type="button" className="button" aria-expanded={open} aria-label={`${label}: ${open ? 'סגירת הרשימה' : 'בחירה מהרשימה'}`} onClick={() => onOpen(!open)}>
             {open ? 'סגירת הרשימה' : 'בחירה מהרשימה'}
           </button>
           {open && (
@@ -118,6 +120,8 @@ export function ModelField({ id, label, field, value, maxLength, onChange, model
                           onChange(model.id);
                           onOpen(false);
                           setTyped('');
+                          // The list and the option pressed are gone: focus goes to the field that now holds the name.
+                          nameField.current?.focus();
                         }}
                       >
                         <span className="model-name">{model.name}</span>
