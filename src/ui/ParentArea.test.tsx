@@ -1088,6 +1088,23 @@ describe('the model picker', () => {
     expect(offered()).toEqual(['qwen3-vl']);
   });
 
+  it('has nothing unsaved after saving, switching the provider and switching back', async () => {
+    await openWithList();
+    await userEvent.click(listButton(CHAT));
+    await userEvent.click(screen.getByRole('button', { name: /deepseek-v4-1-flash/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(screen.queryByText('יש שינויים שלא נשמרו.')).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
+    expect(screen.getByText('יש שינויים שלא נשמרו.')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'venice');
+    expect(screen.queryByText('יש שינויים שלא נשמרו.')).toBeNull();
+  });
+
+  it('says, where it is always seen, that a mode with no model is not offered to her', async () => {
+    await openSettings();
+    expect(screen.getByText(/^מצב בלי שם מודל לא יהיה זמין לה\./).closest('details')).toBeNull();
+  });
+
   it('keeps the long note about the tags folded until it is opened', async () => {
     await openWithList();
     const note = screen.getByText(/TEE: המודל רץ בסביבה מוגנת בחומרה/);
