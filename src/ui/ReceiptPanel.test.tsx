@@ -47,9 +47,22 @@ describe("the parent's PayPerQ receipt panel", () => {
     expect(screen.getByRole('dialog', { name: 'הקבלה של PayPerQ' })).toHaveTextContent('כל מה שכאן הוא המילה של PayPerQ: התשובה הזו לא הגיעה מוצפנת, והאפליקציה לא בודקת את הקבלה.');
   });
 
-  it('for a sealed answer, says the receipt was written inside the enclave the app checked', () => {
+  it('for a sealed answer that carries back the app’s id, says the receipt was written inside the enclave the app checked, by PayPerQ’s code', () => {
     openTied();
-    expect(screen.getByRole('dialog', { name: 'הקבלה של PayPerQ' })).toHaveTextContent('הקבלה הגיעה בתוך התשובה המוצפנת, אז נכתבה בתוך הסביבה המוגנת של PayPerQ שהאפליקציה בדקה לפני השליחה.');
+    expect(screen.getByRole('dialog', { name: 'הקבלה של PayPerQ' })).toHaveTextContent(
+      'הקבלה הגיעה בתוך התשובה המוצפנת ומחזירה את המזהה האקראי שהאפליקציה שלחה, אז לפי הקוד של PayPerQ היא נכתבה בתוך הסביבה המוגנת של PayPerQ שהאפליקציה בדקה לפני השליחה.',
+    );
+  });
+
+  it('for a sealed answer without the app’s id, says its author can’t be told, since the enclave passes the provider’s lines on', () => {
+    for (const fields of [{ request_id: 'someone-else' }, { request_id_source: 'enclave' as const }]) {
+      const { unmount } = openTied(fields, true);
+      const panel = screen.getByRole('dialog', { name: 'הקבלה של PayPerQ' });
+      expect(panel).toHaveTextContent('הסביבה של PayPerQ מעבירה בתוכה גם שורות מהספק של המודל, והקבלה לא מחזירה את המזהה שהאפליקציה שלחה, אז אין לדעת מי כתב אותה.');
+      expect(panel).not.toHaveTextContent('נכתבה בתוך הסביבה');
+      expect(line('signature')).toHaveTextContent('האפליקציה לא בודקת אותה, אז כאן היא לא מוכיחה כלום.');
+      unmount();
+    }
   });
 
   it('ties a sealed receipt to its call only when it carries back the app’s own id, from the app', () => {
@@ -76,9 +89,9 @@ describe("the parent's PayPerQ receipt panel", () => {
     expect(line('not-tied')).toHaveTextContent('התשובה הזו לא הגיעה מוצפנת, אז מזהה הבקשה בקבלה לא קושר אותה');
   });
 
-  it('inside the seal, says the seal and not the signature shows where the receipt came from', () => {
+  it('inside the seal and with the app’s id, says the seal and the id, not the signature, show where the receipt came from', () => {
     openTied({}, true);
-    expect(line('signature')).toHaveTextContent('מה שמראה מאיפה הקבלה הגיעה הוא ההצפנה, לא החתימה');
+    expect(line('signature')).toHaveTextContent('מה שמראה מאיפה הקבלה הגיעה הוא ההצפנה והמזהה, לא החתימה');
   });
 
   it('shows every field by PayPerQ’s name and as written: null as null, a list as it came', () => {

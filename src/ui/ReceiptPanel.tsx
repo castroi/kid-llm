@@ -49,10 +49,11 @@ export interface ReceiptPanelProps {
 
 /**
  * The parent's view of PayPerQ's routing receipt for one answer. The app doesn't check the
- * receipt's signature. A receipt from a sealed answer was written inside the enclave the app
- * checked before the call, and says so; one from before the seal is PayPerQ's word and says so.
- * It is tied to its call only when it carries back the app's own random id, and only inside the
- * seal, since the id travels in the clear. Opened only in a parent's own use.
+ * receipt's signature. The enclave passes the provider's own comment lines on inside the seal,
+ * so a sealed receipt is said to be the enclave's only when it carries back the app's own random
+ * id (which the enclave gives no provider), and only inside the seal, since the id travels in
+ * the clear. Otherwise its author is unknown, or, unsealed, it is PayPerQ's word, and the panel
+ * says so. Opened only in a parent's own use.
  */
 export function ReceiptPanel({ receipt, sentModel, sealed, onClose }: ReceiptPanelProps) {
   const sheet = useRef<HTMLElement>(null);
@@ -88,9 +89,11 @@ export function ReceiptPanel({ receipt, sentModel, sealed, onClose }: ReceiptPan
           </p>
         )}
         <p className="enclave-summary">
-          {sealed
-            ? 'הקבלה הגיעה בתוך התשובה המוצפנת, אז נכתבה בתוך הסביבה המוגנת של PayPerQ שהאפליקציה בדקה לפני השליחה. מה שכתוב בה הוא מה שהקוד של PayPerQ בסביבה הזו אומר.'
-            : 'כל מה שכאן הוא המילה של PayPerQ: התשובה הזו לא הגיעה מוצפנת, והאפליקציה לא בודקת את הקבלה.'}
+          {forCall
+            ? 'הקבלה הגיעה בתוך התשובה המוצפנת ומחזירה את המזהה האקראי שהאפליקציה שלחה, אז לפי הקוד של PayPerQ היא נכתבה בתוך הסביבה המוגנת של PayPerQ שהאפליקציה בדקה לפני השליחה. מה שכתוב בה הוא מה שהקוד הזה אומר.'
+            : sealed
+              ? 'הקבלה הגיעה בתוך התשובה המוצפנת, אבל הסביבה של PayPerQ מעבירה בתוכה גם שורות מהספק של המודל, והקבלה לא מחזירה את המזהה שהאפליקציה שלחה, אז אין לדעת מי כתב אותה.'
+              : 'כל מה שכאן הוא המילה של PayPerQ: התשובה הזו לא הגיעה מוצפנת, והאפליקציה לא בודקת את הקבלה.'}
         </p>
 
         <h3 className="enclave-heading">מה PayPerQ אומרת</h3>
@@ -99,8 +102,8 @@ export function ReceiptPanel({ receipt, sentModel, sealed, onClose }: ReceiptPan
             <span>
               {!receipt.signatureSent
                 ? 'לא הגיעה חתימה על הקבלה.'
-                : sealed
-                  ? 'PayPerQ שלחה חתימה על הקבלה. האפליקציה לא בודקת אותה: מה שמראה מאיפה הקבלה הגיעה הוא ההצפנה, לא החתימה.'
+                : forCall
+                  ? 'PayPerQ שלחה חתימה על הקבלה. האפליקציה לא בודקת אותה: מה שמראה מאיפה הקבלה הגיעה הוא ההצפנה והמזהה, לא החתימה.'
                   : 'PayPerQ שלחה חתימה על הקבלה. האפליקציה לא בודקת אותה, אז כאן היא לא מוכיחה כלום.'}
             </span>
           </li>
