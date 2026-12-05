@@ -609,6 +609,15 @@ input.visually-hidden {
   color: var(--muted);
 }
 
+/* "מוצפן" under an end-to-end encrypted answer: the lock and the word stay together, in the line's colour. */
+.encrypted-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
 /* Where a search answer came from: one link per site, each a full touch target. */
 .sources {
   display: flex;

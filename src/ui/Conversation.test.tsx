@@ -40,3 +40,25 @@ describe('what is left of files older than two weeks', () => {
     expect(within(screen.getByRole('dialog')).getByText('נשמר רק עותק קטן של התמונה')).toBeInTheDocument();
   });
 });
+
+describe('the encrypted mark under an answer', () => {
+  const answer = (extra: Partial<StoredMessage>): StoredMessage => ({ id: 'a', role: 'assistant', text: 'שמונה', at: 2, mode: 'math', model: 'e2ee-model', ...extra });
+  const meta = () => document.querySelector('.answer-meta') as HTMLElement;
+
+  it('shows a lock and "מוצפן" after the model, on an answer that came encrypted', () => {
+    render(<Conversation messages={[hers, answer({ e2ee: true })]} writing={false} onRetry={() => undefined} copyText={async () => undefined} />);
+    expect(meta().textContent).toMatch(/^חשבון · e2ee-model · מוצפן · /);
+    expect(meta().querySelector('.encrypted-mark svg')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('shows it while the answer is still being written', () => {
+    render(<Conversation messages={[hers, answer({ e2ee: true, text: 'שמו' })]} writing={true} onRetry={() => undefined} copyText={async () => undefined} />);
+    expect(meta().textContent).toBe('חשבון · e2ee-model · מוצפן · כותבת עכשיו');
+  });
+
+  it('shows nothing on any other answer, also one kept before there was a mark', () => {
+    render(<Conversation messages={[hers, answer({})]} writing={false} onRetry={() => undefined} copyText={async () => undefined} />);
+    expect(screen.queryByText('מוצפן')).not.toBeInTheDocument();
+    expect(document.querySelector('.encrypted-mark')).toBeNull();
+  });
+});

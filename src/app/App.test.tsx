@@ -194,6 +194,44 @@ describe('chatting', () => {
     expect(requests[0]).toMatchObject({ model: 'model-chat', e2ee: true });
   });
 
+  it('marks an answer that came encrypted, under it and in what is kept, once the check passed', async () => {
+    const store = fakeStore();
+    const send: Send = async (request) => {
+      request.onEncrypted?.();
+      return answers('היי ', 'לך!')(request);
+    };
+    open({ store, send, settings: { e2ee: ['model-chat'] } });
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    expect(screen.getByText(/^שיחה ·/).textContent).toMatch(/^שיחה · model-chat · מוצפן · /);
+    await waitFor(() => expect(store.updated.at(-1)?.messages.at(-1)).toMatchObject({ role: 'assistant', e2ee: true }));
+    // Her own message carries no mark.
+    expect(store.updated.at(-1)?.messages[0]).not.toHaveProperty('e2ee');
+  });
+
+  it('keeps the mark on an answer she stopped after it came encrypted', async () => {
+    const store = fakeStore();
+    const send: Send = (request) => {
+      request.onEncrypted?.();
+      return hangsAfter('חצי ')(request);
+    };
+    open({ store, send, settings: { e2ee: ['model-chat'] } });
+    await say('שלום');
+    await screen.findByText('חצי');
+    await userEvent.click(screen.getByRole('button', { name: 'עצירה' }));
+    await waitFor(() => expect(store.updated.at(-1)?.messages.at(-1)).toMatchObject({ role: 'assistant', state: 'stopped', e2ee: true }));
+  });
+
+  it('marks nothing when the call did not say it went encrypted, even for an E2EE model', async () => {
+    const store = fakeStore();
+    open({ store, settings: { e2ee: ['model-chat'] } });
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    expect(screen.queryByText('מוצפן')).not.toBeInTheDocument();
+    await waitFor(() => expect(store.updated.at(-1)?.messages.at(-1)).toMatchObject({ role: 'assistant' }));
+    expect(store.updated.at(-1)?.messages.at(-1)).not.toHaveProperty('e2ee');
+  });
+
   it('never asks for end-to-end encryption by a model name alone', async () => {
     const { requests } = open({ settings: { models: { ...SETTINGS.models, chat: 'e2ee-looking-name' } } });
     await say('שלום');

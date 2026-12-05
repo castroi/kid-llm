@@ -188,13 +188,15 @@ export function useChat(services: Services): ChatController {
       let image: GeneratedImage | undefined;
       let sources: Source[] | undefined;
       let toolTurns: ToolTurn[] | undefined;
+      // Set only by the E2EE path, once the attestation passed and the call left encrypted.
+      let e2ee = false;
       // If she moved to another chat meanwhile, this one keeps being written in the background only.
       const put = (next: Chat) => {
         current = next;
         if (shown.current.id === next.id) show(next);
       };
       const write = (state?: StoredMessage['state']) =>
-        put(withUpdatedMessage(current, { ...reply, text, ...(image ? { image } : {}), ...(sources ? { sources } : {}), ...(toolTurns ? { toolTurns } : {}), ...(state ? { state } : {}) }));
+        put(withUpdatedMessage(current, { ...reply, text, ...(image ? { image } : {}), ...(sources ? { sources } : {}), ...(toolTurns ? { toolTurns } : {}), ...(e2ee ? { e2ee: true as const } : {}), ...(state ? { state } : {}) }));
       // Nothing new was written: the empty answer goes, and an answer this call was meant to replace comes back.
       const drop = () => put({ ...current, messages: [...base.messages, ...replaced] });
 
@@ -213,7 +215,7 @@ export function useChat(services: Services): ChatController {
         // Written only by the side the chat belongs to (see `keep`): not even half of what a
         // parent adds to one of her chats reaches the phone.
         if (text === '' || !services.store || (current.parentUse === true) !== (settings.parentUse === true)) return;
-        void services.store.update(withUpdatedMessage(current, { ...reply, text, state: 'failed' })).catch(() => undefined);
+        void services.store.update(withUpdatedMessage(current, { ...reply, text, ...(e2ee ? { e2ee: true as const } : {}), state: 'failed' })).catch(() => undefined);
       };
       onHide.current = saveWritten;
       let cut: Cut | null = null;
@@ -245,6 +247,9 @@ export function useChat(services: Services): ChatController {
             // By the provider's tag saved with the choice; send.ts leaves it off for a search or a file.
             ...(isE2ee(model, settings) ? { e2ee: true } : {}),
             signal: controller.signal,
+            onEncrypted: () => {
+              e2ee = true;
+            },
             onDelta: (piece) => {
               // Another answer to the same message counts toward the day only once it really arrives.
               if (countOnFirstPiece && text === '') count();

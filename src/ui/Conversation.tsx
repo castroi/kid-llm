@@ -8,7 +8,7 @@ import { modeName } from '../core/modes';
 import { AnswerText } from './AnswerText';
 import { BlobImage } from './BlobImage';
 import { fileLabel, FileName } from './FileName';
-import { CheckIcon, CloseIcon, CopyIcon, FileIcon, RetryIcon } from './icons';
+import { CheckIcon, CloseIcon, CopyIcon, FileIcon, LockIcon, RetryIcon } from './icons';
 
 const clock = new Intl.DateTimeFormat('he-IL', { hour: '2-digit', minute: '2-digit' });
 
@@ -98,6 +98,24 @@ function ModelName({ model }: { model?: string }) {
   );
 }
 
+/**
+ * After the model's name, on an answer that came end-to-end encrypted after the app checked the
+ * enclave itself. Muted like the rest of the line: it says what happened then, not a live check.
+ * Nothing on any other answer, also none on answers kept before this was.
+ */
+function EncryptedMark({ message }: { message: StoredMessage }) {
+  if (message.e2ee !== true) return null;
+  return (
+    <>
+      {' · '}
+      <span className="encrypted-mark">
+        <LockIcon size={14} />
+        מוצפן
+      </span>
+    </>
+  );
+}
+
 function Answer({ message, writing, last, onRetry, copyText, links }: { message: StoredMessage; writing: boolean; last: boolean; onRetry: () => void; copyText: (text: string) => Promise<void>; links: boolean }) {
   const beingWritten = writing && last;
   return (
@@ -115,7 +133,8 @@ function Answer({ message, writing, last, onRetry, copyText, links }: { message:
       {beingWritten ? (
         <p className="answer-meta">
           {modeName(message.mode)}
-          <ModelName model={message.model} /> · {message.mode === 'draw' ? 'זה לוקח כמה שניות' : 'כותבת עכשיו'}
+          <ModelName model={message.model} />
+          <EncryptedMark message={message} /> · {message.mode === 'draw' ? 'זה לוקח כמה שניות' : 'כותבת עכשיו'}
         </p>
       ) : (
         <div className="answer-actions">
@@ -129,7 +148,8 @@ function Answer({ message, writing, last, onRetry, copyText, links }: { message:
           <span className="answer-meta">
             {modeName(message.mode)}
             <ModelName model={message.model} />
-            <ToolNames message={message} /> · <bdi dir="ltr">{clock.format(message.at)}</bdi>
+            <ToolNames message={message} />
+            <EncryptedMark message={message} /> · <bdi dir="ltr">{clock.format(message.at)}</bdi>
             {message.state === 'stopped' && ' · עצרת כאן'}
             {message.state === 'failed' && ' · התשובה נקטעה'}
           </span>

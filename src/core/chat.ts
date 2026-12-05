@@ -39,7 +39,17 @@ export interface StoredMessage {
    * src/ai/send.ts), so a follow-up has them; the names of the tools are shown under the answer.
    */
   toolTurns?: ToolTurn[];
+  /**
+   * The answer came end-to-end encrypted: the app checked the enclave's attestation on the phone
+   * before the call left (src/ai/providers.ts), and decrypted every piece. Set when that check
+   * passed, never guessed afterwards; absent on every other answer and on answers kept before
+   * this was. Only chat and maths answers can carry it. Shown under the answer; never sent.
+   */
+  e2ee?: true;
 }
+
+/** Modes whose answers can come end-to-end encrypted: search, drawing and tools never do. */
+const E2EE_MODES: readonly ModeId[] = ['chat', 'math'];
 
 /** One round of tool calls before an answer: the text the model wrote before asking, its calls, and the answer to each (`results[i]` answers `calls[i]`). */
 export interface ToolTurn {
@@ -326,6 +336,8 @@ export function sanitizeChat(raw: unknown): Chat | null {
     // Checked again like anything stored, and only on an answer in the tools mode.
     const toolTurns = m.role === 'assistant' && message.mode === 'tools' ? sanitizeToolTurns(m.toolTurns) : [];
     if (toolTurns.length > 0) message.toolTurns = toolTurns;
+    // Only the exact mark, on an answer in a mode that can be encrypted.
+    if (m.e2ee === true && m.role === 'assistant' && E2EE_MODES.includes(message.mode)) message.e2ee = true;
     messages.push(message);
   }
   return {
