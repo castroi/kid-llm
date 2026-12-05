@@ -11,14 +11,15 @@ export const MIN_PIECE = 6;
 
 /**
  * Characters taken out of anything a server or a model wrote before it is shown or sent, and
- * before looking for a secret in it: control characters (but tab and new line), direction marks
- * that could reorder what the parent area shows, zero-width and other characters that show
- * nothing (soft hyphen, the combining grapheme joiner, variation selectors, Hangul and Khmer
- * fillers), and Unicode tag characters, which are invisible and have been used to hide
- * instructions for AI models.
+ * before looking for a secret in it: control characters (but tab, new line and carriage
+ * return), and every character Unicode marks as invisible (Default_Ignorable_Code_Point):
+ * direction marks that could reorder what the parent area shows, zero-width characters, soft
+ * hyphens, fillers, variation selectors and the Unicode tag characters, which have been used
+ * to hide instructions for AI models. So an emoji's variation selector goes too (❤️ becomes ❤)
+ * in tool text and error details; her answers keep theirs (src/core/answerText.ts).
  */
-// eslint-disable-next-line no-control-regex, no-misleading-character-class -- every one of these is taken out on its own, never shown joined to what comes before
-export const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e007f}]/gu;
+// eslint-disable-next-line no-control-regex -- control characters are what it takes out
+export const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\p{Default_Ignorable_Code_Point}]/gu;
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

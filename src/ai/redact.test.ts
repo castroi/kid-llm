@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { MASK, redactSecret } from './redact';
+import { HIDDEN, MASK, redactSecret } from './redact';
 
 const KEY = 'sk-ab12cd34ef56gh78';
 
@@ -23,9 +23,14 @@ describe('taking a secret out of a message', () => {
   it('can not be split by a character that does not show', () => {
     expect(redactSecret('key sk-ab12\u200bcd34ef56gh78 here', KEY)).toBe(`key ${MASK} here`);
     expect(redactSecret('key sk-ab\u202e12cd34ef56gh78 here', KEY)).toBe(`key ${MASK} here`);
-    for (const hidden of ['\u00ad', '\u034f', '\ufe0f', '\u3164', '\uffa0', '\u115f', '\u17b4']) {
+    const more = [0x180b, 0x180f, 0x206a, 0x206f, 0xfff0, 0xfff8, 0x1bca0, 0x1d173, 0x1d17a, 0xe0080, 0xe0100, 0xe0fff].map((c) => String.fromCodePoint(c));
+    for (const hidden of ['\u00ad', '\u034f', '\ufe0f', '\u3164', '\uffa0', '\u115f', '\u17b4', ...more]) {
       expect(redactSecret(`key sk-ab${hidden}12cd3${hidden}4ef56${hidden}gh78 here`, KEY)).toBe(`key ${MASK} here`);
     }
+  });
+
+  it('keeps tab, new line and carriage return, and what shows', () => {
+    expect('a\tb\nc\rd אבג ❤'.replace(HIDDEN, '')).toBe('a\tb\nc\rd אבג ❤');
   });
 
   it('leaves the rest as it was, also five characters of it', () => {
