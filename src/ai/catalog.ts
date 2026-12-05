@@ -27,8 +27,10 @@ export interface AiProvider {
     image?: string;
     /** The provider's list of models, for the parent area's model picker. Carries the key only, nothing of hers. */
     models: string;
-    /** The enclave's attestation and public key, asked for before each end-to-end encrypted chat call. Carries the key, the model name and a random nonce. */
+    /** The enclave's attestation and public key. Venice: asked for before each end-to-end encrypted chat call, with the key, the model name and a random nonce. PayPerQ: with a random nonce only. */
     attestation?: string;
+    /** PayPerQ: the PCR0 values it publishes for its enclave's code (a file in its public repository), read at check time. */
+    publishedPcr?: string;
   };
 }
 
