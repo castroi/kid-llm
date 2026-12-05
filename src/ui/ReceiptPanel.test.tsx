@@ -73,6 +73,12 @@ describe("the parent's PayPerQ receipt panel", () => {
     expect(line('requested-model')).not.toHaveTextContent('זה לא אומר');
   });
 
+  it('for an answer that used tools, says the receipt is of one of its requests, not necessarily the last', () => {
+    const full: PpqReceipt = { signatureSent: false, sentRequestId: SENT_ID, fields: { ...FIELDS, request_id: SENT_ID, request_id_source: 'client' } };
+    render(<ReceiptPanel receipt={full} sentModel="openai/gpt-test" sealed usedTools onClose={() => undefined} />);
+    expect(line('tied')).toHaveTextContent('הקבלה נכתבה לאחת מהן, לא בהכרח לזו שכתבה את הטקסט האחרון.');
+  });
+
   it('does not tie it when the id differs, or the enclave made it up, and names the id the app sent', () => {
     for (const fields of [{ request_id: 'someone-else' }, { request_id_source: 'enclave' as const }, { request_id: null }]) {
       const { unmount } = openTied(fields);

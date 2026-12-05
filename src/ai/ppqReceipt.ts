@@ -170,8 +170,9 @@ export function receiptReader(onReceipt: (receipt: PpqReceipt) => void, sentRequ
     if (!line.startsWith(RECEIPT_LINE)) return;
     // Once the receipt with this call's own id is kept, nothing replaces it.
     if (receipt && receiptIsForCall(receipt)) return;
-    // A line holding this call's id is always read: only the enclave knows the id, so the
-    // provider's lines can't use up the count to push the real receipt out.
+    // A line holding this call's id is always read, so the provider's lines can't use up the
+    // count to push the real receipt out: PayPerQ's code sends the id to no model provider, and
+    // the provider is the only other party writing inside the seal.
     const holdsId = sentRequestId !== undefined && line.includes(sentRequestId);
     if (!holdsId && ++lines > MAX_RECEIPT_LINES) return;
     const json = line.slice(RECEIPT_LINE.length).trim();
