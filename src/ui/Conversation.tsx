@@ -116,7 +116,7 @@ function EncryptedMark({ message }: { message: StoredMessage }) {
   );
 }
 
-function Answer({ message, writing, last, onRetry, copyText, links }: { message: StoredMessage; writing: boolean; last: boolean; onRetry: () => void; copyText: (text: string) => Promise<void>; links: boolean }) {
+function Answer({ message, writing, last, onRetry, copyText, links, onReceipt }: { message: StoredMessage; writing: boolean; last: boolean; onRetry: () => void; copyText: (text: string) => Promise<void>; links: boolean; onReceipt?: (message: StoredMessage) => void }) {
   const beingWritten = writing && last;
   return (
     <div className="answer">
@@ -143,6 +143,13 @@ function Answer({ message, writing, last, onRetry, copyText, links }: { message:
             <button type="button" className="small-button" onClick={onRetry}>
               <RetryIcon />
               <span>נסי שוב</span>
+            </button>
+          )}
+          {/* Only where the screen passes `onReceipt`: in a parent's own use. */}
+          {onReceipt && message.ppqReceipt && (
+            <button type="button" className="small-button" onClick={() => onReceipt(message)}>
+              <FileIcon />
+              <span>הקבלה של PayPerQ</span>
             </button>
           )}
           <span className="answer-meta">
@@ -269,9 +276,11 @@ export interface ConversationProps {
   copyText: (text: string) => Promise<void>;
   /** A parent's own use: web addresses the model wrote can be tapped, once the answer is finished. Never for her. */
   links?: boolean;
+  /** A parent's own use: opens PayPerQ's receipt of an answer that has one. Never passed for her, so she never sees the button. */
+  onReceipt?: (message: StoredMessage) => void;
 }
 
-export function Conversation({ messages, writing, onRetry, copyText, links = false }: ConversationProps) {
+export function Conversation({ messages, writing, onRetry, copyText, links = false, onReceipt }: ConversationProps) {
   const end = useRef<HTMLDivElement>(null);
   const lastText = messages[messages.length - 1]?.text;
   const lastHasPicture = messages[messages.length - 1]?.image !== undefined;
@@ -296,7 +305,7 @@ export function Conversation({ messages, writing, onRetry, copyText, links = fal
             <CopyButton text={message.text} copyText={copyText} label="העתקה של מה שכתבתי" />
           </div>
         ) : (
-          <Answer key={message.id} message={message} writing={writing} last={index === messages.length - 1} onRetry={onRetry} copyText={copyText} links={links} />
+          <Answer key={message.id} message={message} writing={writing} last={index === messages.length - 1} onRetry={onRetry} copyText={copyText} links={links} onReceipt={onReceipt} />
         ),
       )}
       <div ref={end} />

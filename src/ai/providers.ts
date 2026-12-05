@@ -3,6 +3,7 @@ import { AI_PROVIDERS, type AiProviderId } from './catalog';
 import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, tdMeasurements, wipe, type TdMeasurements } from './e2ee';
 import { dataUrl, sentFileName, type SentFile } from './files';
 import { sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
+import { receiptReader, type PpqReceipt } from './ppqReceipt';
 import { MAX_SOURCES, sanitizeSources, type Source } from './sources';
 import { LineTooLongError, sseData } from './sse';
 import { checkQuote } from './tdxQuote';
@@ -97,6 +98,11 @@ export interface ChatCall {
    * about to leave encrypted. Every piece given to onDelta after it was decrypted from the enclave.
    */
   onEncrypted?: () => void;
+  /**
+   * PayPerQ only: called with the routing receipt PayPerQ put in the stream (src/ai/ppqReceipt.ts),
+   * and again when its signature line comes. PayPerQ's word: the app checks neither.
+   */
+  onReceipt?: (receipt: PpqReceipt) => void;
   /** Called whenever the provider sends anything, also while a model thinks before it writes. */
   onAlive: () => void;
 }
@@ -276,7 +282,7 @@ interface StreamChunk {
  * Reads a streamed chat answer in the OpenAI-compatible format: one JSON chunk per
  * "data:" line with the next piece of text, then "data: [DONE]".
  */
-async function readChatStream(response: Response, { apiKey, signal, webSearch, onDelta, onAlive }: ChatCall, decrypt?: (content: string) => string): Promise<ChatResult> {
+async function readChatStream(response: Response, { apiKey, signal, webSearch, onDelta, onAlive }: ChatCall, decrypt?: (content: string) => string, onComment?: (comment: string) => void): Promise<ChatResult> {
   if (!response.body) throw new AiError('bad-response', 'no answer body');
   let text = '';
   let finishReason: string | null = null;
@@ -286,7 +292,7 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
   // An exception from the screen's own code is not a network failure; it passes through as it is.
   const fromCaller: { thrown: boolean; error?: unknown } = { thrown: false };
   try {
-    for await (const data of sseData(response.body, signal)) {
+    for await (const data of sseData(response.body, signal, onComment)) {
       // After her stop (or a timeout) nothing more is written, even if a whole line was already waiting.
       if (signal.aborted) break;
       onAlive();
@@ -736,7 +742,9 @@ const payperq: ProviderAdapter = {
     };
     const response = await call(fetch, AI_PROVIDERS.payperq.endpoints.chat, init);
     if (!response.ok) throw await failure(response, apiKey);
-    return readChatStream(response, chat);
+    // The receipt rides as a comment line before the answer; a reader for this call only.
+    const onReceipt = chat.onReceipt;
+    return readChatStream(response, chat, undefined, onReceipt ? receiptReader(onReceipt) : undefined);
   },
   async generateImage() {
     // modelFor never gives a drawing model for PayPerQ; this is the last line of that rule.

@@ -15,15 +15,20 @@ export class LineTooLongError extends Error {
  * bytes are decoded as a stream and only whole lines are yielded.
  * When `signal` aborts, the body is cancelled right away and the generator ends; the
  * caller checks the signal to tell that from a normal end.
+ * A comment line (one that starts with ":") is given to `onComment`, without its colon, when
+ * one is passed; PayPerQ puts its routing receipt there (src/ai/ppqReceipt.ts).
  */
-export async function* sseData(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<string> {
+export async function* sseData(body: ReadableStream<Uint8Array>, signal?: AbortSignal, onComment?: (comment: string) => void): AsyncGenerator<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   // Doesn't rely on fetch breaking the body when its signal aborts.
   const onAbort = () => void reader.cancel().catch(() => undefined);
   signal?.addEventListener('abort', onAbort);
   let buffer = '';
-  const dataOf = (line: string) => (line.startsWith('data:') ? line.slice(5).trim() : null);
+  const dataOf = (line: string) => {
+    if (onComment && line.startsWith(':')) onComment(line.slice(1).replace(/\r$/, ''));
+    return line.startsWith('data:') ? line.slice(5).trim() : null;
+  };
   try {
     for (;;) {
       const { done, value } = await reader.read();

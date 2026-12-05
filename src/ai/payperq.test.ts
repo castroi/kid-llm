@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AI_PROVIDERS, allEndpoints, canCheckKey, canDraw, modelsNeedKey } from './catalog';
 import { alwaysSearches, isRouterModel, modelsFor, sanitizePpqModels } from './models';
 import { AiError, MAX_MODELS_BODY_CHARS, SAFE_FETCH, type FetchLike } from './providers';
@@ -104,6 +104,26 @@ describe('PayPerQ chat', () => {
     const err = await reasonOf(sendChat(request(fetch, { e2ee: true })));
     expect(err.reason).toBe('bad-request');
     expect(calls).toHaveLength(0);
+  });
+
+  it("hands over PayPerQ's routing receipt from the stream, then that a signature line came, and the answer is unchanged", async () => {
+    const receipt = { v: 3, request_id: 'r1', request_id_source: 'enclave', requested_model: 'openai/gpt-test', upstream: 'api.openai.com', route: 'direct', provider: 'openai', upstream_status: 200, served_status: 200, skipped: [], failed: [], upstream_selects_provider: false };
+    const body = [': PPQ.AI PROCESSING\n\n', `: ppq-routing-receipt ${JSON.stringify(receipt)}\r\n\r\n`, ': ppq-routing-receipt-sig {"alg":"ECDSA-SHA256","sig":"x"}\n\n', `data: ${JSON.stringify(text('שלום'))}\n\n`, 'data: [DONE]\n\n'].join('');
+    const seen: unknown[] = [];
+    const deltas: string[] = [];
+    const answer = await sendChat(request(fetchOnce(200, body).fetch, { onReceipt: (r) => seen.push(r), onDelta: (d) => deltas.push(d) }));
+    expect(answer.text).toBe('שלום');
+    expect(deltas).toEqual(['שלום']);
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatchObject({ signatureSent: false, fields: { v: 3, upstream: 'api.openai.com', provider: 'openai', request_id_source: 'enclave' } });
+    expect(seen[1]).toMatchObject({ signatureSent: true });
+  });
+
+  it('a stream with no receipt, or one it cannot read, hands over none', async () => {
+    const onReceipt = vi.fn();
+    await sendChat(request(fetchOnce(200, sse([text('שלום')])).fetch, { onReceipt }));
+    await sendChat(request(fetchOnce(200, `: ppq-routing-receipt {broken\n\n${sse([text('שלום')])}`).fetch, { onReceipt }));
+    expect(onReceipt).not.toHaveBeenCalled();
   });
 
   it('says why a call failed, without the key', async () => {

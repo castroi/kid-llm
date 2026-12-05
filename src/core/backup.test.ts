@@ -59,6 +59,21 @@ describe('a backup file', () => {
     expect(new Uint8Array(records[1]!.messages[3].image!.bytes)).toEqual(WEBP);
   });
 
+  it("never writes PayPerQ's receipt into a backup, and brings none in: a file could hold any", async () => {
+    const receipt = { fields: { v: 3, request_id: null, request_id_source: null, issued_at: null, requested_model: 'm', resolved_model: 'm', upstream: 'api.openai.com', upstream_model: 'm', served_model: null, route: 'direct', provider: 'openai', upstream_status: 200, served_status: 200, skipped: [], failed: [], upstream_selects_provider: false }, signatureSent: true };
+    const kept: Chat = { ...chat('c1', 5), messages: [...chat('c1', 5).messages, { id: 'a1', role: 'assistant', text: '8', at: 6, mode: 'chat', model: 'm', ppqReceipt: receipt }] };
+    // Not written: its request id could tie a shared file to PayPerQ's records.
+    const written = new TextDecoder().decode(new Uint8Array(encodeChat(kept)[0]).subarray(4));
+    expect(written).not.toContain('ppqReceipt');
+    expect(written).not.toContain('api.openai.com');
+    // Everything else on that answer goes and comes back as it was.
+    const { records: roundTrip } = await readAll(backupOf(kept));
+    expect(roundTrip[0]!.messages[1]).toEqual({ id: 'a1', role: 'assistant', text: '8', at: 6, mode: 'chat', model: 'm' });
+    // And a file that holds one (written by hand) brings none in.
+    const { records } = await readAll(fileOf(backupHead(), record(JSON.stringify(kept))));
+    expect(records[0]!.messages[1]).toEqual({ id: 'a1', role: 'assistant', text: '8', at: 6, mode: 'chat', model: 'm' });
+  });
+
   it('brings no encrypted mark in: a file cannot prove an answer was encrypted', async () => {
     const marked: Chat = { ...chat('c1', 5), messages: [...chat('c1', 5).messages, { id: 'a1', role: 'assistant', text: '8', at: 6, mode: 'chat', model: 'test-model', e2ee: true }] };
     // The mark is written out like the rest of the chat, and dropped on the way in.

@@ -1,4 +1,5 @@
 import { imagePromptFor, systemPromptFor } from './baseline';
+import type { PpqReceipt } from './ppqReceipt';
 import { modelsNeedKey, type AiProviderId } from './catalog';
 import type { ModelInfo } from './models';
 import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, type ChatMessage, type ChatResult, type EnclaveReport, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
@@ -136,6 +137,8 @@ export interface ChatRequest {
   onDelta: (text: string) => void;
   /** E2EE only: called once the enclave's attestation passed and the call leaves encrypted (providers.ts). Never for an ordinary call. */
   onEncrypted?: () => void;
+  /** PayPerQ only: the routing receipt of each call of the answer, as PayPerQ wrote it (src/ai/ppqReceipt.ts); unchecked. */
+  onReceipt?: (receipt: PpqReceipt) => void;
   /** Her "עצירה". The pieces already given to onDelta stay hers to keep. */
   signal?: AbortSignal;
   fetch?: FetchLike;
@@ -200,6 +203,7 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
           req.onDelta(text);
         },
         ...(req.onEncrypted ? { onEncrypted: req.onEncrypted } : {}),
+        ...(req.onReceipt ? { onReceipt: req.onReceipt } : {}),
         onAlive: alive,
       });
     return withDeadline(req.signal, req.idleTimeoutMs ?? CHAT_IDLE_TIMEOUT_MS, work, req.noTextTimeoutMs ?? CHAT_NO_TEXT_TIMEOUT_MS);

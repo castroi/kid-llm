@@ -61,8 +61,19 @@ export const backupHead = (): ArrayBuffer => ascii(BACKUP_HEAD);
  * Empty when it is not a chat. Only what `sanitizeChat` keeps is written.
  */
 export function encodeChat(chat: Chat): ArrayBuffer[] {
-  const clean = sanitizeChat(chat);
-  if (!clean) return [];
+  const checked = sanitizeChat(chat);
+  if (!checked) return [];
+  // PayPerQ's receipts stay off the file: their request ids could tie a shared backup to
+  // PayPerQ's records of the account and the phone's address, and an import drops them anyway.
+  const clean = {
+    ...checked,
+    messages: checked.messages.map((m) => {
+      if (!m.ppqReceipt) return m;
+      const copy = { ...m };
+      delete copy.ppqReceipt;
+      return copy;
+    }),
+  };
   const files: ArrayBuffer[] = [];
   const lengthOf = <T extends { bytes: ArrayBuffer }>(holder: T) => {
     files.push(holder.bytes);
@@ -186,23 +197,25 @@ export async function readBackup(file: BackupSource, onRecord: (chat: Chat | nul
       at += wanted;
       holder.bytes = bytes;
     }
-    await onRecord(withoutEncryptedMarks(sanitizeChat(raw)));
+    await onRecord(withoutPhoneMarks(sanitizeChat(raw)));
   }
   return true;
 }
 
 /**
- * A file can't prove an answer came end-to-end encrypted: anyone who can change it can write the
- * mark. So an imported chat brings none; only this phone sets it, when the enclave's check passed.
+ * A file can't prove an answer came end-to-end encrypted, nor what PayPerQ said about where it
+ * went: anyone who can change the file can write either. So an imported chat brings neither the
+ * encrypted mark nor a PayPerQ receipt; only this phone keeps them, from the call itself.
  */
-function withoutEncryptedMarks(chat: Chat | null): Chat | null {
-  if (!chat || !chat.messages.some((m) => m.e2ee)) return chat;
+function withoutPhoneMarks(chat: Chat | null): Chat | null {
+  if (!chat || !chat.messages.some((m) => m.e2ee || m.ppqReceipt)) return chat;
   return {
     ...chat,
     messages: chat.messages.map((m) => {
-      if (!m.e2ee) return m;
+      if (!m.e2ee && !m.ppqReceipt) return m;
       const copy = { ...m };
       delete copy.e2ee;
+      delete copy.ppqReceipt;
       return copy;
     }),
   };
