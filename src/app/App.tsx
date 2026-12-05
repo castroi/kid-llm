@@ -69,6 +69,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
     if (next.parentUse !== parentUse.current) {
       parentUse.current = next.parentUse;
       startNewChat();
+      // The parent's encryption panel closes, and doesn't come back by itself.
+      setCheckingEnclave(false);
     }
     setSetup(next);
   }, [services, startNewChat]);
@@ -101,10 +103,6 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const checkEnclave = services.checkEnclave;
   const enclaveModel = setup.models[mode];
   const canCheckEnclave = setup.parentUse && checkEnclave !== undefined && setup.encrypted[mode] && !blocked;
-  // A panel left open when the app changes hands (or the mode's model) closes, and stays closed.
-  useEffect(() => {
-    if (!canCheckEnclave) setCheckingEnclave(false);
-  }, [canCheckEnclave]);
   const runEnclaveCheck = useCallback(
     (signal: AbortSignal) => {
       if (!checkEnclave) return Promise.reject(new Error('no enclave check'));

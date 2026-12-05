@@ -63,12 +63,11 @@ export function EnclavePanel({ model, check, copyText, now, onClose }: EnclavePa
   const [copied, setCopied] = useState(false);
   const running = useRef<AbortController | null>(null);
 
-  const run = useCallback(() => {
+  // Starts a check; its result is set when it comes, never for a check that was stopped.
+  const start = useCallback(() => {
     running.current?.abort();
     const controller = new AbortController();
     running.current = controller;
-    setState({ kind: 'checking' });
-    setCopied(false);
     void check(controller.signal).then(
       (report) => {
         if (!controller.signal.aborted) setState({ kind: 'done', report, at: now() });
@@ -80,9 +79,9 @@ export function EnclavePanel({ model, check, copyText, now, onClose }: EnclavePa
   }, [check, now]);
 
   useEffect(() => {
-    run();
+    start();
     return () => running.current?.abort();
-  }, [run]);
+  }, [start]);
 
   // Focus goes into the panel when it opens and back to where it was when it closes.
   useEffect(() => {
@@ -184,7 +183,16 @@ export function EnclavePanel({ model, check, copyText, now, onClose }: EnclavePa
         )}
 
         <div className="enclave-actions">
-          <button type="button" className="small-button" onClick={run} disabled={state.kind === 'checking'}>
+          <button
+            type="button"
+            className="small-button"
+            disabled={state.kind === 'checking'}
+            onClick={() => {
+              setState({ kind: 'checking' });
+              setCopied(false);
+              start();
+            }}
+          >
             <RetryIcon />
             <span>לבדוק שוב</span>
           </button>
