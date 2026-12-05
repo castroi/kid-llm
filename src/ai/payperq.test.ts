@@ -102,6 +102,26 @@ describe('PayPerQ chat', () => {
     }
   });
 
+  it('a sealed answer cut after a whole line still needs its end; one cut after its finish reason is whole', async () => {
+    // Cut after a whole content line, before any end: refused. (The fake seals the answer in two
+    // frames, split at its middle, and leaves out the second.)
+    const noEnd = `data: ${JSON.stringify(text('שלום'))}\n\n`.padEnd(400, ' ') + `data: ${JSON.stringify(text(' לך'))}\n\ndata: [DONE]\n\n`;
+    expect((await reasonOf(sendChat(request((await fakePpq({ answer: noEnd, cut: 'between frames' })).fetch)))).detail).toBe('the sealed answer ended before its end');
+    // The finish reason in the first half: the cut loses only what came after it.
+    const finished = `data: ${JSON.stringify(text('שלום', 'stop'))}\n\n`.padEnd(400, ' ') + `data: ${JSON.stringify({ usage: { total_tokens: 3 } })}\n\ndata: [DONE]\n\n`;
+    expect((await sendChat(request((await fakePpq({ answer: finished, cut: 'between frames' })).fetch))).text).toBe('שלום');
+    // An empty reason ends nothing.
+    const empty = `data: ${JSON.stringify(text('שלום', ''))}\n\n`.padEnd(400, ' ') + `data: [DONE]\n\n`;
+    expect((await reasonOf(sendChat(request((await fakePpq({ answer: empty, cut: 'between frames' })).fetch)))).reason).toBe('not-verified');
+  });
+
+  it('reads a sealed answer that arrives a few bytes at a time, length prefixes split across pieces', async () => {
+    for (const drip of [1, 3, 7]) {
+      expect((await sendChat(request((await fakePpq({ answer: sse([text('שלום'), text(' לך', 'stop')]), drip })).fetch))).text).toBe('שלום לך');
+    }
+    expect((await reasonOf(sendChat(request((await fakePpq({ frameLength: MAX_SEALED_FRAME_BYTES + 1, drip: 2 })).fetch)))).detail).toBe('the answer could not be opened');
+  });
+
   it('a frame that does not open is a failed seal, not a cut connection (which would be asked again)', async () => {
     expect(await reasonOf(sendChat(request((await fakePpq({ tamper: true })).fetch)))).toMatchObject({ reason: 'not-verified', detail: 'the answer could not be opened' });
   });

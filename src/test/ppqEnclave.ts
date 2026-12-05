@@ -43,6 +43,8 @@ export interface FakePpqOptions {
   shortNonce?: boolean;
   /** A first frame that claims to be this long. */
   frameLength?: number;
+  /** The sealed body sent a few bytes at a time, so length prefixes and frames are split across pieces. */
+  drip?: number;
   /** The attestation: a status, or a document made with these changes. */
   attestation?: number | Parameters<typeof nitroDocument>[0];
   /** The published list's body. */
@@ -96,7 +98,17 @@ export async function fakePpq(options: FakePpqOptions = {}) {
     if (options.cut === 'between frames') frames.pop();
     if (options.cut === 'inside a frame') frames[1] = frames[1].subarray(0, frames[1].length - 5);
     const nonceHex = options.shortNonce ? bytesToHex(responseNonce.subarray(0, 16)) : bytesToHex(responseNonce);
-    return new Response(new Blob(frames as BlobPart[]), { status: 200, headers: { 'Ehbp-Response-Nonce': nonceHex } });
+    const all = new Uint8Array(await new Blob(frames as BlobPart[]).arrayBuffer());
+    const step = options.drip;
+    const body = step
+      ? new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (let at = 0; at < all.length; at += step) controller.enqueue(all.slice(at, at + step));
+            controller.close();
+          },
+        })
+      : all;
+    return new Response(body, { status: 200, headers: { 'Ehbp-Response-Nonce': nonceHex } });
   };
   return { fetch, chats, urls, enclaveKey };
 }

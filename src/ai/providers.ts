@@ -339,7 +339,8 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
     }
     // A stop or a timeout ends the stream quietly (sse.ts); say so, for send.ts to name it.
     if (signal.aborted) throw new DOMException('The answer was stopped', 'AbortError');
-    if (sealed && !done && finishReason === null) throw new AiError('not-verified', 'the sealed answer ended before its end');
+    // An empty reason says nothing: only `[DONE]` or a named reason ends a sealed answer.
+    if (sealed && !done && !finishReason) throw new AiError('not-verified', 'the sealed answer ended before its end');
   } catch (err) {
     if (err instanceof AiError || signal.aborted || (fromCaller.thrown && fromCaller.error === err)) throw err;
     if (err instanceof LineTooLongError) throw new AiError('bad-response', 'line too long');
