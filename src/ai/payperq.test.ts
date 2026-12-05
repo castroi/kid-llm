@@ -48,8 +48,8 @@ async function reasonOf(promise: Promise<unknown>): Promise<AiError> {
 }
 
 describe('PayPerQ in the catalog', () => {
-  it('calls only its chat and models endpoints, and they are in the CSP list', () => {
-    expect(Object.values(AI_PROVIDERS.payperq.endpoints).sort()).toEqual(['https://api.ppq.ai/v1/chat/completions', 'https://api.ppq.ai/v1/models']);
+  it('calls only its chat, models and attestation endpoints, and they are in the CSP list', () => {
+    expect(Object.values(AI_PROVIDERS.payperq.endpoints).sort()).toEqual(['https://api.ppq.ai/attestation', 'https://api.ppq.ai/v1/chat/completions', 'https://api.ppq.ai/v1/models']);
     expect(allEndpoints()).toEqual(expect.arrayContaining(Object.values(AI_PROVIDERS.payperq.endpoints)));
   });
 
