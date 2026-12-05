@@ -289,7 +289,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
   const [limitError, setLimitError] = useState('');
   // Where focus goes when what had it leaves the screen, so a screen reader doesn't lose its place.
   const firstHeading = useRef<HTMLHeadingElement>(null);
-  const keyField = useRef<HTMLInputElement>(null);
+  const connectionHeading = useRef<HTMLHeadingElement>(null);
   const limitField = useRef<HTMLInputElement>(null);
   const changeCodeButton = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -510,8 +510,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     setKeyText('');
     setKeySaved(parent.hasApiKey(provider));
     resetCheck();
-    // The button pressed is gone with the key: focus goes to the key's field.
-    keyField.current?.focus();
+    // The button pressed is gone with the key: focus goes to its card's heading (a field would bring up the keyboard).
+    connectionHeading.current?.focus();
   };
 
   const deleteAll = async () => {
@@ -553,7 +553,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
 
       <form className="form" onSubmit={save}>
         <section className="card">
-          <h2 className="card-title">חיבור</h2>
+          <h2 ref={connectionHeading} className="card-title" tabIndex={-1}>
+            חיבור
+          </h2>
           <div className="field">
             <label htmlFor="provider">ספק AI</label>
             <select
@@ -611,7 +613,6 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
             <label htmlFor="api-key">מפתח API</label>
             <input
               id="api-key"
-              ref={keyField}
               className="input secret"
               type="text"
               autoComplete="off"

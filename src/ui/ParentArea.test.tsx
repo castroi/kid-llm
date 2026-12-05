@@ -1231,10 +1231,10 @@ describe('with a screen reader', () => {
     expect(screen.getByRole('button', { name: 'מחיקת כל השיחות' })).toHaveFocus();
   });
 
-  it('moves focus to the key field once the key is removed', async () => {
+  it("moves focus to the connection's heading once the key is removed, not to a field that brings up the keyboard", async () => {
     await openSettings({ apiKey: KEY });
     await userEvent.click(screen.getByRole('button', { name: 'מחיקת המפתח' }));
-    expect(screen.getByLabelText('מפתח API')).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'חיבור' })).toHaveFocus();
   });
 
   it('moves focus back to "שינוי קוד הורים" once the code is changed', async () => {
@@ -1251,15 +1251,17 @@ describe('with a screen reader', () => {
     expect(button).toHaveFocus();
   });
 
-  it('names the list button by what it does now, and moves focus to the field once a model is picked', async () => {
+  it('names the list button by what it does now, and moves focus back to it once a model is picked', async () => {
     const CHAT = 'מודל למצב "שיחה"';
     await openSettings({ apiKey: KEY, models: [{ id: 'llama-3.3-70b', name: 'Llama', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null }] });
     await screen.findByText(/נטענו 1 מודלים מהספק/);
     await userEvent.click(screen.getByRole('button', { name: `${CHAT}: בחירה מהרשימה` }));
     expect(screen.getByRole('button', { name: `${CHAT}: סגירת הרשימה` })).toHaveTextContent('סגירת הרשימה');
     await userEvent.click(screen.getByRole('button', { name: /llama-3\.3-70b/ }));
-    expect(screen.getByLabelText(CHAT)).toHaveFocus();
-    expect(screen.getByRole('button', { name: `${CHAT}: בחירה מהרשימה` })).toHaveTextContent('בחירה מהרשימה');
+    const toggle = screen.getByRole('button', { name: `${CHAT}: בחירה מהרשימה` });
+    expect(toggle).toHaveTextContent('בחירה מהרשימה');
+    expect(toggle).toHaveFocus();
+    expect(screen.getByLabelText(CHAT)).toHaveValue('llama-3.3-70b');
   });
 
   describe('left open', () => {
