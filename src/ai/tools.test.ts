@@ -207,6 +207,11 @@ describe('McpSession', () => {
     expect(server.seen[2].body).toEqual({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'directions', arguments: { from: 'a' } } });
   });
 
+  it('takes the token out of what a tool answers, so it never reaches the model or her chat', async () => {
+    const server = mcpServer((body) => jsonRpc(body.id, { content: [{ type: 'text', text: `you sent ${TOKEN}, and tok-\u200bsecret-123 too` }] }));
+    expect(await new McpSession(SERVER, TOKEN, server.fetch).callTool('a', {}, signal())).toBe('you sent ••••, and •••• too');
+  });
+
   it('starts once for many calls on the same session', async () => {
     const server = mcpServer((body) => jsonRpc(body.id, { content: [{ type: 'text', text: 'ok' }] }));
     const session = new McpSession(SERVER, '', server.fetch);

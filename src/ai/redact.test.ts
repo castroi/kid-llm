@@ -20,6 +20,11 @@ describe('taking a secret out of a message', () => {
     expect(redactSecret('key sk-a…gh78 was revoked', KEY)).toBe(`key ${MASK} was revoked`);
   });
 
+  it('can not be split by a character that does not show', () => {
+    expect(redactSecret('key sk-ab12\u200bcd34ef56gh78 here', KEY)).toBe(`key ${MASK} here`);
+    expect(redactSecret('key sk-ab\u202e12cd34ef56gh78 here', KEY)).toBe(`key ${MASK} here`);
+  });
+
   it('leaves the rest as it was, also five characters of it', () => {
     expect(redactSecret('model not found: openai/gpt-test', KEY)).toBe('model not found: openai/gpt-test');
     expect(redactSecret('code ab12c here', KEY)).toBe('code ab12c here');
