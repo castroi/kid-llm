@@ -73,9 +73,9 @@ describe("the parent's PayPerQ receipt panel", () => {
     expect(line('requested-model')).not.toHaveTextContent('זה לא אומר');
   });
 
-  it('for an answer that used tools, says the receipt is of one of its requests, not necessarily the last', () => {
+  it('for an answer written in the tools mode, says the receipt is of one of its requests, not necessarily the last', () => {
     const full: PpqReceipt = { signatureSent: false, sentRequestId: SENT_ID, fields: { ...FIELDS, request_id: SENT_ID, request_id_source: 'client' } };
-    render(<ReceiptPanel receipt={full} sentModel="openai/gpt-test" sealed usedTools onClose={() => undefined} />);
+    render(<ReceiptPanel receipt={full} sentModel="openai/gpt-test" sealed manyRequests onClose={() => undefined} />);
     expect(line('tied')).toHaveTextContent('הקבלה נכתבה לאחת מהן, לא בהכרח לזו שכתבה את הטקסט האחרון.');
   });
 

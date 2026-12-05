@@ -44,8 +44,8 @@ export interface ReceiptPanelProps {
   sentModel: string | undefined;
   /** The answer came sealed by PayPerQ's enclave, checked before the call (`ppqSealed` on the message). */
   sealed: boolean;
-  /** The answer used tools, so it took several requests, each with its own receipt. */
-  usedTools?: boolean;
+  /** The answer was written in the tools mode, where it may take several requests, each with its own receipt. */
+  manyRequests?: boolean;
   onClose: () => void;
 }
 
@@ -57,7 +57,7 @@ export interface ReceiptPanelProps {
  * the clear. Otherwise its author is unknown, or, unsealed, it is PayPerQ's word, and the panel
  * says so. Opened only in a parent's own use.
  */
-export function ReceiptPanel({ receipt, sentModel, sealed, usedTools = false, onClose }: ReceiptPanelProps) {
+export function ReceiptPanel({ receipt, sentModel, sealed, manyRequests = false, onClose }: ReceiptPanelProps) {
   const sheet = useRef<HTMLElement>(null);
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -143,8 +143,8 @@ export function ReceiptPanel({ receipt, sentModel, sealed, usedTools = false, on
           {forCall ? (
             <li data-line="tied">
               <span>
-                {usedTools
-                  ? 'מזהה הבקשה בקבלה (request_id) הוא המזהה האקראי שהאפליקציה שלחה עם אחת הבקשות של התשובה הזו (x-request-id). התשובה השתמשה בכלים ולכן נשלחה בכמה בקשות, אז הקבלה נכתבה לאחת מהן, לא בהכרח לזו שכתבה את הטקסט האחרון.'
+                {manyRequests
+                  ? 'מזהה הבקשה בקבלה (request_id) הוא המזהה האקראי שהאפליקציה שלחה עם אחת הבקשות של התשובה הזו (x-request-id). התשובה נכתבה במצב הכלים, שבו היא יכולה להישלח בכמה בקשות, אז הקבלה נכתבה לאחת מהן, לא בהכרח לזו שכתבה את הטקסט האחרון.'
                   : 'מזהה הבקשה בקבלה (request_id) הוא המזהה האקראי שהאפליקציה שלחה עם הבקשה של התשובה הזו (x-request-id), אז הקבלה נכתבה לבקשה הזו.'}
               </span>
             </li>

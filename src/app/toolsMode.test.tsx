@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { AiError } from '../ai/providers';
 import type { ChatAnswer, ChatRequest } from '../ai/send';
 import type { ToolSpec } from '../ai/tools';
 import { SETUP_MESSAGE } from '../core/kidMessages';
@@ -114,5 +115,40 @@ describe('the tools mode', () => {
     openApp({ ...SETTINGS, toolServers: [{ url: SERVER, tools: [GEOCODE], on: [] }] });
     await pick(/כלים/);
     expect(screen.getByText(SETUP_MESSAGE)).toBeInTheDocument();
+  });
+
+  it("a tools-mode answer she stopped keeps its tied receipt, and the parent's panel says it is of one of the answer's requests", async () => {
+    const id = '0123456789abcdef0123456789abcdef';
+    const receipt = {
+      signatureSent: false,
+      sentRequestId: id,
+      fields: { v: 3, request_id: id, request_id_source: 'client' as const, issued_at: null, requested_model: 'tool-model', resolved_model: 'tool-model', upstream: 'openrouter.ai', upstream_model: null, served_model: null, route: 'openrouter', provider: 'openrouter', upstream_status: 200, served_status: 200, skipped: [], failed: [], upstream_selects_provider: true },
+    };
+    let id2 = 0;
+    const services: Services = {
+      store: memoryStore(),
+      loadSettings: () => ({ ...SETTINGS, provider: 'payperq', parentUse: true }),
+      loadApiKey: () => 'sk-test',
+      sendChat: async (request) => {
+        request.onEncrypted?.('ppq-enclave');
+        request.onReceipt?.(receipt);
+        request.onDelta('חצי תשובה');
+        throw new AiError('cancelled');
+      },
+      prepareAttachment: () => Promise.reject(new Error('no files in this test')),
+      generateImage: () => Promise.reject(new Error('no drawing in this test')),
+      sentToday: () => 0,
+      countMessage: () => true,
+      now: () => 1_700_000_000_000 + id2,
+      newId: () => `id-${++id2}`,
+      copyText: async () => undefined,
+    };
+    render(<App services={services} parent={fakeParent().parent} />);
+    await pick(/כלים/);
+    await userEvent.type(screen.getByLabelText('הודעה'), 'מתי הרכבת?');
+    await userEvent.click(screen.getByRole('button', { name: 'שליחה' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'הקבלה של PayPerQ' }));
+    const panel = await screen.findByRole('dialog', { name: 'הקבלה של PayPerQ' });
+    expect(panel).toHaveTextContent('התשובה נכתבה במצב הכלים, שבו היא יכולה להישלח בכמה בקשות');
   });
 });
