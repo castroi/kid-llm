@@ -1,5 +1,5 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { AI_PROVIDERS, type AiProviderId } from './catalog';
+import { AI_PROVIDERS, PPQ_PUBLISHED_PCR_URL, type AiProviderId } from './catalog';
 import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, tdMeasurements, wipe, type TdMeasurements } from './e2ee';
 import { dataUrl, sentFileName, type SentFile } from './files';
 import { sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
@@ -811,7 +811,7 @@ export async function checkPpqEnclave(options: { signal: AbortSignal; fetch: Fet
   const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
   const [answer, list] = await Promise.all([
     limitedJson(fetchFn, `${AI_PROVIDERS.payperq.endpoints.attestation}?nonce=${nonce}`, signal),
-    limitedJson(fetchFn, AI_PROVIDERS.payperq.endpoints.publishedPcr, signal),
+    limitedJson(fetchFn, PPQ_PUBLISHED_PCR_URL, signal),
   ]);
   const published = acceptedPcr0From(list);
   const document = typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? (answer as Record<string, unknown>).attestation_document_b64 : undefined;

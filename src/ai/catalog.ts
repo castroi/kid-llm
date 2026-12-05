@@ -29,8 +29,6 @@ export interface AiProvider {
     models: string;
     /** The enclave's attestation and public key. Venice: asked for before each end-to-end encrypted chat call, with the key, the model name and a random nonce. PayPerQ: with a random nonce only. */
     attestation?: string;
-    /** PayPerQ: the PCR0 values it publishes for its enclave's code (a file in its public repository), read at check time. */
-    publishedPcr?: string;
   };
 }
 
@@ -64,12 +62,18 @@ export const AI_PROVIDERS = {
       models: 'https://api.ppq.ai/v1/models',
       // The enclave's AWS attestation; it takes no key (src/ai/nitroAttestation.ts).
       attestation: 'https://api.ppq.ai/attestation',
-      // The PCR0 values PayPerQ publishes for its enclave's code, read at check time: it
-      // publishes new ones several times a day, so a list built into the app would be out of date.
-      publishedPcr: 'https://raw.githubusercontent.com/PayPerQ/ppq-enclave-proxy/main/attestation/published-pcr.json',
     },
   },
 } as const satisfies Record<AiProviderId, AiProvider>;
+
+/**
+ * The PCR0 values PayPerQ publishes for its enclave's code: one file in its public repository,
+ * read at check time (src/ai/providers.ts, `checkPpqEnclave`), since PayPerQ publishes new ones
+ * several times a day and a list built into the app would be out of date. Not a provider
+ * endpoint: a plain GET of a public file, never carrying a key or anything of hers. It is in
+ * the CSP by this exact address, apart from the providers' endpoints.
+ */
+export const PPQ_PUBLISHED_PCR_URL = 'https://raw.githubusercontent.com/PayPerQ/ppq-enclave-proxy/main/attestation/published-pcr.json';
 
 export function allEndpoints(): string[] {
   return Object.values(AI_PROVIDERS).flatMap((p) => Object.values(p.endpoints));
