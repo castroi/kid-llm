@@ -19,13 +19,14 @@
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
+    "@panva/hpke-noble": "1.1.9",
     "ehbp": "0.2.0",
+    "hpke": "1.1.10",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@panva/hpke-noble": "^1.0.3",
     "@playwright/test": "^1.65.1",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^8.0.0",
@@ -40,7 +41,6 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "fake-indexeddb": "^6.0.0",
     "globals": "^17.14.0",
-    "hpke": "^1.0.1",
     "jsdom": "^31.0.1",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",

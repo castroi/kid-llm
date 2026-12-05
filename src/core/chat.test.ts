@@ -157,15 +157,21 @@ describe('sanitizeChat', () => {
     for (const bad of ['', 'two words', 'שם', 'a\u202eb', 'x'.repeat(201), 7, null, {}]) expect(withAnswer(bad)?.messages[1]).not.toHaveProperty('model');
   });
 
+  it("keeps PayPerQ's sealed mark only as exactly that mark, on an answer in any mode but drawing", () => {
+    const withSeal = (ppqSealed: unknown, role: 'user' | 'assistant' = 'assistant', mode: ModeId = 'search') => sanitizeChat({ ...good, messages: [...good.messages, { ...message(role, '4', { mode }), ppqSealed }] })?.messages[1];
+    for (const mode of ['chat', 'math', 'search', 'tools'] as const) expect(withSeal(true, 'assistant', mode)?.ppqSealed).toBe(true);
+    expect(withSeal(true, 'assistant', 'draw')).not.toHaveProperty('ppqSealed');
+    expect(withSeal(true, 'user')).not.toHaveProperty('ppqSealed');
+    for (const bad of [false, 'true', 1, null]) expect(withSeal(bad)).not.toHaveProperty('ppqSealed');
+  });
+
   it('keeps the encrypted mark only as exactly that mark, on an answer in a mode that can be encrypted', () => {
     const withMark = (e2ee: unknown, role: 'user' | 'assistant' = 'assistant', mode: ModeId = 'math') => sanitizeChat({ ...good, messages: [...good.messages, { ...message(role, '4', { mode }), e2ee }] })?.messages[1];
     expect(withMark(true)?.e2ee).toBe(true);
     expect(withMark(true, 'assistant', 'chat')?.e2ee).toBe(true);
     // Never on her own message, and never in a mode that is not encrypted.
     expect(withMark(true, 'user')).not.toHaveProperty('e2ee');
-    // PayPerQ seals search and tools answers too; drawing is never encrypted.
-    for (const mode of ['search', 'tools'] as const) expect(withMark(true, 'assistant', mode)?.e2ee).toBe(true);
-    expect(withMark(true, 'assistant', 'draw')).not.toHaveProperty('e2ee');
+    for (const mode of ['search', 'draw', 'tools'] as const) expect(withMark(true, 'assistant', mode)).not.toHaveProperty('e2ee');
     for (const bad of [false, 'true', 1, null, {}]) expect(withMark(bad)).not.toHaveProperty('e2ee');
   });
 

@@ -37,6 +37,12 @@ export interface FakePpqOptions {
   plainAnswer?: boolean;
   /** One byte of the second frame changed after sealing. */
   tamper?: boolean;
+  /** The sealed answer cut short: the second frame left out, or cut in its middle. */
+  cut?: 'between frames' | 'inside a frame';
+  /** A response nonce of the wrong length. */
+  shortNonce?: boolean;
+  /** A first frame that claims to be this long. */
+  frameLength?: number;
   /** The attestation: a status, or a document made with these changes. */
   attestation?: number | Parameters<typeof nitroDocument>[0];
   /** The published list's body. */
@@ -83,11 +89,14 @@ export async function fakePpq(options: FakePpqOptions = {}) {
       const sealed = new Uint8Array(await encryptChunk(keys, seq, piece));
       if (options.tamper && seq === 1) sealed[sealed.length - 1] ^= 1;
       const frame = new Uint8Array(4 + sealed.length);
-      new DataView(frame.buffer).setUint32(0, sealed.length, false);
+      new DataView(frame.buffer).setUint32(0, seq === 0 && options.frameLength !== undefined ? options.frameLength : sealed.length, false);
       frame.set(sealed, 4);
       frames.push(frame);
     }
-    return new Response(new Blob(frames as BlobPart[]), { status: 200, headers: { 'Ehbp-Response-Nonce': bytesToHex(responseNonce) } });
+    if (options.cut === 'between frames') frames.pop();
+    if (options.cut === 'inside a frame') frames[1] = frames[1].subarray(0, frames[1].length - 5);
+    const nonceHex = options.shortNonce ? bytesToHex(responseNonce.subarray(0, 16)) : bytesToHex(responseNonce);
+    return new Response(new Blob(frames as BlobPart[]), { status: 200, headers: { 'Ehbp-Response-Nonce': nonceHex } });
   };
   return { fetch, chats, urls, enclaveKey };
 }

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakePpq } from '../test/ppqEnclave';
 import { AI_PROVIDERS, allEndpoints, canCheckKey, canDraw, modelsNeedKey, PPQ_PUBLISHED_PCR_URL } from './catalog';
 import { alwaysSearches, isRouterModel, modelsFor, sanitizePpqModels } from './models';
-import { AiError, MAX_MODELS_BODY_CHARS, SAFE_FETCH, type FetchLike } from './providers';
+import { AiError, MAX_MODELS_BODY_CHARS, MAX_SEALED_FRAME_BYTES, SAFE_FETCH, type FetchLike } from './providers';
 import { checkConnection, generateImage, listModels, sendChat, type ChatRequest } from './send';
 
 // AWS's root is replaced by a test root for this file, so the fake enclave's attestation can be signed "by AWS".
@@ -88,10 +88,27 @@ describe('PayPerQ chat', () => {
     expect((body.messages as { role: string }[]).map((m) => m.role)).toEqual(['system', 'user']);
   });
 
-  it('says the answer came encrypted only once it was opened', async () => {
+  it('says the answer came sealed to PayPerQ’s enclave, never as Venice’s E2EE, only once it was opened', async () => {
     const onEncrypted = vi.fn();
     await sendChat(request((await fakePpq()).fetch, { onEncrypted }));
     expect(onEncrypted).toHaveBeenCalledTimes(1);
+    expect(onEncrypted).toHaveBeenCalledWith('ppq-enclave');
+  });
+
+  it('refuses a sealed answer cut short, between frames or inside one: a cut answer is never taken as whole', async () => {
+    for (const cut of ['between frames', 'inside a frame'] as const) {
+      const err = await reasonOf(sendChat(request((await fakePpq({ cut })).fetch)));
+      expect(err).toMatchObject({ reason: 'not-verified', detail: 'the sealed answer ended before its end' });
+    }
+  });
+
+  it('a frame that does not open is a failed seal, not a cut connection (which would be asked again)', async () => {
+    expect(await reasonOf(sendChat(request((await fakePpq({ tamper: true })).fetch)))).toMatchObject({ reason: 'not-verified', detail: 'the answer could not be opened' });
+  });
+
+  it('refuses a response nonce of the wrong length, and a frame claiming more than the limit before it is gathered', async () => {
+    expect((await reasonOf(sendChat(request((await fakePpq({ shortNonce: true })).fetch)))).reason).toBe('not-verified');
+    expect(await reasonOf(sendChat(request((await fakePpq({ frameLength: MAX_SEALED_FRAME_BYTES + 1 })).fetch)))).toMatchObject({ reason: 'not-verified', detail: 'the answer could not be opened' });
   });
 
   it('sends nothing of hers when the enclave check does not pass', async () => {
@@ -108,14 +125,11 @@ describe('PayPerQ chat', () => {
     }
   });
 
-  it('refuses an answer that came back unsealed, or that does not open', async () => {
-    for (const options of [{ plainAnswer: true }, { tamper: true }]) {
-      const deltas: string[] = [];
-      const err = await reasonOf(sendChat(request((await fakePpq(options)).fetch, { onDelta: (d) => deltas.push(d) })));
-      expect(['not-verified', 'network']).toContain(err.reason);
-      expect(deltas.join('')).not.toContain('{');
-    }
-    expect((await reasonOf(sendChat(request((await fakePpq({ plainAnswer: true })).fetch)))).detail).toBe('the answer came back unsealed');
+  it('refuses an answer that came back unsealed, and shows none of it', async () => {
+    const deltas: string[] = [];
+    const err = await reasonOf(sendChat(request((await fakePpq({ plainAnswer: true })).fetch, { onDelta: (d) => deltas.push(d) })));
+    expect(err).toMatchObject({ reason: 'not-verified', detail: 'the answer came back unsealed' });
+    expect(deltas).toEqual([]);
   });
 
   it('turns on the web plugin in search mode, and keeps the sites the answer came from', async () => {

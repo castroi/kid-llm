@@ -199,7 +199,7 @@ describe('chatting', () => {
   it('marks an answer that came encrypted, under it and in what is kept, once the check passed', async () => {
     const store = fakeStore();
     const send: Send = async (request) => {
-      request.onEncrypted?.();
+      request.onEncrypted?.('venice-e2ee');
       return answers('היי ', 'לך!')(request);
     };
     open({ store, send, settings: { e2ee: ['model-chat'] } });
@@ -214,7 +214,7 @@ describe('chatting', () => {
   it('keeps the mark on an answer she stopped after it came encrypted', async () => {
     const store = fakeStore();
     const send: Send = (request) => {
-      request.onEncrypted?.();
+      request.onEncrypted?.('venice-e2ee');
       return hangsAfter('חצי ')(request);
     };
     open({ store, send, settings: { e2ee: ['model-chat'] } });
@@ -222,6 +222,20 @@ describe('chatting', () => {
     await screen.findByText('חצי');
     await userEvent.click(screen.getByRole('button', { name: 'עצירה' }));
     await waitFor(() => expect(store.updated.at(-1)?.messages.at(-1)).toMatchObject({ role: 'assistant', state: 'stopped', e2ee: true }));
+  });
+
+  it("marks an answer sealed to PayPerQ's enclave apart from Venice's E2EE, under it and in what is kept", async () => {
+    const store = fakeStore();
+    const send: Send = async (request) => {
+      request.onEncrypted?.('ppq-enclave');
+      return answers('היי ', 'לך!')(request);
+    };
+    open({ store, send, settings: { provider: 'payperq' } });
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    expect(screen.getByText(/^שיחה ·/).textContent).toMatch(/^שיחה · model-chat · מוצפן עד PayPerQ · /);
+    await waitFor(() => expect(store.updated.at(-1)?.messages.at(-1)).toMatchObject({ role: 'assistant', ppqSealed: true }));
+    expect(store.updated.at(-1)?.messages.at(-1)).not.toHaveProperty('e2ee');
   });
 
   it('marks nothing when the call did not say it went encrypted, even for an E2EE model', async () => {
