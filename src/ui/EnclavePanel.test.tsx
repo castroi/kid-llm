@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { AiError, ENCLAVE_STEPS, type EnclaveReport } from '../ai/providers';
-import { EnclavePanel, NOT_CHECKED, STEP_TEXT } from './EnclavePanel';
+import { EnclavePanel, NOT_CHECKED, SHOWN_BY_THE_PHONE, STEP_TEXT } from './EnclavePanel';
 
 const PASSED: EnclaveReport = {
   passed: [...ENCLAVE_STEPS],
@@ -47,6 +47,9 @@ describe("the parent's encryption panel", () => {
     expect(await screen.findByText(/כל הבדיקות שהאפליקציה עושה עברו/)).toHaveClass('enclave-summary', 'ok');
     for (const step of ENCLAVE_STEPS) {
       expect(rowOf(step)).toHaveClass('passed');
+      // Green only where the phone itself checked; Venice's word and the unsigned report keep their ✓ uncoloured.
+      if (SHOWN_BY_THE_PHONE.includes(step)) expect(rowOf(step)).toHaveClass('ok');
+      else expect(rowOf(step)).not.toHaveClass('ok');
       expect(rowOf(step)).toHaveTextContent(`עבר: ${STEP_TEXT[step]}`);
     }
     for (const text of NOT_CHECKED) expect(screen.getByText(text)).toBeInTheDocument();
@@ -62,6 +65,8 @@ describe("the parent's encryption panel", () => {
     open(async () => FAILED_AT_INTEL);
     expect(await screen.findByText(/בדיקה נכשלה/)).not.toHaveClass('ok');
     expect(rowOf('model-key')).toHaveClass('passed');
+    expect(rowOf('nonce')).toHaveClass('passed');
+    expect(rowOf('nonce')).not.toHaveClass('ok');
     expect(rowOf('intel')).toHaveClass('failed');
     expect(rowOf('intel')).toHaveTextContent("the certificate chain does not lead to Intel's root");
     expect(rowOf('bound')).toHaveClass('not-reached');

@@ -1415,7 +1415,6 @@ textarea.input {
   color: var(--danger);
 }
 
-.enclave-list li.passed,
 .enclave-list li.ok {
   color: var(--ok);
 }
