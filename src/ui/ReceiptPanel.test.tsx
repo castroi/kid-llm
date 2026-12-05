@@ -79,16 +79,17 @@ describe("the parent's PayPerQ receipt panel", () => {
     expect(line('tied')).toHaveTextContent('הקבלה נכתבה לאחת מהן, לא בהכרח לזו שכתבה את הטקסט האחרון.');
   });
 
-  it('makes green, with a check mark, only what the app showed: the tie, the summary it rests on, and a matching model name with it', () => {
+  it('makes green, with a check mark, only what the app showed: the tie, and a matching model name with it; never the summary, which rests on PayPerQ’s code', () => {
     openTied();
-    const summary = document.querySelector('.enclave-summary') as HTMLElement;
-    expect(summary).toHaveClass('ok');
+    expect(document.querySelector('.enclave-summary')).not.toHaveClass('ok');
     for (const name of ['tied', 'requested-model']) {
       expect(line(name)).toHaveClass('ok');
-      expect(line(name)).toHaveTextContent('נבדק:');
+      expect(line(name)).toHaveTextContent('עבר:');
     }
     for (const name of ['signature', 'upstream']) expect(line(name)).not.toHaveClass('ok');
-    expect(document.querySelectorAll('.ok')).toHaveLength(3);
+    expect(document.querySelectorAll('.ok')).toHaveLength(2);
+    // Every line has the mark column, so their text starts in one place.
+    for (const item of document.querySelectorAll('.enclave-list li[data-line]')) expect(item.querySelector('.enclave-mark')).not.toBeNull();
   });
 
   it('makes nothing green without the tie, sealed or not, even when the model name matches', () => {

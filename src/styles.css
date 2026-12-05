@@ -1379,6 +1379,12 @@ textarea.input {
   border-color: var(--ok);
 }
 
+/* The ✓ or ✕ in a summary, at the start of its line. */
+.enclave-summary > .enclave-mark {
+  margin-inline-end: 6px;
+  vertical-align: -3px;
+}
+
 .enclave-summary p {
   margin: 0;
 }
