@@ -48,8 +48,14 @@ export interface NitroReport {
   passed: NitroStep[];
   /** The check that failed and why; null when every check passed. Checks after it were not made. */
   failed: { step: NitroStep; why: string } | null;
-  /** Only once the document's AWS signature passed. */
+  /** Only once the document's AWS signature passed: for showing, never for sealing. */
   values: NitroValues | null;
+  /**
+   * The HPKE key requests may be sealed to (hex): set only when every step passed, so never
+   * from a replayed document, an unpublished image or a broken chain. Anything that seals uses
+   * this, never `values.hpkePublicKey`.
+   */
+  sealTo: string | null;
 }
 
 class Refused extends Error {}
@@ -180,11 +186,14 @@ function certificate(der: Uint8Array): Certificate {
     refuse('a certificate whose key is not on P-384');
   }
   let authority = false;
+  let constraints = 0;
   const extensions = fields.slice(from + 6).find((field) => field.tag === 0xa3);
   for (const extension of extensions ? derList(derList(extensions.content)[0]?.content ?? new Uint8Array()) : []) {
     const inside = derList(extension.content);
     const value = inside[inside.length - 1];
     if (inside[0]?.tag !== OID || !same(inside[0].content, BASIC_CONSTRAINTS) || value.tag !== OCTET_STRING) continue;
+    // Said twice, it could say two things: refused.
+    if (++constraints > 1) refuse('a certificate that says twice whether it may sign others');
     const flag = derList(derList(value.content)[0]?.content ?? new Uint8Array())[0];
     authority = flag?.tag === BOOLEAN && flag.content.length === 1 && flag.content[0] === 0xff;
   }
@@ -294,6 +303,8 @@ const pcrHex = (pcrs: Map<Cbor, Cbor>, index: number): string | null => {
 export async function checkNitroDocument(base64: string, nonceHex: string, acceptedPcr0: readonly string[] | null, now: number): Promise<NitroReport> {
   const passed: NitroStep[] = [];
   let values: NitroValues | null = null;
+  // A nonce of 16 to 64 bytes, as hex: an empty one would match a document that has none.
+  if (!/^(?:[0-9a-fA-F]{2}){16,64}$/.test(nonceHex)) return { passed, failed: { step: 'document', why: 'no usable nonce to check with' }, values, sealTo: null };
   const step = (name: NitroStep) => passed.push(name);
   try {
     if (typeof globalThis.crypto?.subtle?.verify !== 'function') refuse('this browser can not check signatures');
@@ -335,21 +346,25 @@ export async function checkNitroDocument(base64: string, nonceHex: string, accep
     if (!isBytes(nonce) || bytesToHex(nonce) !== nonceHex.toLowerCase()) refuse('the document is not for this nonce');
     step('nonce');
 
+    // All zeros is what an enclave in debug mode reports, whatever a list says.
+    if (!pcr0 || pcr0 === ZERO_PCR0) refuse('the enclave is in debug mode');
     if (acceptedPcr0 === null) refuse("PayPerQ's published list could not be read");
-    if (!pcr0 || !acceptedPcr0.includes(pcr0)) refuse('PCR0 is not on the published list');
+    if (!acceptedPcr0.includes(pcr0)) refuse('PCR0 is not on the published list');
     step('pcr0');
 
     if (values.hpkePublicKey === null) refuse('no 32-byte HPKE key in the document');
     step('key');
-    return { passed, failed: null, values };
+    return { passed, failed: null, values, sealTo: values.hpkePublicKey };
   } catch (err) {
     const why = err instanceof Refused ? err.message : 'the document could not be read';
-    return { passed, failed: { step: NITRO_STEPS[passed.length], why }, values };
+    return { passed, failed: { step: NITRO_STEPS[passed.length], why }, values, sealTo: null };
   }
 }
 
 /** PCR0 values as PayPerQ publishes them: 96 hex characters. */
 const PCR0 = /^[0-9a-f]{96}$/;
+/** The PCR0 of a Nitro enclave in debug mode: refused from a document and from a list. */
+const ZERO_PCR0 = '0'.repeat(96);
 /** PayPerQ lists one, two during a rollover; more than this is not a list it writes. */
 export const MAX_ACCEPTED_PCR0 = 4;
 
@@ -362,5 +377,5 @@ export function acceptedPcr0From(raw: unknown): string[] | null {
   const list = (raw as Record<string, unknown>).accepted_pcr0;
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_ACCEPTED_PCR0) return null;
   const values = list.map((item) => (typeof item === 'string' ? item.toLowerCase() : ''));
-  return values.every((value) => PCR0.test(value)) ? values : null;
+  return values.every((value) => PCR0.test(value) && value !== ZERO_PCR0) ? values : null;
 }

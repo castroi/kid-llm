@@ -31,10 +31,17 @@ describe('the CBOR reader', () => {
       bytes(0xa2, 0x01, 0x01, 0x01, 0x02), // a map key twice
       bytes(0xa1, 0x40, 0x01), // a map key that is bytes
       bytes(0x62, 0xff, 0xfe), // text that is not UTF-8
+
       bytes(0x9b, 0, 0, 0, 0, 0, 1, 0, 0), // a list longer than the bytes
       new Uint8Array(MAX_CBOR_DEPTH + 2).fill(0x81), // nested too deep
     ];
     for (const value of bad) expect(() => decodeCbor(value)).toThrow(CborError);
+  });
+
+  it('keeps a hidden byte-order mark: "\\uFEFFnonce" is not "nonce"', () => {
+    const map = decodeCbor(bytes(0xa2, 0x65, 0x6e, 0x6f, 0x6e, 0x63, 0x65, 0x01, 0x68, 0xef, 0xbb, 0xbf, 0x6e, 0x6f, 0x6e, 0x63, 0x65, 0x02)) as Map<unknown, unknown>;
+    expect(map.get('nonce')).toBe(1);
+    expect(map.get('\uFEFFnonce')).toBe(2);
   });
 
   it('writes the heads COSE signs, by length', () => {

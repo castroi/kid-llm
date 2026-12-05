@@ -816,7 +816,7 @@ export async function checkPpqEnclave(options: { signal: AbortSignal; fetch: Fet
   const published = acceptedPcr0From(list);
   const document = typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? (answer as Record<string, unknown>).attestation_document_b64 : undefined;
   if (typeof document !== 'string') {
-    return { passed: [], failed: { step: 'document', why: 'PayPerQ gave no readable attestation' }, values: null, nonce, published };
+    return { passed: [], failed: { step: 'document', why: 'PayPerQ gave no readable attestation' }, values: null, sealTo: null, nonce, published };
   }
   return { ...(await checkNitroDocument(document, nonce, published, now)), nonce, published };
 }

@@ -66,12 +66,19 @@ describe('an AWS Nitro attestation document', () => {
     { name: 'a leaf signed by a stranger', step: 'chain', options: { leaf: nitroCert({ subject: 'leaf', issuer: 'regional', secret: LEAF_SECRET, signer: STRANGER_SECRET }) } },
     { name: 'a leaf that names another issuer', step: 'chain', options: { leaf: nitroCert({ subject: 'leaf', issuer: 'someone else', secret: LEAF_SECRET, signer: REGIONAL_SECRET }) } },
     { name: 'a certificate signed with SHA-256', step: 'chain', options: { leaf: nitroCert({ subject: 'leaf', issuer: 'regional', secret: LEAF_SECRET, signer: REGIONAL_SECRET, algorithm: ECDSA_SHA256 }) } },
-    { name: 'an expired leaf', step: 'chain', options: {}, now: VALID_TO + 1000 },
+    { name: 'every certificate expired', step: 'chain', options: {}, now: VALID_TO + 1000 },
+    { name: 'only the intermediate expired', step: 'chain', options: { cabundle: [TEST_ROOT, nitroCert({ subject: 'regional', issuer: 'aws.nitro-enclaves', secret: REGIONAL_SECRET, signer: ROOT_SECRET, authority: true, notAfter: NOW - 1000 })] } },
+    { name: 'a leaf not valid yet', step: 'chain', options: { leaf: nitroCert({ subject: 'leaf', issuer: 'regional', secret: LEAF_SECRET, signer: REGIONAL_SECRET, notBefore: NOW + 60_000 }) } },
+    { name: 'an intermediate with no extensions, so not allowed to sign', step: 'chain', options: { cabundle: [TEST_ROOT, nitroCert({ subject: 'regional', issuer: 'aws.nitro-enclaves', secret: REGIONAL_SECRET, signer: ROOT_SECRET, authority: true, extensions: 'none' })] } },
+    { name: 'an intermediate that says twice whether it may sign', step: 'chain', options: { cabundle: [TEST_ROOT, nitroCert({ subject: 'regional', issuer: 'aws.nitro-enclaves', secret: REGIONAL_SECRET, signer: ROOT_SECRET, authority: true, extensions: 'twice' })] } },
+    { name: 'a certificate with bytes after it', step: 'chain', options: { leaf: nitroCert({ subject: 'leaf', issuer: 'regional', secret: LEAF_SECRET, signer: REGIONAL_SECRET, trailing: true }) } },
+    { name: 'a signature with unused bits', step: 'chain', options: { leaf: nitroCert({ subject: 'leaf', issuer: 'regional', secret: LEAF_SECRET, signer: REGIONAL_SECRET, unusedBits: 1 }) } },
     { name: 'a document signed by a stranger', step: 'signature', options: { signer: STRANGER_SECRET } },
     { name: 'a document changed after it was signed', step: 'signature', options: { afterSigning: (payload) => (payload[payload.length - 1] ^= 1) } },
     { name: 'another nonce', step: 'nonce', options: { nonce: new Uint8Array(16).fill(0x01) } },
     { name: 'no nonce', step: 'nonce', options: { nonce: null } },
     { name: 'a PCR0 PayPerQ has not published', step: 'pcr0', options: { pcr0: new Uint8Array(48).fill(0xbb) } },
+    { name: 'the all-zero PCR0 of a debug enclave, even on the list', step: 'pcr0', options: { pcr0: new Uint8Array(48) }, published: [PCR0_HEX, '0'.repeat(96)] },
     { name: "PayPerQ's list could not be read", step: 'pcr0', options: {}, published: null },
     { name: 'no HPKE key', step: 'key', options: { publicKey: null } },
     { name: 'an HPKE key of the wrong size', step: 'key', options: { publicKey: new Uint8Array(65).fill(4) } },
@@ -84,6 +91,22 @@ describe('an AWS Nitro attestation document', () => {
     // Values only from a document whose AWS signature passed.
     if (NITRO_STEPS.indexOf(step) <= NITRO_STEPS.indexOf('signature')) expect(report.values).toBeNull();
     else expect(report.values).not.toBeNull();
+  });
+
+  it('only a report where every step passed gives a key to seal to', async () => {
+    expect((await check()).sealTo).toBe(bytesToHex(HPKE_KEY));
+    for (const report of [await check({ nonce: new Uint8Array(16).fill(1) }), await check({ pcr0: new Uint8Array(48).fill(0xbb) }), await check({}, null), await check({ signer: STRANGER_SECRET })]) {
+      expect(report.failed).not.toBeNull();
+      expect(report.sealTo).toBeNull();
+    }
+  });
+
+  it('refuses a nonce to check with that is empty, too short or not hex', async () => {
+    for (const nonce of ['', 'ab', 'zz'.repeat(16), '5a'.repeat(65)]) {
+      const report = await checkNitroDocument(nitroDocument({ nonce: new Uint8Array(0) }), nonce, PUBLISHED, NOW);
+      expect(report.failed).toEqual({ step: 'document', why: 'no usable nonce to check with' });
+      expect(report.passed).toEqual([]);
+    }
   });
 
   it('says why, for the parent', async () => {
@@ -106,7 +129,7 @@ describe("PayPerQ's published PCR0 list", () => {
   });
 
   it('refuses anything that is not such a list', () => {
-    for (const bad of [null, [], 'x', {}, { accepted_pcr0: [] }, { accepted_pcr0: 'a' }, { accepted_pcr0: [pcr('a').slice(1)] }, { accepted_pcr0: [pcr('g')] }, { accepted_pcr0: [pcr('a'), 5] }, { accepted_pcr0: Array(5).fill(pcr('a')) }]) {
+    for (const bad of [null, [], 'x', {}, { accepted_pcr0: [] }, { accepted_pcr0: 'a' }, { accepted_pcr0: [pcr('a').slice(1)] }, { accepted_pcr0: [pcr('g')] }, { accepted_pcr0: [pcr('a'), 5] }, { accepted_pcr0: Array(5).fill(pcr('a')) }, { accepted_pcr0: [pcr('0')] }]) {
       expect(acceptedPcr0From(bad)).toBeNull();
     }
   });

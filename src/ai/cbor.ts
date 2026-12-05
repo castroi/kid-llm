@@ -65,7 +65,7 @@ export function decodeCbor(bytes: Uint8Array): Cbor {
         need(n);
         at += n;
         try {
-          return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(at - n, at));
+          return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(at - n, at));
         } catch {
           throw new CborError('text that is not UTF-8');
         }

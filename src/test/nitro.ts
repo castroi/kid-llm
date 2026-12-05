@@ -40,12 +40,20 @@ interface Cert {
   notBefore?: number;
   notAfter?: number;
   algorithm?: Uint8Array;
+  /** 'none' leaves out the extensions; 'twice' says basicConstraints twice (first "may sign", then not). */
+  extensions?: 'none' | 'twice';
+  /** Bytes after the certificate's own DER value. */
+  trailing?: boolean;
+  /** The signature BIT STRING's unused-bits byte (0 in DER for a signature). */
+  unusedBits?: number;
 }
 
 /** An X.509 certificate in DER, signed with ECDSA P-384 and SHA-384. */
 export function cert(options: Cert): Uint8Array {
   const algorithm = options.algorithm ?? ECDSA_SHA384;
-  const constraints = sequence(oid('551d13'), der(0x01, [0xff]), der(0x04, sequence(...(options.authority ? [der(0x01, [0xff])] : []))));
+  const constraintsFor = (authority: boolean | undefined) => sequence(oid('551d13'), der(0x01, [0xff]), der(0x04, sequence(...(authority ? [der(0x01, [0xff])] : []))));
+  const constraints = constraintsFor(options.authority);
+  const extensions = options.extensions === 'none' ? [] : [der(0xa3, sequence(constraints, ...(options.extensions === 'twice' ? [constraintsFor(false)] : [])))];
   const signed = sequence(
     der(0xa0, der(0x02, [2])),
     der(0x02, [0x01, 0x23]),
@@ -54,10 +62,11 @@ export function cert(options: Cert): Uint8Array {
     sequence(utc(options.notBefore ?? VALID_FROM), utc(options.notAfter ?? VALID_TO)),
     name(options.subject),
     sequence(KEY_ON_P384, der(0x03, [0], publicOf(options.secret))),
-    der(0xa3, sequence(constraints)),
+    ...extensions,
   );
   const signature = p384.sign(signed, options.signer, { format: 'der', lowS: false });
-  return sequence(signed, algorithm, der(0x03, [0], signature));
+  const whole = sequence(signed, algorithm, der(0x03, [options.unusedBits ?? 0], signature));
+  return options.trailing ? concat([whole, [0x00]]) : whole;
 }
 
 /** The test root, self-signed: tests put its bytes where AWS's root is (vi.mock of src/ai/awsRoot.ts). */
