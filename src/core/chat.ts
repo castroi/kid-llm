@@ -44,7 +44,7 @@ export interface StoredMessage {
    * The answer came end-to-end encrypted: the app checked the enclave's attestation on the phone
    * before the call left (src/ai/providers.ts), and decrypted every piece. Set when that check
    * passed, never guessed afterwards; absent on every other answer and on answers kept before
-   * this was. Only chat and maths answers can carry it. Shown under the answer; never sent.
+   * this was. Venice: only chat and maths answers; PayPerQ: any mode but drawing. Shown under the answer; never sent.
    */
   e2ee?: true;
   /**
@@ -55,8 +55,11 @@ export interface StoredMessage {
   ppqReceipt?: PpqReceipt;
 }
 
-/** Modes whose answers can come end-to-end encrypted: search, drawing and tools never do. */
-const E2EE_MODES: readonly ModeId[] = ['chat', 'math'];
+/**
+ * Modes whose answers can come encrypted: Venice's E2EE only in chat and maths, PayPerQ's sealed
+ * calls in every mode it answers (src/ai/providers.ts). Drawing never.
+ */
+const E2EE_MODES: readonly ModeId[] = ['chat', 'math', 'search', 'tools'];
 
 /** One round of tool calls before an answer: the text the model wrote before asking, its calls, and the answer to each (`results[i]` answers `calls[i]`). */
 export interface ToolTurn {

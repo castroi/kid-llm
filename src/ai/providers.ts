@@ -1,4 +1,5 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { Identity } from 'ehbp';
 import { AI_PROVIDERS, PPQ_PUBLISHED_PCR_URL, type AiProviderId } from './catalog';
 import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, tdMeasurements, wipe, type TdMeasurements } from './e2ee';
 import { dataUrl, sentFileName, type SentFile } from './files';
@@ -741,11 +742,33 @@ const payperq: ProviderAdapter = {
       }),
       signal,
     };
-    const response = await call(fetch, AI_PROVIDERS.payperq.endpoints.chat, init);
+    // Every message goes sealed to the enclave the phone has just checked, as PayPerQ means a
+    // browser to send (its README, "EHBP: why a second layer still exists"): a page can't see
+    // which certificate its connection used, so only a key from the AWS-signed attestation
+    // keeps PayPerQ's other servers out. A check that doesn't pass sends nothing of hers.
+    const enclave = await checkPpqEnclave({ signal, fetch, now: Date.now() });
+    if (enclave.sealTo === null) throw new AiError('not-verified', `PayPerQ's enclave, ${enclave.failed?.step ?? 'key'}: ${enclave.failed?.why ?? 'no key to seal to'}`);
+    const url = AI_PROVIDERS.payperq.endpoints.chat;
+    const identity = await Identity.fromPublicKeyHex(enclave.sealTo);
+    const { request: sealed, context } = await identity.encryptRequestWithContext(new Request(url, { method: 'POST', headers: init.headers, body: init.body }));
+    const encapsulated = sealed.headers.get('Ehbp-Encapsulated-Key');
+    if (!context || !encapsulated) throw new AiError('not-verified', 'the message could not be sealed');
+    const body = new Uint8Array(await sealed.arrayBuffer());
+    const response = await call(fetch, url, { ...init, headers: { ...headers(apiKey, true), 'Ehbp-Encapsulated-Key': encapsulated }, body });
+    // A refusal (no key, no credit) comes back unsealed, as PayPerQ sends errors.
     if (!response.ok) throw await failure(response, apiKey);
-    // The receipt rides as a comment line before the answer; a reader for this call only.
+    // An answer that isn't sealed to this request was not written by the enclave that opened it.
+    if (!response.headers.get('Ehbp-Response-Nonce')) throw new AiError('not-verified', 'the answer came back unsealed');
+    let opened: Response;
+    try {
+      opened = await identity.decryptResponseWithContext(response, context);
+    } catch {
+      throw new AiError('not-verified', 'the answer could not be opened');
+    }
+    chat.onEncrypted?.();
+    // The receipt rides as a comment line before the answer, inside the seal; a reader for this call only.
     const onReceipt = chat.onReceipt;
-    return readChatStream(response, chat, undefined, onReceipt ? receiptReader(onReceipt) : undefined);
+    return readChatStream(opened, chat, undefined, onReceipt ? receiptReader(onReceipt) : undefined);
   },
   async generateImage() {
     // modelFor never gives a drawing model for PayPerQ; this is the last line of that rule.

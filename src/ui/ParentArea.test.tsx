@@ -435,6 +435,8 @@ describe('the settings', () => {
   it("says PayPerQ's receipt is shown in a parent's own use, and is PayPerQ's word", async () => {
     await openSettings();
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
+    expect(await screen.findByText(/לפני כל הודעה ל-PayPerQ האפליקציה בודקת בטלפון את הסביבה המוגנת של PayPerQ/)).toHaveTextContent('אם הבדיקה לא עוברת, ההודעה לא נשלחת בכלל.');
+    expect(screen.getByText(/לפני כל הודעה ל-PayPerQ/)).toHaveTextContent('בתוך הסביבה ההודעה נפתחת ועוברת לספק של המודל, שרואה אותה');
     expect(await screen.findByText(/במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה/)).toHaveTextContent('האפליקציה עוד לא בודקת גם את הקבלה, ולא קושרת אותה דווקא לתשובה שלה, אז גם היא המילה של PayPerQ. הקבלה לא נכנסת לגיבוי.');
   });
 
