@@ -237,6 +237,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
   const [keyText, setKeyText] = useState('');
   const [keySaved, setKeySaved] = useState(() => parent.hasApiKey(draft.provider));
   const [check, setCheck] = useState<Check>({ state: 'idle' });
+  // Read once as the area opens: kept in memory only, so they are gone once the app was closed.
+  const [sendProblems] = useState(() => parent.recentSendProblems());
   // Only the newest check's answer is shown: a check started for one provider never answers for another.
   const checkRequest = useRef(0);
   // What changing the provider did to the model choices, until the next change or save.
@@ -515,6 +517,18 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
               </button>
             )}
           </div>
+          {sendProblems.length > 0 && (
+            <div className="field">
+              <p className="hint">למה הודעות לא נשלחו לאחרונה, מהחדשה לישנה (נשמר רק עד שהאפליקציה נסגרת; היא רואה רק "משהו לא עובד"):</p>
+              <ul>
+                {sendProblems.map((text, index) => (
+                  <li key={index} className="hint detail" dir="ltr">
+                    {text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="status" role="status">
             {check.state === 'checking' && <p>בודק...</p>}
             {check.state === 'ok' && <p>החיבור תקין.{check.note ? ` ${check.note}` : ''}</p>}
@@ -561,7 +575,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
                     התגיות הן של PayPerQ. Private: הספק של המודל לא שומר דבר (ZDR). Anonymized: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: מודל <bdi dir="ltr">private/*</bdi> שרץ בסביבה מוגנת בחומרה של Tinfoil. סימון Uncensored נקבע רק לפי שם המודל, כי PayPerQ לא מסמנת מודלים כאלה. המחיר הוא בדולרים (USD) למיליון טוקנים.
                   </p>
                   <p className="hint warning">
-                    לפי PayPerQ, כל הודעה נפתחת אצלה רק בתוך סביבה מוגנת (AWS Nitro) ולא בשרתים שלה, ובמודלים <bdi dir="ltr">private/*</bdi> גם הספק של המודל לא רואה אותה. האפליקציה לא בודקת את זה, ולכן זו הבטחה של PayPerQ. עם PayPerQ אין E2EE של האפליקציה. עם כל תשובה PayPerQ שולחת קבלה שאומרת לאן ההודעה נשלחה; במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה. האפליקציה עוד לא בודקת גם את הקבלה, ולא קושרת אותה דווקא לתשובה שלה, אז גם היא המילה של PayPerQ. הקבלה לא נכנסת לגיבוי.
+                    לפני כל הודעה ל-PayPerQ האפליקציה בודקת בטלפון את הסביבה המוגנת של PayPerQ (AWS Nitro): ש-AWS חתמה על הדוח שלה, שהוא נעשה עכשיו, ושטביעת האצבע של הקוד שלה נמצאת ברשימה ש-PayPerQ מפרסמת. ההודעה נשלחת מוצפנת למפתח שבדוח, כך שלפי התכנון של PayPerQ רק הסביבה הזאת יכולה לפתוח אותה ולא השרתים האחרים של PayPerQ, והתשובה חוזרת מוצפנת; תשובה שנקטעה בדרך לא נחשבת שלמה: מה שהגיע ממנה נשמר ומסומן "התשובה נקטעה". המפתח של ההורים עובר בכותרת של הבקשה ולא מוצפן בדרך הזו. אם הבדיקה לא עוברת, ההודעה לא נשלחת בכלל. בתוך הסביבה ההודעה נפתחת ועוברת לספק של המודל, שרואה אותה; רק במודלים <bdi dir="ltr">private/*</bdi> היא ממשיכה מוצפנת לסביבה מוגנת של Tinfoil, ולפי PayPerQ הסביבה שלה בודקת את Tinfoil לפני כן. הרשימה של טביעות האצבע היא של PayPerQ, והאפליקציה לא בודקת מי בנה אותה. תשובה שהגיעה כך מסומנת "מוצפן עד PayPerQ", ולא "מוצפן" כמו ב-E2EE של Venice, כי הספק של המודל קורא אותה. עם כל תשובה PayPerQ שולחת קבלה שאומרת לאן ההודעה נשלחה; במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה. האפליקציה עוד לא בודקת גם את הקבלה, ולא קושרת אותה דווקא לתשובה שלה, אז גם היא המילה של PayPerQ. הקבלה לא נכנסת לגיבוי.
                   </p>
                 </>
               ) : (

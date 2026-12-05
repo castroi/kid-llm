@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { checkConnection, checkEnclave, generateImage, listModels, listTools, sendChat } from './ai/send';
 import { App } from './app/App';
 import type { ParentServices } from './app/parentServices';
+import { noteSendProblem, recentSendProblems } from './app/sendProblems';
 import { noteToolProblems, recentToolProblems } from './app/toolProblems';
 import type { Services } from './app/useChat';
 import type { UpdateServices } from './app/useUpdateCheck';
@@ -87,6 +88,7 @@ function browserServices(store: ChatStore | null): Services {
     sendChat,
     checkEnclave: (provider, model, apiKey, signal) => checkEnclave(provider, model, apiKey, { signal }),
     noteToolProblems,
+    noteSendProblem,
     prepareAttachment: (file, smaller) => prepareAttachment(file, encodeImage, smaller),
     generateImage,
     sentToday: () => sentToday(Date.now()),
@@ -115,6 +117,7 @@ function browserParentServices(store: ChatStore | null): ParentServices {
     listModels: (provider, typedKey) => listModels(provider, typedKey.trim() || loadApiKey(provider)),
     listTools: (url, token) => listTools(url, token),
     recentToolProblems: () => recentToolProblems(),
+    recentSendProblems: () => recentSendProblems(),
     hasSetup: () => hasSetup(),
     forgetSetup: () => forgetSetup(),
     hasPin: () => hasPin(),

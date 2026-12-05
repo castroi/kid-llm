@@ -41,12 +41,19 @@ export interface StoredMessage {
    */
   toolTurns?: ToolTurn[];
   /**
-   * The answer came end-to-end encrypted: the app checked the enclave's attestation on the phone
-   * before the call left (src/ai/providers.ts), and decrypted every piece. Set when that check
-   * passed, never guessed afterwards; absent on every other answer and on answers kept before
-   * this was. Only chat and maths answers can carry it. Shown under the answer; never sent.
+   * The answer came end-to-end encrypted by Venice's E2EE: the app checked the model's enclave on
+   * the phone before the call left (src/ai/providers.ts), and decrypted every piece. Set when
+   * that check passed, never guessed afterwards; absent on every other answer and on answers kept
+   * before this was. Only chat and maths answers. Shown under the answer ("מוצפן"); never sent.
    */
   e2ee?: true;
+  /**
+   * The answer came sealed to PayPerQ's enclave (EHBP), after the app checked that enclave on the
+   * phone: PayPerQ's other servers couldn't read it, but the enclave forwards it to the model's
+   * provider, which does. Kept apart from `e2ee` so the two are never shown as the same thing.
+   * Any mode but drawing. Shown under the answer ("מוצפן עד PayPerQ"); never sent.
+   */
+  ppqSealed?: true;
   /**
    * PayPerQ's routing receipt for this answer, as PayPerQ wrote it (src/ai/ppqReceipt.ts): where
    * PayPerQ says the call went. Unchecked, so PayPerQ's word; shown only to a parent, never sent.
@@ -55,8 +62,10 @@ export interface StoredMessage {
   ppqReceipt?: PpqReceipt;
 }
 
-/** Modes whose answers can come end-to-end encrypted: search, drawing and tools never do. */
+/** Modes whose answers can come end-to-end encrypted by Venice: search, drawing and tools never do. */
 const E2EE_MODES: readonly ModeId[] = ['chat', 'math'];
+/** Modes whose answers can come sealed to PayPerQ's enclave: every mode PayPerQ answers. */
+const PPQ_SEALED_MODES: readonly ModeId[] = ['chat', 'math', 'search', 'tools'];
 
 /** One round of tool calls before an answer: the text the model wrote before asking, its calls, and the answer to each (`results[i]` answers `calls[i]`). */
 export interface ToolTurn {
@@ -345,6 +354,7 @@ export function sanitizeChat(raw: unknown): Chat | null {
     if (toolTurns.length > 0) message.toolTurns = toolTurns;
     // Only the exact mark, on an answer in a mode that can be encrypted.
     if (m.e2ee === true && m.role === 'assistant' && E2EE_MODES.includes(message.mode)) message.e2ee = true;
+    if (m.ppqSealed === true && m.role === 'assistant' && PPQ_SEALED_MODES.includes(message.mode)) message.ppqSealed = true;
     const receipt = m.role === 'assistant' ? sanitizeReceipt(m.ppqReceipt) : null;
     if (receipt) message.ppqReceipt = receipt;
     messages.push(message);

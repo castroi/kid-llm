@@ -31,6 +31,8 @@ export interface FakePhone {
   toolsAskedWith: { url: string; token: string }[];
   /** Why tool calls failed lately, newest first. */
   toolProblems: string[];
+  /** Why her messages failed lately, newest first. */
+  sendProblems: string[];
   /** How many chats the phone holds for a backup. */
   chats: number;
   /** Every backup that was handed over, in order. */
@@ -64,6 +66,7 @@ export function fakeParent(initial: Partial<FakePhone> = {}, check: () => Promis
     toolLists: {},
     toolsAskedWith: [],
     toolProblems: [],
+    sendProblems: [],
     chats: 2,
     handed: [],
     handOver: 'shared',
@@ -102,6 +105,7 @@ export function fakeParent(initial: Partial<FakePhone> = {}, check: () => Promis
       return tools;
     },
     recentToolProblems: () => phone.toolProblems,
+    recentSendProblems: () => phone.sendProblems,
     hasSetup: () => phone.apiKey !== '' || JSON.stringify(phone.settings) !== JSON.stringify(DEFAULT_SETTINGS),
     forgetSetup: () => {
       if (phone.refuses) return false;

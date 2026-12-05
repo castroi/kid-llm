@@ -208,13 +208,14 @@ export async function readBackup(file: BackupSource, onRecord: (chat: Chat | nul
  * encrypted mark nor a PayPerQ receipt; only this phone keeps them, from the call itself.
  */
 function withoutPhoneMarks(chat: Chat | null): Chat | null {
-  if (!chat || !chat.messages.some((m) => m.e2ee || m.ppqReceipt)) return chat;
+  if (!chat || !chat.messages.some((m) => m.e2ee || m.ppqSealed || m.ppqReceipt)) return chat;
   return {
     ...chat,
     messages: chat.messages.map((m) => {
-      if (!m.e2ee && !m.ppqReceipt) return m;
+      if (!m.e2ee && !m.ppqSealed && !m.ppqReceipt) return m;
       const copy = { ...m };
       delete copy.e2ee;
+      delete copy.ppqSealed;
       delete copy.ppqReceipt;
       return copy;
     }),

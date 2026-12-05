@@ -1,4 +1,5 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { EhbpError, Identity } from 'ehbp';
 import { AI_PROVIDERS, PPQ_PUBLISHED_PCR_URL, type AiProviderId } from './catalog';
 import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, tdMeasurements, wipe, type TdMeasurements } from './e2ee';
 import { dataUrl, sentFileName, type SentFile } from './files';
@@ -98,7 +99,7 @@ export interface ChatCall {
    * E2EE only: called once, when the enclave's attestation passed every check and the call is
    * about to leave encrypted. Every piece given to onDelta after it was decrypted from the enclave.
    */
-  onEncrypted?: () => void;
+  onEncrypted?: (kind: EncryptedKind) => void;
   /**
    * PayPerQ only: called with the routing receipt PayPerQ put in the stream (src/ai/ppqReceipt.ts),
    * and again when its signature line comes. PayPerQ's word: the app checks neither.
@@ -283,7 +284,13 @@ interface StreamChunk {
  * Reads a streamed chat answer in the OpenAI-compatible format: one JSON chunk per
  * "data:" line with the next piece of text, then "data: [DONE]".
  */
-async function readChatStream(response: Response, { apiKey, signal, webSearch, onDelta, onAlive }: ChatCall, decrypt?: (content: string) => string, onComment?: (comment: string) => void): Promise<ChatResult> {
+/**
+ * `sealed`: the answer came through an EHBP seal (PayPerQ). EHBP 0.2 doesn't mark the end of a
+ * sealed body, so a host can cut it between frames and the rest reads as a shorter answer: such
+ * an answer must end the way a whole one does (`[DONE]` or a finish reason, inside the seal), and
+ * a frame that doesn't open is a seal that failed, never a cut connection.
+ */
+async function readChatStream(response: Response, { apiKey, signal, webSearch, onDelta, onAlive }: ChatCall, decrypt?: (content: string) => string, onComment?: (comment: string) => void, sealed = false): Promise<ChatResult> {
   if (!response.body) throw new AiError('bad-response', 'no answer body');
   let text = '';
   let finishReason: string | null = null;
@@ -292,12 +299,16 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
   const calls: ToolCall[] = [];
   // An exception from the screen's own code is not a network failure; it passes through as it is.
   const fromCaller: { thrown: boolean; error?: unknown } = { thrown: false };
+  let done = false;
   try {
     for await (const data of sseData(response.body, signal, onComment)) {
       // After her stop (or a timeout) nothing more is written, even if a whole line was already waiting.
       if (signal.aborted) break;
       onAlive();
-      if (data === '[DONE]') break;
+      if (data === '[DONE]') {
+        done = true;
+        break;
+      }
       let chunk: StreamChunk | null;
       try {
         chunk = JSON.parse(data) as StreamChunk | null;
@@ -328,9 +339,12 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
     }
     // A stop or a timeout ends the stream quietly (sse.ts); say so, for send.ts to name it.
     if (signal.aborted) throw new DOMException('The answer was stopped', 'AbortError');
+    // An empty reason says nothing: only `[DONE]` or a named reason ends a sealed answer.
+    if (sealed && !done && !finishReason) throw new AiError('not-verified', 'the sealed answer ended before its end');
   } catch (err) {
     if (err instanceof AiError || signal.aborted || (fromCaller.thrown && fromCaller.error === err)) throw err;
     if (err instanceof LineTooLongError) throw new AiError('bad-response', 'line too long');
+    if (sealed && (err instanceof EhbpError || err instanceof SealedFrameError)) throw new AiError('not-verified', 'the answer could not be opened');
     throw new AiError('network', errorName(err));
   }
   const toolCalls = calls.filter((c) => c.name !== '');
@@ -586,7 +600,7 @@ async function streamChatE2ee(chat: ChatCall): Promise<ChatResult> {
     const problem = encryptedRequestProblem(sentHeaders, sent);
     if (problem) throw new AiError('bad-request', problem);
     // Only now: the attestation passed and nothing in the call is plain. The answer is marked as encrypted.
-    chat.onEncrypted?.();
+    chat.onEncrypted?.('venice-e2ee');
     const init: RequestInit = {
       method: 'POST',
       headers: sentHeaders,
@@ -741,11 +755,34 @@ const payperq: ProviderAdapter = {
       }),
       signal,
     };
-    const response = await call(fetch, AI_PROVIDERS.payperq.endpoints.chat, init);
+    // Every message goes sealed to the enclave the phone has just checked, as PayPerQ means a
+    // browser to send (its README, "EHBP: why a second layer still exists"): a page can't see
+    // which certificate its connection used, so only a key from the AWS-signed attestation
+    // keeps PayPerQ's other servers out. A check that doesn't pass sends nothing of hers.
+    const enclave = await checkPpqEnclave({ signal, fetch, now: Date.now() });
+    if (enclave.sealTo === null) throw new AiError('not-verified', `PayPerQ's enclave, ${enclave.failed?.step ?? 'key'}: ${enclave.failed?.why ?? 'no key to seal to'}`);
+    const url = AI_PROVIDERS.payperq.endpoints.chat;
+    const identity = await Identity.fromPublicKeyHex(enclave.sealTo);
+    const { request: sealed, context } = await identity.encryptRequestWithContext(new Request(url, { method: 'POST', headers: init.headers, body: init.body }));
+    const encapsulated = sealed.headers.get('Ehbp-Encapsulated-Key');
+    if (!context || !encapsulated) throw new AiError('not-verified', 'the message could not be sealed');
+    const body = new Uint8Array(await sealed.arrayBuffer());
+    const response = await call(fetch, url, { ...init, headers: { ...headers(apiKey, true), 'Ehbp-Encapsulated-Key': encapsulated }, body });
+    // A refusal (no key, no credit) comes back unsealed, as PayPerQ sends errors.
     if (!response.ok) throw await failure(response, apiKey);
-    // The receipt rides as a comment line before the answer; a reader for this call only.
+    // An answer that isn't sealed to this request was not written by the enclave that opened it.
+    if (!response.headers.get('Ehbp-Response-Nonce')) throw new AiError('not-verified', 'the answer came back unsealed');
+    let opened: Response;
+    try {
+      // Frames are checked for size before ehbp gathers them (`limitFrames`).
+      opened = await identity.decryptResponseWithContext(new Response(response.body ? limitFrames(response.body) : null, { status: response.status, headers: response.headers }), context);
+    } catch {
+      throw new AiError('not-verified', 'the answer could not be opened');
+    }
+    chat.onEncrypted?.('ppq-enclave');
+    // The receipt rides as a comment line before the answer, inside the seal; a reader for this call only.
     const onReceipt = chat.onReceipt;
-    return readChatStream(response, chat, undefined, onReceipt ? receiptReader(onReceipt) : undefined);
+    return readChatStream(opened, chat, undefined, onReceipt ? receiptReader(onReceipt) : undefined, true);
   },
   async generateImage() {
     // modelFor never gives a drawing model for PayPerQ; this is the last line of that rule.
@@ -762,6 +799,45 @@ const payperq: ProviderAdapter = {
     return ppqModels(signal, fetch);
   },
 };
+
+/** How an answer came encrypted: Venice's E2EE to the model's own enclave, or sealed to PayPerQ's enclave, which forwards it to the model's provider. */
+export type EncryptedKind = 'venice-e2ee' | 'ppq-enclave';
+
+/** Far larger than any frame of a streamed answer (a few words each); a longer one is refused before it is gathered. */
+export const MAX_SEALED_FRAME_BYTES = 1024 * 1024;
+
+class SealedFrameError extends Error {}
+
+/**
+ * Passes a sealed EHBP body on unchanged, checking each frame's length prefix (`[u32 BE len]`)
+ * as it goes: ehbp 0.2 gathers a whole frame before opening it, whatever length it claims, so a
+ * hostile host could make it hold any amount. A frame claiming more than the limit ends the answer.
+ */
+function limitFrames(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  let header: number[] = [];
+  let remaining = 0;
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        for (let i = 0; i < chunk.length; ) {
+          if (remaining > 0) {
+            const take = Math.min(remaining, chunk.length - i);
+            remaining -= take;
+            i += take;
+            continue;
+          }
+          header.push(chunk[i++]);
+          if (header.length === 4) {
+            remaining = ((header[0] << 24) | (header[1] << 16) | (header[2] << 8) | header[3]) >>> 0;
+            header = [];
+            if (remaining > MAX_SEALED_FRAME_BYTES) throw new SealedFrameError('a sealed frame too long');
+          }
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+}
 
 /** Far larger than PayPerQ's attestation answer (a few kilobytes of base64) or its published list. */
 export const MAX_PPQ_ATTESTATION_CHARS = 64 * 1024;

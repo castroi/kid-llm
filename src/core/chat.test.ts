@@ -157,7 +157,15 @@ describe('sanitizeChat', () => {
     for (const bad of ['', 'two words', 'שם', 'a\u202eb', 'x'.repeat(201), 7, null, {}]) expect(withAnswer(bad)?.messages[1]).not.toHaveProperty('model');
   });
 
-  it('keeps the encrypted mark only as exactly that mark, on a chat or maths answer', () => {
+  it("keeps PayPerQ's sealed mark only as exactly that mark, on an answer in any mode but drawing", () => {
+    const withSeal = (ppqSealed: unknown, role: 'user' | 'assistant' = 'assistant', mode: ModeId = 'search') => sanitizeChat({ ...good, messages: [...good.messages, { ...message(role, '4', { mode }), ppqSealed }] })?.messages[1];
+    for (const mode of ['chat', 'math', 'search', 'tools'] as const) expect(withSeal(true, 'assistant', mode)?.ppqSealed).toBe(true);
+    expect(withSeal(true, 'assistant', 'draw')).not.toHaveProperty('ppqSealed');
+    expect(withSeal(true, 'user')).not.toHaveProperty('ppqSealed');
+    for (const bad of [false, 'true', 1, null]) expect(withSeal(bad)).not.toHaveProperty('ppqSealed');
+  });
+
+  it('keeps the encrypted mark only as exactly that mark, on an answer in a mode that can be encrypted', () => {
     const withMark = (e2ee: unknown, role: 'user' | 'assistant' = 'assistant', mode: ModeId = 'math') => sanitizeChat({ ...good, messages: [...good.messages, { ...message(role, '4', { mode }), e2ee }] })?.messages[1];
     expect(withMark(true)?.e2ee).toBe(true);
     expect(withMark(true, 'assistant', 'chat')?.e2ee).toBe(true);

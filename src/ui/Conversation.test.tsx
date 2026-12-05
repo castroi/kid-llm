@@ -56,6 +56,11 @@ describe('the encrypted mark under an answer', () => {
     expect(meta().textContent).toBe('חשבון · e2ee-model · מוצפן · כותבת עכשיו');
   });
 
+  it("says \"מוצפן עד PayPerQ\" on an answer sealed to PayPerQ's enclave, never just \"מוצפן\"", () => {
+    render(<Conversation messages={[hers, answer({ ppqSealed: true, model: 'openai/gpt' })]} writing={false} onRetry={() => undefined} copyText={async () => undefined} />);
+    expect(meta().textContent).toMatch(/^חשבון · openai\/gpt · מוצפן עד PayPerQ · /);
+  });
+
   it('shows nothing on any other answer, also one kept before there was a mark', () => {
     render(<Conversation messages={[hers, answer({})]} writing={false} onRetry={() => undefined} copyText={async () => undefined} />);
     expect(screen.queryByText('מוצפן')).not.toBeInTheDocument();

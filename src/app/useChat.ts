@@ -25,6 +25,8 @@ export interface Services {
    * there is no such check; then the panel is not offered.
    */
   checkEnclave?: (provider: AiProviderId, model: string, apiKey: string, signal: AbortSignal) => Promise<EnclaveReport>;
+  /** Keeps why a message failed (reason and detail), for the parent area: in memory only (src/app/sendProblems.ts). */
+  noteSendProblem?: (problem: string) => void;
   /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */
   noteToolProblems?: (problems: readonly string[]) => void;
   /**
@@ -197,6 +199,8 @@ export function useChat(services: Services): ChatController {
       let toolTurns: ToolTurn[] | undefined;
       // Set only by the E2EE path, once the attestation passed and the call left encrypted.
       let e2ee = false;
+      // Set only by PayPerQ's path, once its enclave was checked and the answer opened from its seal.
+      let ppqSealed = false;
       // What PayPerQ said about where the call went (unchecked); in the tools mode, the newest that came.
       let receipt: PpqReceipt | undefined;
       // If she moved to another chat meanwhile, this one keeps being written in the background only.
@@ -205,7 +209,7 @@ export function useChat(services: Services): ChatController {
         if (shown.current.id === next.id) show(next);
       };
       const write = (state?: StoredMessage['state']) =>
-        put(withUpdatedMessage(current, { ...reply, text, ...(image ? { image } : {}), ...(sources ? { sources } : {}), ...(toolTurns ? { toolTurns } : {}), ...(e2ee ? { e2ee: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), ...(state ? { state } : {}) }));
+        put(withUpdatedMessage(current, { ...reply, text, ...(image ? { image } : {}), ...(sources ? { sources } : {}), ...(toolTurns ? { toolTurns } : {}), ...(e2ee ? { e2ee: true as const } : {}), ...(ppqSealed ? { ppqSealed: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), ...(state ? { state } : {}) }));
       // Nothing new was written: the empty answer goes, and an answer this call was meant to replace comes back.
       const drop = () => put({ ...current, messages: [...base.messages, ...replaced] });
 
@@ -224,7 +228,7 @@ export function useChat(services: Services): ChatController {
         // Written only by the side the chat belongs to (see `keep`): not even half of what a
         // parent adds to one of her chats reaches the phone.
         if (text === '' || !services.store || (current.parentUse === true) !== (settings.parentUse === true)) return;
-        void services.store.update(withUpdatedMessage(current, { ...reply, text, ...(e2ee ? { e2ee: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), state: 'failed' })).catch(() => undefined);
+        void services.store.update(withUpdatedMessage(current, { ...reply, text, ...(e2ee ? { e2ee: true as const } : {}), ...(ppqSealed ? { ppqSealed: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), state: 'failed' })).catch(() => undefined);
       };
       onHide.current = saveWritten;
       let cut: Cut | null = null;
@@ -256,8 +260,9 @@ export function useChat(services: Services): ChatController {
             // By the provider's tag saved with the choice; send.ts leaves it off for a search or a file.
             ...(isE2ee(model, settings) ? { e2ee: true } : {}),
             signal: controller.signal,
-            onEncrypted: () => {
-              e2ee = true;
+            onEncrypted: (kind) => {
+              if (kind === 'venice-e2ee') e2ee = true;
+              else ppqSealed = true;
             },
             onReceipt: (given) => {
               receipt = given;
@@ -285,6 +290,8 @@ export function useChat(services: Services): ChatController {
       } catch (err) {
         // Anything unexpected is shown like a broken answer; the provider's own text never reaches her.
         const reason: AiErrorReason = err instanceof AiError ? err.reason : 'bad-response';
+        // For the parent area: what failed, with the detail she never sees (kept in memory only).
+        if (reason !== 'cancelled') services.noteSendProblem?.(err instanceof AiError && err.detail ? `${reason}: ${err.detail}` : reason);
         if (reason === 'cancelled') {
           if (text) write('stopped');
           else drop();

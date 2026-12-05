@@ -99,18 +99,20 @@ function ModelName({ model }: { model?: string }) {
 }
 
 /**
- * After the model's name, on an answer that came end-to-end encrypted after the app checked the
- * enclave itself. Muted like the rest of the line: it says what happened then, not a live check.
- * Nothing on any other answer, also none on answers kept before this was.
+ * After the model's name, on an answer that came encrypted after the app checked the enclave
+ * itself: "מוצפן" for Venice's E2EE (to the model's own enclave), "מוצפן עד PayPerQ" for an
+ * answer sealed to PayPerQ's enclave, which forwards it to the model's provider. Muted like the
+ * rest of the line: it says what happened then, not a live check. Nothing on any other answer.
  */
 function EncryptedMark({ message }: { message: StoredMessage }) {
-  if (message.e2ee !== true) return null;
+  const text = message.e2ee === true ? 'מוצפן' : message.ppqSealed === true ? 'מוצפן עד PayPerQ' : null;
+  if (text === null) return null;
   return (
     <>
       {' · '}
       <span className="encrypted-mark">
         <LockIcon size={14} />
-        מוצפן
+        {text}
       </span>
     </>
   );

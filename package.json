@@ -19,6 +19,9 @@
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
+    "@panva/hpke-noble": "1.1.9",
+    "ehbp": "0.2.0",
+    "hpke": "1.1.10",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

@@ -1,9 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { AI_PROVIDERS, allEndpoints, canCheckKey, canDraw, modelsNeedKey } from './catalog';
+import { fakePpq } from '../test/ppqEnclave';
+import { AI_PROVIDERS, allEndpoints, canCheckKey, canDraw, modelsNeedKey, PPQ_PUBLISHED_PCR_URL } from './catalog';
 import { alwaysSearches, isRouterModel, modelsFor, sanitizePpqModels } from './models';
-import { AiError, MAX_MODELS_BODY_CHARS, SAFE_FETCH, type FetchLike } from './providers';
+import { AiError, MAX_MODELS_BODY_CHARS, MAX_SEALED_FRAME_BYTES, SAFE_FETCH, type FetchLike } from './providers';
 import { checkConnection, generateImage, listModels, sendChat, type ChatRequest } from './send';
+
+// AWS's root is replaced by a test root for this file, so the fake enclave's attestation can be signed "by AWS".
+vi.mock('./awsRoot', async (original) => ({ ...(await original<typeof import('./awsRoot')>()), AWS_NITRO_ROOT_DER_BASE64: (await import('../test/nitro')).TEST_ROOT_BASE64 }));
 
 const KEY = 'sk-ppq-secret';
 const CHAT = AI_PROVIDERS.payperq.endpoints.chat;
@@ -60,23 +64,92 @@ describe('PayPerQ in the catalog', () => {
 });
 
 describe('PayPerQ chat', () => {
-  it('streams an answer from its chat endpoint with the key, and none of Venice’s fields', async () => {
-    const { fetch, calls } = fetchOnce(200, sse([text('שלום'), text(' לך', 'stop')]));
+  it('checks the enclave, then sends the message sealed to its key, with the key and none of Venice’s fields', async () => {
+    const ppq = await fakePpq({ answer: sse([text('שלום'), text(' לך', 'stop')]) });
     const pieces: string[] = [];
-    const answer = await sendChat(request(fetch, { onDelta: (piece) => pieces.push(piece) }));
+    const answer = await sendChat(request(ppq.fetch, { onDelta: (piece) => pieces.push(piece) }));
     expect(answer.text).toBe('שלום לך');
     expect(pieces).toEqual(['שלום', ' לך']);
-    expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe(CHAT);
-    expect(calls[0].init).toMatchObject({ method: 'POST', ...SAFE_FETCH });
-    expect(calls[0].init.headers).toEqual({ Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' });
-    const body = JSON.parse(String(calls[0].init.body)) as Record<string, unknown>;
+    // The attestation and the published list first, then the chat call.
+    expect(ppq.urls.map((url) => url.split('?')[0]).slice(0, 2).sort()).toEqual([AI_PROVIDERS.payperq.endpoints.attestation, PPQ_PUBLISHED_PCR_URL].sort());
+    expect(ppq.urls.at(-1)).toBe(CHAT);
+    expect(ppq.chats).toHaveLength(1);
+    const [call] = ppq.chats;
+    expect(call.headers).toEqual({ authorization: `Bearer ${KEY}`, 'content-type': 'application/json', 'ehbp-encapsulated-key': expect.stringMatching(/^[0-9a-f]{64}$/) });
+    // Nothing of hers in the clear on the wire.
+    expect(new TextDecoder().decode(call.sent)).not.toContain('שלום');
+    expect(new TextDecoder().decode(call.sent)).not.toContain('gpt-test');
+    const body = call.body;
     expect(body.model).toBe('openai/gpt-test');
     expect(body.stream).toBe(true);
     expect(body).not.toHaveProperty('venice_parameters');
     expect(body).not.toHaveProperty('plugins');
     expect(body).not.toHaveProperty('tools');
     expect((body.messages as { role: string }[]).map((m) => m.role)).toEqual(['system', 'user']);
+  });
+
+  it('says the answer came sealed to PayPerQ’s enclave, never as Venice’s E2EE, only once it was opened', async () => {
+    const onEncrypted = vi.fn();
+    await sendChat(request((await fakePpq()).fetch, { onEncrypted }));
+    expect(onEncrypted).toHaveBeenCalledTimes(1);
+    expect(onEncrypted).toHaveBeenCalledWith('ppq-enclave');
+  });
+
+  it('refuses a sealed answer cut short, between frames or inside one: a cut answer is never taken as whole', async () => {
+    for (const cut of ['between frames', 'inside a frame'] as const) {
+      const err = await reasonOf(sendChat(request((await fakePpq({ cut })).fetch)));
+      expect(err).toMatchObject({ reason: 'not-verified', detail: 'the sealed answer ended before its end' });
+    }
+  });
+
+  it('a sealed answer cut after a whole line still needs its end; one cut after its finish reason is whole', async () => {
+    // Cut after a whole content line, before any end: refused. (The fake seals the answer in two
+    // frames, split at its middle, and leaves out the second.)
+    const noEnd = `data: ${JSON.stringify(text('שלום'))}\n\n`.padEnd(400, ' ') + `data: ${JSON.stringify(text(' לך'))}\n\ndata: [DONE]\n\n`;
+    expect((await reasonOf(sendChat(request((await fakePpq({ answer: noEnd, cut: 'between frames' })).fetch)))).detail).toBe('the sealed answer ended before its end');
+    // The finish reason in the first half: the cut loses only what came after it.
+    const finished = `data: ${JSON.stringify(text('שלום', 'stop'))}\n\n`.padEnd(400, ' ') + `data: ${JSON.stringify({ usage: { total_tokens: 3 } })}\n\ndata: [DONE]\n\n`;
+    expect((await sendChat(request((await fakePpq({ answer: finished, cut: 'between frames' })).fetch))).text).toBe('שלום');
+    // An empty reason ends nothing.
+    const empty = `data: ${JSON.stringify(text('שלום', ''))}\n\n`.padEnd(400, ' ') + `data: [DONE]\n\n`;
+    expect((await reasonOf(sendChat(request((await fakePpq({ answer: empty, cut: 'between frames' })).fetch)))).reason).toBe('not-verified');
+  });
+
+  it('reads a sealed answer that arrives a few bytes at a time, length prefixes split across pieces', async () => {
+    for (const drip of [1, 3, 7]) {
+      expect((await sendChat(request((await fakePpq({ answer: sse([text('שלום'), text(' לך', 'stop')]), drip })).fetch))).text).toBe('שלום לך');
+    }
+    expect((await reasonOf(sendChat(request((await fakePpq({ frameLength: MAX_SEALED_FRAME_BYTES + 1, drip: 2 })).fetch)))).detail).toBe('the answer could not be opened');
+  });
+
+  it('a frame that does not open is a failed seal, not a cut connection (which would be asked again)', async () => {
+    expect(await reasonOf(sendChat(request((await fakePpq({ tamper: true })).fetch)))).toMatchObject({ reason: 'not-verified', detail: 'the answer could not be opened' });
+  });
+
+  it('refuses a response nonce of the wrong length, and a frame claiming more than the limit before it is gathered', async () => {
+    expect((await reasonOf(sendChat(request((await fakePpq({ shortNonce: true })).fetch)))).reason).toBe('not-verified');
+    expect(await reasonOf(sendChat(request((await fakePpq({ frameLength: MAX_SEALED_FRAME_BYTES + 1 })).fetch)))).toMatchObject({ reason: 'not-verified', detail: 'the answer could not be opened' });
+  });
+
+  it('sends nothing of hers when the enclave check does not pass', async () => {
+    const cases = [{ attestation: 503 }, { attestation: { pcr0: new Uint8Array(48).fill(0xbb) } }, { published: 'not json' }, { attestation: { nonce: new Uint8Array(16) } }];
+    for (const options of cases) {
+      const ppq = await fakePpq(options);
+      const onEncrypted = vi.fn();
+      const err = await reasonOf(sendChat(request(ppq.fetch, { onEncrypted })));
+      expect(err.reason).toBe('not-verified');
+      expect(err.detail).toMatch(/^PayPerQ's enclave, /);
+      expect(ppq.chats).toHaveLength(0);
+      expect(ppq.urls).not.toContain(CHAT);
+      expect(onEncrypted).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses an answer that came back unsealed, and shows none of it', async () => {
+    const deltas: string[] = [];
+    const err = await reasonOf(sendChat(request((await fakePpq({ plainAnswer: true })).fetch, { onDelta: (d) => deltas.push(d) })));
+    expect(err).toMatchObject({ reason: 'not-verified', detail: 'the answer came back unsealed' });
+    expect(deltas).toEqual([]);
   });
 
   it('turns on the web plugin in search mode, and keeps the sites the answer came from', async () => {
@@ -86,33 +159,32 @@ describe('PayPerQ chat', () => {
       { type: 'something_else', url: 'https://other.example.org/' },
       { type: 'url_citation', url_citation: { url: 'https://www.example.org/page' } },
     ];
-    const { fetch, calls } = fetchOnce(200, sse([{ choices: [{ delta: { content: 'תשובה', annotations } }] }]));
-    const answer = await sendChat(request(fetch, { webSearch: true }));
-    const body = JSON.parse(String(calls[0].init.body)) as Record<string, unknown>;
-    expect(body.plugins).toEqual([{ id: 'web', max_results: 5 }]);
+    const ppq = await fakePpq({ answer: sse([{ choices: [{ delta: { content: 'תשובה', annotations } }] }]) });
+    const answer = await sendChat(request(ppq.fetch, { webSearch: true }));
+    expect(ppq.chats[0].body.plugins).toEqual([{ id: 'web', max_results: 5 }]);
     expect(answer.sources).toEqual([{ url: 'https://he.wikipedia.org/wiki/x' }, { url: 'https://www.example.org/page' }]);
   });
 
   it('keeps no sources outside search mode', async () => {
     const annotations = [{ type: 'url_citation', url_citation: { url: 'https://he.wikipedia.org/' } }];
-    const { fetch } = fetchOnce(200, sse([{ choices: [{ delta: { content: 'תשובה', annotations } }] }]));
-    expect((await sendChat(request(fetch))).sources).toBeUndefined();
+    const ppq = await fakePpq({ answer: sse([{ choices: [{ delta: { content: 'תשובה', annotations } }] }]) });
+    expect((await sendChat(request(ppq.fetch))).sources).toBeUndefined();
   });
 
   it('refuses an end-to-end encrypted call and sends nothing', async () => {
-    const { fetch, calls } = fetchOnce(200, sse([text('x')]));
-    const err = await reasonOf(sendChat(request(fetch, { e2ee: true })));
+    const ppq = await fakePpq();
+    const err = await reasonOf(sendChat(request(ppq.fetch, { e2ee: true })));
     expect(err.reason).toBe('bad-request');
-    expect(calls).toHaveLength(0);
+    expect(ppq.urls).toHaveLength(0);
   });
 
-  it("hands over PayPerQ's routing receipt from the stream, then that a signature line came, and the answer is unchanged", async () => {
+  it("hands over PayPerQ's routing receipt from inside the sealed answer, then that a signature line came", async () => {
     const receipt = { v: 3, request_id: 'r1', request_id_source: 'enclave', requested_model: 'openai/gpt-test', upstream: 'api.openai.com', route: 'direct', provider: 'openai', upstream_status: 200, served_status: 200, skipped: [], failed: [], upstream_selects_provider: false };
-    const body = [': PPQ.AI PROCESSING\n\n', `: ppq-routing-receipt ${JSON.stringify(receipt)}\r\n\r\n`, ': ppq-routing-receipt-sig {"alg":"ECDSA-SHA256","sig":"x"}\n\n', `data: ${JSON.stringify(text('שלום'))}\n\n`, 'data: [DONE]\n\n'].join('');
+    const answer = [': PPQ.AI PROCESSING\n\n', `: ppq-routing-receipt ${JSON.stringify(receipt)}\r\n\r\n`, ': ppq-routing-receipt-sig {"alg":"ECDSA-SHA256","sig":"x"}\n\n', `data: ${JSON.stringify(text('שלום'))}\n\n`, 'data: [DONE]\n\n'].join('');
     const seen: unknown[] = [];
     const deltas: string[] = [];
-    const answer = await sendChat(request(fetchOnce(200, body).fetch, { onReceipt: (r) => seen.push(r), onDelta: (d) => deltas.push(d) }));
-    expect(answer.text).toBe('שלום');
+    const result = await sendChat(request((await fakePpq({ answer })).fetch, { onReceipt: (r) => seen.push(r), onDelta: (d) => deltas.push(d) }));
+    expect(result.text).toBe('שלום');
     expect(deltas).toEqual(['שלום']);
     expect(seen).toHaveLength(2);
     expect(seen[0]).toMatchObject({ signatureSent: false, fields: { v: 3, upstream: 'api.openai.com', provider: 'openai', request_id_source: 'enclave' } });
@@ -121,14 +193,14 @@ describe('PayPerQ chat', () => {
 
   it('a stream with no receipt, or one it cannot read, hands over none', async () => {
     const onReceipt = vi.fn();
-    await sendChat(request(fetchOnce(200, sse([text('שלום')])).fetch, { onReceipt }));
-    await sendChat(request(fetchOnce(200, `: ppq-routing-receipt {broken\n\n${sse([text('שלום')])}`).fetch, { onReceipt }));
+    await sendChat(request((await fakePpq({ answer: sse([text('שלום')]) })).fetch, { onReceipt }));
+    await sendChat(request((await fakePpq({ answer: `: ppq-routing-receipt {broken\n\n${sse([text('שלום')])}` })).fetch, { onReceipt }));
     expect(onReceipt).not.toHaveBeenCalled();
   });
 
   it('says why a call failed, without the key', async () => {
-    const { fetch } = fetchOnce(402, JSON.stringify({ error: { message: `no credit for ${KEY}` } }));
-    const err = await reasonOf(sendChat(request(fetch)));
+    const ppq = await fakePpq({ status: 402, errorBody: JSON.stringify({ error: { message: `no credit for ${KEY}` } }) });
+    const err = await reasonOf(sendChat(request(ppq.fetch)));
     expect(err.reason).toBe('no-credit');
     expect(err.detail).toBe('402 no credit for ••••');
   });
@@ -268,23 +340,23 @@ describe('PayPerQ: what the review asked for', () => {
 
   it('sends the tools that are on as functions, never tool_choice, and a picture inside the request', async () => {
     const tools = [{ server: 'https://transit.foondy.uk/mcp', token: '', spec: { name: 'next_bus', description: 'Next bus', parameters: { type: 'object', properties: {} } } }];
-    const { fetch, calls } = fetchOnce(200, sse([text('ok')]));
-    await sendChat(request(fetch, { tools }));
-    const body = JSON.parse(String(calls[0].init.body)) as Record<string, unknown>;
+    const ppq = await fakePpq({ answer: sse([text('ok')]) });
+    await sendChat(request(ppq.fetch, { tools }));
+    const body = ppq.chats[0].body;
     expect(body.tools).toEqual([{ type: 'function', function: { name: 'next_bus', description: 'Next bus', parameters: { type: 'object', properties: {} } } }]);
     expect(body).not.toHaveProperty('tool_choice');
 
-    const withPicture = fetchOnce(200, sse([text('a cat')]));
+    const withPicture = await fakePpq({ answer: sse([text('a cat')]) });
     const picture = { kind: 'image' as const, number: 1, bytes: new Uint8Array([0xff, 0xd8, 0xff]).buffer };
     await sendChat(request(withPicture.fetch, { messages: [{ role: 'user', content: 'what is this?', files: [picture] }] }));
-    const sent = JSON.parse(String(withPicture.calls[0].init.body)) as { messages: { content: unknown }[] };
+    const sent = withPicture.chats[0].body as { messages: { content: unknown }[] };
     const parts = sent.messages[sent.messages.length - 1].content as { type: string }[];
     expect(parts.map((part) => part.type)).toEqual(['text', 'text', 'image_url']);
   });
 
   it('ignores annotations that are not citations', async () => {
     const annotations = [null, 'https://he.wikipedia.org/', { type: 'url_citation' }, { type: 'url_citation', url_citation: 'https://he.wikipedia.org/' }, { type: 'url_citation', url_citation: { url: 'https://example.org/' } }];
-    const { fetch } = fetchOnce(200, sse([{ choices: [{ delta: { content: 'x', annotations } }] }, { choices: [{ delta: { content: 'y', annotations: 'not a list' } }] }]));
-    expect((await sendChat(request(fetch, { webSearch: true }))).sources).toEqual([{ url: 'https://example.org/' }]);
+    const ppq = await fakePpq({ answer: sse([{ choices: [{ delta: { content: 'x', annotations } }] }, { choices: [{ delta: { content: 'y', annotations: 'not a list' } }] }]) });
+    expect((await sendChat(request(ppq.fetch, { webSearch: true }))).sources).toEqual([{ url: 'https://example.org/' }]);
   });
 });

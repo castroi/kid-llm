@@ -19,11 +19,22 @@ describe('the CBOR reader', () => {
     expect(decodeCbor(bytes(0xf5))).toBe(true);
   });
 
+  it('reads indefinite arrays and maps, as AWS writes the payload', () => {
+    const map = decodeCbor(bytes(0xbf, 0x61, 0x61, 0x9f, 0x01, 0x02, 0xff, 0x61, 0x62, 0x80, 0xff)) as Map<unknown, unknown>;
+    expect(map.get('a')).toEqual([1, 2]);
+    expect(map.get('b')).toEqual([]);
+    expect(decodeCbor(bytes(0xbf, 0xff))).toEqual(new Map());
+  });
+
   it('refuses what it does not take, rather than guess', () => {
     const bad = [
       bytes(), // nothing
       bytes(0x5f), // an indefinite byte string
-      bytes(0x9f, 0xff), // an indefinite array
+      bytes(0x7f, 0xff), // an indefinite text
+      bytes(0x9f, 0x01), // an indefinite array with no break
+      bytes(0xbf, 0x01, 0xff), // a break where a map's value should be
+      bytes(0xff), // a break with nothing to end
+      bytes(0x81, 0xff), // a break inside a list of known length
       bytes(0x42, 1), // cut short
       bytes(0x01, 0x02), // bytes left over
       bytes(0xf9, 0, 0), // a half-precision float
