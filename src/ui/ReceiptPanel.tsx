@@ -1,6 +1,22 @@
 import { useEffect, useRef } from 'react';
 import { receiptIsForCall, type PpqReceipt, type ReceiptCandidate, type ReceiptFields } from '../ai/ppqReceipt';
-import { CloseIcon } from './icons';
+import { CheckIcon, CloseIcon } from './icons';
+
+/**
+ * The mark column every line has, so the lines' text starts in one place: a ✓ and the hidden
+ * word "עבר" (as in the Venice panel) for a line the app itself showed to be so, which is also
+ * green; nothing for any other.
+ */
+function Mark({ shown = false }: { shown?: boolean }) {
+  return (
+    <>
+      <span className="enclave-mark" aria-hidden="true">
+        {shown && <CheckIcon />}
+      </span>
+      {shown && <span className="visually-hidden">עבר: </span>}
+    </>
+  );
+}
 
 /** What a receipt never says, even once checked: PayPerQ's own list (ppq-enclave-proxy README, "What a receipt does not tell you"). */
 export const RECEIPT_NEVER_SAYS = [
@@ -90,6 +106,7 @@ export function ReceiptPanel({ receipt, sentModel, sealed, manyRequests = false,
             <bdi dir="ltr">{sentModel}</bdi> · PayPerQ
           </p>
         )}
+        {/* Never green: even tied, the summary rests on PayPerQ's code and its list of enclave versions. */}
         <p className="enclave-summary">
           {forCall
             ? 'הקבלה הגיעה בתוך התשובה המוצפנת ומחזירה את המזהה האקראי שהאפליקציה שלחה, אז לפי הקוד של PayPerQ היא נכתבה בתוך הסביבה המוגנת של PayPerQ שהאפליקציה בדקה לפני השליחה. מה שכתוב בה הוא מה שהקוד הזה אומר.'
@@ -101,6 +118,7 @@ export function ReceiptPanel({ receipt, sentModel, sealed, manyRequests = false,
         <h3 className="enclave-heading">מה PayPerQ אומרת</h3>
         <ul className="enclave-list">
           <li data-line="signature">
+            <Mark />
             <span>
               {!receipt.signatureSent
                 ? 'לא הגיעה חתימה על הקבלה.'
@@ -111,6 +129,7 @@ export function ReceiptPanel({ receipt, sentModel, sealed, manyRequests = false,
           </li>
           {fields.upstream && (
             <li data-line="upstream">
+              <Mark />
               <span>
                 לפי PayPerQ, הבקשה נשלחה אל <bdi dir="ltr">{fields.upstream}</bdi>
               </span>
@@ -119,12 +138,14 @@ export function ReceiptPanel({ receipt, sentModel, sealed, manyRequests = false,
           {/* Unless the receipt says plainly it is a direct route: anything missing, broken or contradictory keeps the warning. */}
           {!(fields.upstream_selects_provider === false && fields.route === 'direct' && fields.provider !== 'openrouter') && (
             <li data-line="openrouter">
+              <Mark />
               <span>לפי התיעוד של PayPerQ, במסלול של OpenRouter, OpenRouter בוחרת את הספק בעצמה, והקבלה לא אומרת איזה ספק.</span>
             </li>
           )}
           {/* Only from version 3: before it, requested_model held PayPerQ's own id, so it never matched. */}
           {fields.v >= 3 && fields.requested_model && sentModel && (
-            <li data-line="requested-model">
+            <li data-line="requested-model" className={forCall && fields.requested_model === sentModel ? 'ok' : undefined}>
+              <Mark shown={forCall && fields.requested_model === sentModel} />
               <span>
                 {fields.requested_model === sentModel ? (
                   forCall ? (
@@ -141,7 +162,8 @@ export function ReceiptPanel({ receipt, sentModel, sealed, manyRequests = false,
             </li>
           )}
           {forCall ? (
-            <li data-line="tied">
+            <li data-line="tied" className="ok">
+              <Mark shown />
               <span>
                 {manyRequests
                   ? 'מזהה הבקשה בקבלה (request_id) הוא המזהה האקראי שהאפליקציה שלחה עם אחת הבקשות של התשובה הזו (x-request-id). התשובה נכתבה במצב הכלים, שבו היא יכולה להישלח בכמה בקשות, אז הקבלה נכתבה לאחת מהן, לא בהכרח לזו שכתבה את הטקסט האחרון.'
@@ -150,14 +172,17 @@ export function ReceiptPanel({ receipt, sentModel, sealed, manyRequests = false,
             </li>
           ) : receipt.sentRequestId === undefined ? (
             <li data-line="not-tied">
+              <Mark />
               <span>התשובה הזו נשלחה בלי מזהה בקשה משלה (x-request-id), אז אין דרך לקשור את הקבלה דווקא לתשובה הזו.</span>
             </li>
           ) : !sealed ? (
             <li data-line="not-tied">
+              <Mark />
               <span>התשובה הזו לא הגיעה מוצפנת, אז מזהה הבקשה בקבלה לא קושר אותה דווקא לתשובה הזו.</span>
             </li>
           ) : (
             <li data-line="not-tied">
+              <Mark />
               <span>
                 מזהה הבקשה בקבלה (request_id) הוא לא המזהה שהאפליקציה שלחה (<bdi dir="ltr">{receipt.sentRequestId}</bdi>), אז אין לדעת אם הקבלה היא של התשובה הזו.
               </span>

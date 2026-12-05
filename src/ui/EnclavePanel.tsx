@@ -6,6 +6,12 @@ import { CheckIcon, CloseIcon, CopyIcon, RetryIcon } from './icons';
  * Each check, in the words the panel uses. One line per `if` in `attest` (src/ai/providers.ts):
  * the panel says nothing that check does not do.
  */
+/**
+ * The steps the phone itself checks: only these are green once they pass. The others are
+ * Venice's word or an unsigned report, so they keep their ✓ in the ordinary text colour.
+ */
+export const SHOWN_BY_THE_PHONE: readonly EnclaveStep[] = ['model-key', 'intel', 'bound'];
+
 export const STEP_TEXT: Record<EnclaveStep, string> = {
   answer: 'Venice ענתה לבקשת הבדיקה',
   'provider-verdict': 'Venice אומרת שהבדיקה שלה עברה (זו המילה של Venice, לא הוכחה)',
@@ -132,7 +138,11 @@ export function EnclavePanel({ model, check, copyText, now, onClose }: EnclavePa
         )}
         {report && (
           <>
-            <p role="status" className={allPassed ? 'enclave-summary' : 'enclave-summary failed'}>
+            <p role="status" className={allPassed ? 'enclave-summary ok' : 'enclave-summary failed'}>
+              {/* Not by colour alone: the green and the red look alike to a colour-blind eye. */}
+              <span className="enclave-mark" aria-hidden="true">
+                {allPassed ? <CheckIcon /> : <CloseIcon />}
+              </span>
               {allPassed ? 'כל הבדיקות שהאפליקציה עושה עברו. כל הודעה מוצפנת למודל הזה עוברת את אותה בדיקה לפני שהיא יוצאת.' : 'בדיקה נכשלה. כשהבדיקה נכשלת, הודעה מוצפנת לא יוצאת בכלל.'}
             </p>
             <h3 className="enclave-heading">מה נבדק עכשיו, בטלפון</h3>
@@ -141,7 +151,7 @@ export function EnclavePanel({ model, check, copyText, now, onClose }: EnclavePa
                 const passed = report.passed.includes(step);
                 const failed = report.failed?.step === step;
                 return (
-                  <li key={step} className={passed ? 'passed' : failed ? 'failed' : 'not-reached'} data-step={step}>
+                  <li key={step} className={passed ? (SHOWN_BY_THE_PHONE.includes(step) ? 'passed ok' : 'passed') : failed ? 'failed' : 'not-reached'} data-step={step}>
                     <span className="enclave-mark" aria-hidden="true">
                       {passed ? <CheckIcon /> : failed ? <CloseIcon /> : '–'}
                     </span>

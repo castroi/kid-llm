@@ -79,6 +79,28 @@ describe("the parent's PayPerQ receipt panel", () => {
     expect(line('tied')).toHaveTextContent('הקבלה נכתבה לאחת מהן, לא בהכרח לזו שכתבה את הטקסט האחרון.');
   });
 
+  it('makes green, with a check mark, only what the app showed: the tie, and a matching model name with it; never the summary, which rests on PayPerQ’s code', () => {
+    openTied();
+    expect(document.querySelector('.enclave-summary')).not.toHaveClass('ok');
+    for (const name of ['tied', 'requested-model']) {
+      expect(line(name)).toHaveClass('ok');
+      expect(line(name)).toHaveTextContent('עבר:');
+    }
+    for (const name of ['signature', 'upstream']) expect(line(name)).not.toHaveClass('ok');
+    expect(document.querySelectorAll('.ok')).toHaveLength(2);
+    // Every line has the mark column, so their text starts in one place.
+    for (const item of document.querySelectorAll('.enclave-list li[data-line]')) expect(item.querySelector('.enclave-mark')).not.toBeNull();
+  });
+
+  it('makes nothing green without the tie, sealed or not, even when the model name matches', () => {
+    for (const render of [() => openTied({ request_id: 'someone-else' }), () => open(), () => open({ sentRequestId: SENT_ID, fields: { request_id: SENT_ID, request_id_source: 'client' } })]) {
+      const { unmount } = render();
+      expect(document.querySelector('.ok')).toBeNull();
+      expect(line('requested-model')).toHaveTextContent('זהה לשם שהאפליקציה שלחה');
+      unmount();
+    }
+  });
+
   it('does not tie it when the id differs, or the enclave made it up, and names the id the app sent', () => {
     for (const fields of [{ request_id: 'someone-else' }, { request_id_source: 'enclave' as const }, { request_id: null }]) {
       const { unmount } = openTied(fields);
