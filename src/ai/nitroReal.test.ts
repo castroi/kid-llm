@@ -23,6 +23,7 @@ describe('a real AWS Nitro document', () => {
     const bytes = Uint8Array.from(atob(AWS_NITRO_DOCUMENT_BASE64), (c) => c.charCodeAt(0));
     // A byte inside PCR0's value, in the signed payload.
     const at = bytes.findIndex((_, i) => bytes[i] === 0xf6 && bytes[i + 1] === 0x70 && bytes[i + 2] === 0x76);
+    expect(at).toBeGreaterThan(0);
     bytes[at] ^= 1;
     const report = await checkNitroDocument(btoa(String.fromCharCode(...bytes)), 'ab'.repeat(16), [AWS_NITRO_DOCUMENT_PCR0], AWS_NITRO_DOCUMENT_TIME);
     expect(report.passed).toEqual(['document', 'chain']);

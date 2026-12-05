@@ -1,6 +1,6 @@
 /**
  * A real attestation document from an AWS Nitro Enclave, made by AWS's Nitro Security Module on
- * 2025-09-16 (timestamp 1758057949422), signed through AWS's root. It carries no nonce and no
+ * 2025-09-16 (timestamp 1758057949422), signed through AWS's root. It carries no nonce and no 32-byte
  * HPKE key, so it can only pass the first three steps. Taken from the public test data of
  * tkhq/rust-sdk (proofs/src/lib.rs, Apache-2.0). Its payload is an indefinite-length CBOR map,
  * as every real document's is, which the app's fake documents don't copy.
