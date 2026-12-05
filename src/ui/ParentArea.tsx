@@ -244,6 +244,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
   // What changing the provider did to the model choices, until the next change or save.
   const [switchStatus, setSwitchStatus] = useState('');
   const [saveStatus, setSaveStatus] = useState('');
+  // What the "used by a child" switch did: it saves the moment it is tapped, apart from "save".
+  const [useStatus, setUseStatus] = useState('');
   const [sent, setSent] = useState(() => parent.sentToday());
   const [dataStatus, setDataStatus] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -406,6 +408,27 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
     setSaveStatus(savedSettings && savedKey ? saved : 'לא נשמר. ייתכן שהאחסון בדפדפן חסום או מלא.');
   };
 
+  /**
+   * Who uses the app is saved as soon as it changes, on its own: the area closes by itself when
+   * the phone locks or is left alone, and a switch back to her that waited for "save" would be lost.
+   * Only this one field is written, onto the settings as they are saved, so nothing else on the
+   * screen (a half-made change, a typed key, a daily limit not yet checked) is saved with it.
+   */
+  const switchUse = (child: boolean) => {
+    const next: Settings = { ...parent.loadSettings() };
+    if (child) delete next.parentUse;
+    else next.parentUse = true;
+    if (!parent.saveSettings(next)) return setUseStatus('לא נשמר. ייתכן שהאחסון בדפדפן חסום או מלא.');
+    setDraft((current) => {
+      const updated = { ...current };
+      if (child) delete updated.parentUse;
+      else updated.parentUse = true;
+      return updated;
+    });
+    if (!child) return setUseStatus('נשמר: מצב הורים.');
+    setUseStatus((next.uncensored ?? []).length > 0 ? 'נשמר: האפליקציה בשימוש של ילדה. מודל לא מצונזר שנבחר לא יענה לה.' : 'נשמר: האפליקציה בשימוש של ילדה.');
+  };
+
   const removeKey = () => {
     parent.saveApiKey(provider, '');
     setKeyText('');
@@ -426,6 +449,28 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
 
   return (
     <>
+      <section className="card">
+        <h2 className="card-title">מי משתמש באפליקציה</h2>
+        <div className="field">
+          <label className="check">
+            <input type="checkbox" checked={!parentUse} aria-describedby="use-hint" onChange={(event) => switchUse(event.target.checked)} />
+            <span>האפליקציה בשימוש של ילדה</span>
+          </label>
+          {parentUse ? (
+            <p id="use-hint" className="hint warning">
+              לא מסומן: הנחיות הבטיחות לילדים לא נשלחות, והמודל עונה כמו למבוגר. נשלחות רק ההנחיות שכתבת להורים (למטה) והתאריך של היום, ובחיפוש או עם קובץ מצורף גם השורות הקבועות שמופיעות ברשימה למטה. ההנחיות שכתבת לילדה לא נשלחות במצב הזה. שיחות במצב הזה נשמרות באייפון, מסומנות "הורים" ומוצגות רק במצב הזה:
+              הן לא מופיעות ברשימת השיחות שלה. מה שנכתב כאן בתוך שיחה שלה לא נשמר. "מחיקת כל השיחות" מוחקת גם אותן. במעבר בין המצבים נפתחת שיחה חדשה. ציור נשאר במצב בטוח לילדים, ומגבלת ההודעות היומית חלה גם כאן. המצב הזה לא מסתיים מעצמו: מסך הצ'אט מציג "מצב הורים" עד שהתיבה מסומנת שוב. חשוב לסמן אותה
+              לפני שהאייפון חוזר לילדה. התיבה נשמרת מיד, בלי "שמירה".
+            </p>
+          ) : (
+            <p id="use-hint" className="hint">מסומן: עם כל הודעה נשלחות לספק הנחיות הבטיחות המובנות לילדים, ואחריהן ההנחיות שכתבת לילדה. בלי סימון אלה ואלה לא נשלחות, למשל כשהורה משתמש באפליקציה בעצמו. התיבה נשמרת מיד, בלי "שמירה".</p>
+          )}
+          <p className="status" role="status">
+            {useStatus}
+          </p>
+        </div>
+      </section>
+
       <form className="form" onSubmit={save}>
         <section className="card">
           <h2 className="card-title">חיבור</h2>
@@ -652,24 +697,6 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
         <section className="card">
           <h2 className="card-title">הנחיות והגבלות</h2>
           <div className="field">
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={draft.parentUse !== true}
-                // Unticked is saved as `parentUse`; ticked removes it, so a phone with nothing saved is a child's.
-                onChange={(event) => change({ parentUse: event.target.checked ? undefined : true })}
-              />
-              <span>האפליקציה בשימוש של ילדה</span>
-            </label>
-            {draft.parentUse === true ? (
-              <p className="hint warning">
-                לא מסומן: הנחיות הבטיחות לילדים לא נשלחות, והמודל עונה כמו למבוגר. נשלחות רק ההנחיות שכתבת להורים (למטה) והתאריך של היום, ובחיפוש או עם קובץ מצורף גם השורות הקבועות שמופיעות ברשימה למטה. ההנחיות שכתבת לילדה לא נשלחות במצב הזה. שיחות במצב הזה נשמרות באייפון, מסומנות "הורים" ומוצגות רק במצב הזה:
-                הן לא מופיעות ברשימת השיחות שלה. מה שנכתב כאן בתוך שיחה שלה לא נשמר. "מחיקת כל השיחות" מוחקת גם אותן. במעבר בין המצבים נפתחת שיחה חדשה. ציור נשאר במצב בטוח לילדים, ומגבלת ההודעות היומית חלה גם כאן. המצב הזה לא מסתיים מעצמו: מסך הצ'אט מציג "מצב הורים" עד שהתיבה מסומנת שוב. חשוב לסמן אותה
-                ולשמור לפני שהאייפון חוזר לילדה.
-              </p>
-            ) : (
-              <p className="hint">מסומן: עם כל הודעה נשלחות לספק הנחיות הבטיחות המובנות לילדים, ואחריהן ההנחיות שכתבת לילדה. בלי סימון אלה ואלה לא נשלחות, למשל כשהורה משתמש באפליקציה בעצמו.</p>
-            )}
             <details className="builtin">
               <summary>הנחיות הבטיחות המובנות, כפי שהן נשלחות</summary>
               <p className="hint">עם כל הודעה:</p>

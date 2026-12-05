@@ -156,8 +156,8 @@ test("a parent switches the app to their own use: it is saved, the chat screen s
   const warning = page.getByText(/המודל עונה כמו למבוגר/);
   await expect(warning).toBeVisible();
   expect(await warning.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(15);
-  await page.getByRole('button', { name: 'שמירה', exact: true }).tap();
-  await expect(page.getByText('נשמר.', { exact: true })).toBeVisible();
+  // Saved at once, without "save".
+  await expect(page.getByText('נשמר: מצב הורים.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => (JSON.parse(localStorage.getItem('kid-llm.settings.v1') ?? '{}') as { parentUse?: unknown }).parentUse)).toBe(true);
 
   await page.getByRole('button', { name: 'סיום' }).tap();
@@ -179,8 +179,7 @@ test("a parent switches the app to their own use: it is saved, the chat screen s
   await page.getByRole('button', { name: 'כניסה' }).tap();
   await expect(box).not.toBeChecked();
   await box.check();
-  await page.getByRole('button', { name: 'שמירה', exact: true }).tap();
-  await expect(page.getByText('נשמר.', { exact: true })).toBeVisible();
+  await expect(page.getByText('נשמר: האפליקציה בשימוש של ילדה.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('kid-llm.settings.v1') ?? '')).not.toContain('parentUse');
   await page.getByRole('button', { name: 'סיום' }).tap();
   await expect(page.getByRole('note')).toHaveCount(0);
