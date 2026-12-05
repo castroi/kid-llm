@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiProviderId } from '../ai/catalog';
+import type { PpqReceipt } from '../ai/ppqReceipt';
 import { AiError, type AiErrorReason, type EnclaveReport, type GeneratedImage } from '../ai/providers';
 import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
 import type { Source } from '../ai/sources';
@@ -196,13 +197,15 @@ export function useChat(services: Services): ChatController {
       let toolTurns: ToolTurn[] | undefined;
       // Set only by the E2EE path, once the attestation passed and the call left encrypted.
       let e2ee = false;
+      // What PayPerQ said about where the call went (unchecked); the newest call's, in the tools mode.
+      let receipt: PpqReceipt | undefined;
       // If she moved to another chat meanwhile, this one keeps being written in the background only.
       const put = (next: Chat) => {
         current = next;
         if (shown.current.id === next.id) show(next);
       };
       const write = (state?: StoredMessage['state']) =>
-        put(withUpdatedMessage(current, { ...reply, text, ...(image ? { image } : {}), ...(sources ? { sources } : {}), ...(toolTurns ? { toolTurns } : {}), ...(e2ee ? { e2ee: true as const } : {}), ...(state ? { state } : {}) }));
+        put(withUpdatedMessage(current, { ...reply, text, ...(image ? { image } : {}), ...(sources ? { sources } : {}), ...(toolTurns ? { toolTurns } : {}), ...(e2ee ? { e2ee: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), ...(state ? { state } : {}) }));
       // Nothing new was written: the empty answer goes, and an answer this call was meant to replace comes back.
       const drop = () => put({ ...current, messages: [...base.messages, ...replaced] });
 
@@ -221,7 +224,7 @@ export function useChat(services: Services): ChatController {
         // Written only by the side the chat belongs to (see `keep`): not even half of what a
         // parent adds to one of her chats reaches the phone.
         if (text === '' || !services.store || (current.parentUse === true) !== (settings.parentUse === true)) return;
-        void services.store.update(withUpdatedMessage(current, { ...reply, text, ...(e2ee ? { e2ee: true as const } : {}), state: 'failed' })).catch(() => undefined);
+        void services.store.update(withUpdatedMessage(current, { ...reply, text, ...(e2ee ? { e2ee: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), state: 'failed' })).catch(() => undefined);
       };
       onHide.current = saveWritten;
       let cut: Cut | null = null;
@@ -255,6 +258,9 @@ export function useChat(services: Services): ChatController {
             signal: controller.signal,
             onEncrypted: () => {
               e2ee = true;
+            },
+            onReceipt: (given) => {
+              receipt = given;
             },
             onDelta: (piece) => {
               // Another answer to the same message counts toward the day only once it really arrives.

@@ -561,7 +561,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
                     התגיות הן של PayPerQ. Private: הספק של המודל לא שומר דבר (ZDR). Anonymized: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: מודל <bdi dir="ltr">private/*</bdi> שרץ בסביבה מוגנת בחומרה של Tinfoil. סימון Uncensored נקבע רק לפי שם המודל, כי PayPerQ לא מסמן מודלים כאלה. המחיר הוא בדולרים (USD) למיליון טוקנים.
                   </p>
                   <p className="hint warning">
-                    לפי PayPerQ, כל הודעה נפתחת אצלו רק בתוך סביבה מוגנת (AWS Nitro) ולא בשרתים שלו, ובמודלים <bdi dir="ltr">private/*</bdi> גם הספק של המודל לא רואה אותה. האפליקציה לא בודקת את זה, ולכן זו הבטחה של PayPerQ. עם PayPerQ אין E2EE של האפליקציה.
+                    לפי PayPerQ, כל הודעה נפתחת אצלו רק בתוך סביבה מוגנת (AWS Nitro) ולא בשרתים שלו, ובמודלים <bdi dir="ltr">private/*</bdi> גם הספק של המודל לא רואה אותה. האפליקציה לא בודקת את זה, ולכן זו הבטחה של PayPerQ. עם PayPerQ אין E2EE של האפליקציה. עם כל תשובה PayPerQ שולחת קבלה שאומרת לאן ההודעה נשלחה; במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה. האפליקציה עוד לא בודקת גם את הקבלה, אז גם היא המילה של PayPerQ.
                   </p>
                 </>
               ) : (

@@ -1,0 +1,107 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+import { MAX_CANDIDATES, MAX_RECEIPT_CHARS, receiptFields, receiptReader, sanitizeReceipt, type PpqReceipt } from './ppqReceipt';
+
+/** The example in PayPerQ's README ("Attested routing receipts"), with a made-up request id. */
+const EXAMPLE = {
+  v: 3,
+  request_id: '3f9c0a1b',
+  request_id_source: 'client',
+  issued_at: '2026-09-29T16:18:52.505Z',
+  requested_model: 'anthropic/claude-sonnet-5',
+  resolved_model: 'anthropic/claude-sonnet-5',
+  upstream: 'api.anthropic.com',
+  upstream_model: 'claude-sonnet-5',
+  served_model: 'claude-sonnet-5-20260101',
+  route: 'direct',
+  provider: 'anthropic',
+  upstream_status: 200,
+  served_status: 200,
+  skipped: [],
+  failed: [],
+  upstream_selects_provider: false,
+};
+
+/** What the stream reader hands over: the text after the comment's colon. */
+const receiptLine = (receipt: unknown) => ` ppq-routing-receipt ${JSON.stringify(receipt)}`;
+const SIG_LINE = ' ppq-routing-receipt-sig {"alg":"ECDSA-SHA256","over":"receipt_json_utf8","sig":"MEUCIQ"}';
+
+function read(...comments: string[]): PpqReceipt[] {
+  const seen: PpqReceipt[] = [];
+  const reader = receiptReader((receipt) => seen.push(receipt));
+  for (const comment of comments) reader(comment);
+  return seen;
+}
+
+describe("PayPerQ's routing receipt", () => {
+  it('reads the receipt as PayPerQ writes it, every field by its own name, and then its signature line', () => {
+    const seen = read(' PPQ.AI PROCESSING', receiptLine(EXAMPLE), SIG_LINE);
+    expect(seen).toEqual([
+      { fields: EXAMPLE, signatureSent: false },
+      { fields: EXAMPLE, signatureSent: true },
+    ]);
+  });
+
+  it('a receipt with no signature line stays unsigned', () => {
+    expect(read(receiptLine(EXAMPLE))).toEqual([{ fields: EXAMPLE, signatureSent: false }]);
+  });
+
+  it('takes only the first receipt of a call, and a signature line only after it', () => {
+    expect(read(SIG_LINE)).toEqual([]);
+    const seen = read(receiptLine(EXAMPLE), receiptLine({ ...EXAMPLE, upstream: 'evil.example' }), SIG_LINE, SIG_LINE);
+    expect(seen.map((r) => [r.fields.upstream, r.signatureSent])).toEqual([
+      ['api.anthropic.com', false],
+      ['api.anthropic.com', true],
+    ]);
+  });
+
+  it('ignores other comments, lines that are not JSON, a JSON that is not a receipt, and a line far too long', () => {
+    expect(read(' PPQ.AI PROCESSING', ' ppq-routing-receipt {not json', ' ppq-routing-receipt [1,2]')).toEqual([]);
+    expect(read(receiptLine({ ...EXAMPLE, v: 'three' }))).toEqual([]);
+    expect(read(receiptLine({ ...EXAMPLE, padding: 'x'.repeat(MAX_RECEIPT_CHARS) }))).toEqual([]);
+    // A broken first receipt is still the first: a later one is not taken in its place.
+    expect(read(' ppq-routing-receipt {not json', receiptLine(EXAMPLE))).toEqual([]);
+  });
+
+  it('keeps only the fields it knows, each only in its shape; anything else is null, never shown as given', () => {
+    const fields = receiptFields({
+      ...EXAMPLE,
+      extra: 'dropped',
+      request_id: 'x'.repeat(129),
+      request_id_source: 'someone',
+      issued_at: 'yesterday',
+      upstream: '<img src=x onerror=alert(1)>‮',
+      served_model: 'שם',
+      route: 7,
+      upstream_status: 99,
+      served_status: 200.5,
+      upstream_selects_provider: 'false',
+    })!;
+    expect(fields).not.toHaveProperty('extra');
+    expect(fields).toMatchObject({ request_id: null, request_id_source: null, issued_at: null, upstream: null, served_model: null, route: null, upstream_status: null, served_status: null, upstream_selects_provider: null });
+    expect(fields.requested_model).toBe('anthropic/claude-sonnet-5');
+  });
+
+  it('keeps at most 8 skipped and 8 failed candidates, each with only its own fields', () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ provider: `p${i}`, reason: 'upstream_not_bound_to_family', field: 'model', status: 503, extra: 'x' }));
+    const fields = receiptFields({ ...EXAMPLE, skipped: many, failed: [{ provider: 'openrouter', status: 429 }, 'not an object', { provider: 5, status: 'x' }] })!;
+    expect(fields.skipped).toHaveLength(MAX_CANDIDATES);
+    expect(fields.skipped[0]).toEqual({ provider: 'p0', reason: 'upstream_not_bound_to_family', field: 'model', status: 503 });
+    expect(fields.failed).toEqual([{ provider: 'openrouter', status: 429 }, { provider: null }]);
+  });
+
+  it('a kept receipt is checked again when it is read back, like anything stored', () => {
+    const kept: PpqReceipt = { fields: receiptFields(EXAMPLE)!, signatureSent: true };
+    expect(sanitizeReceipt(JSON.parse(JSON.stringify(kept)))).toEqual(kept);
+    expect(sanitizeReceipt({ fields: { ...EXAMPLE, upstream: '<b>' }, signatureSent: 'yes' })).toEqual({ fields: { ...kept.fields, upstream: null }, signatureSent: false });
+    for (const bad of [null, 'receipt', [], { fields: null }, { fields: { v: 0 } }]) expect(sanitizeReceipt(bad)).toBeNull();
+  });
+
+  it('calls back only when it has something', () => {
+    const onReceipt = vi.fn();
+    const reader = receiptReader(onReceipt);
+    reader(' PPQ.AI PROCESSING');
+    reader('');
+    expect(onReceipt).not.toHaveBeenCalled();
+  });
+});

@@ -864,3 +864,42 @@ describe("the parent's encryption check", () => {
     expect(bar()).not.toBeInTheDocument();
   });
 });
+
+describe("PayPerQ's receipt under an answer", () => {
+  const receipt = { fields: { v: 3, request_id: 'r1', request_id_source: 'enclave' as const, issued_at: null, requested_model: 'model-chat', resolved_model: 'model-chat', upstream: 'api.openai.com', upstream_model: 'gpt', served_model: null, route: 'direct', provider: 'openai', upstream_status: 200, served_status: 200, skipped: [], failed: [], upstream_selects_provider: false }, signatureSent: true };
+  const withReceipt: Send = async (request) => {
+    request.onReceipt?.(receipt);
+    return answers('היי ', 'לך!')(request);
+  };
+  const button = () => screen.queryByRole('button', { name: 'הקבלה של PayPerQ' });
+
+  it("in a parent's own use: kept with the answer, and its button opens the panel", async () => {
+    const store = fakeStore();
+    open({ store, send: withReceipt, settings: { provider: 'payperq', parentUse: true } });
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    await waitFor(() => expect(store.updated.at(-1)?.messages.at(-1)).toMatchObject({ role: 'assistant', ppqReceipt: receipt }));
+    await userEvent.click(button()!);
+    const panel = await screen.findByRole('dialog', { name: 'הקבלה של PayPerQ' });
+    expect(panel).toHaveTextContent('לפי PayPerQ, הבקשה נשלחה אל api.openai.com');
+    await userEvent.click(within(panel).getByRole('button', { name: 'סגירה' }));
+    expect(screen.queryByRole('dialog', { name: 'הקבלה של PayPerQ' })).not.toBeInTheDocument();
+  });
+
+  it('never for her: the receipt is kept for a parent, but she gets no button and no panel', async () => {
+    const store = fakeStore();
+    open({ store, send: withReceipt, settings: { provider: 'payperq' } });
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    await waitFor(() => expect(store.updated.at(-1)?.messages.at(-1)).toMatchObject({ ppqReceipt: receipt }));
+    expect(button()).not.toBeInTheDocument();
+    expect(screen.queryByText(/PayPerQ/)).not.toBeInTheDocument();
+  });
+
+  it('an answer with no receipt has no button', async () => {
+    open({ settings: { provider: 'payperq', parentUse: true } });
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    expect(button()).not.toBeInTheDocument();
+  });
+});

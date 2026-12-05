@@ -167,6 +167,15 @@ describe('sanitizeChat', () => {
     for (const bad of [false, 'true', 1, null, {}]) expect(withMark(bad)).not.toHaveProperty('e2ee');
   });
 
+  it("keeps PayPerQ's receipt only on an answer, and only as the receipt reader would have kept it", () => {
+    const receipt = { fields: { v: 3, request_id: null, request_id_source: null, issued_at: null, requested_model: 'm', resolved_model: 'm', upstream: 'api.openai.com', upstream_model: 'm', served_model: null, route: 'direct', provider: 'openai', upstream_status: 200, served_status: 200, skipped: [], failed: [], upstream_selects_provider: false }, signatureSent: false };
+    const withReceipt = (ppqReceipt: unknown, role: 'user' | 'assistant' = 'assistant') => sanitizeChat({ ...good, messages: [...good.messages, { ...message(role, '4'), ppqReceipt }] })?.messages[1];
+    expect(withReceipt(receipt)?.ppqReceipt).toEqual(receipt);
+    expect(withReceipt(receipt, 'user')).not.toHaveProperty('ppqReceipt');
+    expect(withReceipt({ fields: { ...receipt.fields, upstream: '<script>' }, signatureSent: false })?.ppqReceipt?.fields.upstream).toBeNull();
+    for (const bad of ['receipt', null, { fields: 'x' }]) expect(withReceipt(bad)).not.toHaveProperty('ppqReceipt');
+  });
+
   it("gives the list the model of the chat's newest answer that has one", () => {
     const answered = { ...good, messages: [...good.messages, message('assistant', '4', { model: 'first-model' }), message('user', 'ועוד 1?'), message('assistant', '5', { model: 'second-model' }), message('user', 'תודה')] };
     expect(summaryOf(answered).model).toBe('second-model');

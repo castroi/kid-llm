@@ -432,6 +432,12 @@ describe('the settings', () => {
     expect(screen.getByLabelText('מודל לתמונות ולקבצים שהיא מצרפת')).toHaveAccessibleDescription(/היא לא יכולה לצרף קבצים עד שבוחרים מודל אחר/);
   });
 
+  it("says PayPerQ's receipt is shown in a parent's own use, and is PayPerQ's word", async () => {
+    await openSettings();
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
+    expect(await screen.findByText(/במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה/)).toHaveTextContent('האפליקציה עוד לא בודקת גם את הקבלה, אז גם היא המילה של PayPerQ.');
+  });
+
   it('means no limit when the daily limit is left empty, and refuses a limit of zero', async () => {
     const { phone } = await openSettings({ settings: { provider: 'venice', models: { chat: '', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: 30 } });
     const limit = screen.getByLabelText('מספר הודעות מרבי ביום');

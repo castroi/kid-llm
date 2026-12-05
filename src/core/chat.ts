@@ -1,4 +1,5 @@
 import { isModelId } from '../ai/models';
+import { sanitizeReceipt, type PpqReceipt } from '../ai/ppqReceipt';
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, TOOL_CALL_ID, type ChatMessage, type GeneratedImage, type ImageType, type ToolCall } from '../ai/providers';
 import { sanitizeSources, type Source } from '../ai/sources';
 import { TOOL_LIMIT, TOOL_REFUSED } from '../ai/send';
@@ -46,6 +47,12 @@ export interface StoredMessage {
    * this was. Only chat and maths answers can carry it. Shown under the answer; never sent.
    */
   e2ee?: true;
+  /**
+   * PayPerQ's routing receipt for this answer, as PayPerQ wrote it (src/ai/ppqReceipt.ts): where
+   * PayPerQ says the call went. Unchecked, so PayPerQ's word; shown only to a parent, never sent.
+   * In the tools mode, the receipt of the answer's last call. Not brought in from a backup.
+   */
+  ppqReceipt?: PpqReceipt;
 }
 
 /** Modes whose answers can come end-to-end encrypted: search, drawing and tools never do. */
@@ -338,6 +345,8 @@ export function sanitizeChat(raw: unknown): Chat | null {
     if (toolTurns.length > 0) message.toolTurns = toolTurns;
     // Only the exact mark, on an answer in a mode that can be encrypted.
     if (m.e2ee === true && m.role === 'assistant' && E2EE_MODES.includes(message.mode)) message.e2ee = true;
+    const receipt = m.role === 'assistant' ? sanitizeReceipt(m.ppqReceipt) : null;
+    if (receipt) message.ppqReceipt = receipt;
     messages.push(message);
   }
   return {

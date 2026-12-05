@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { canAttachIn } from '../core/attachment';
 import { kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
+import type { StoredMessage } from '../core/chat';
 import { isReady, MODES, type ModeId } from '../core/modes';
 import { fileModelFor, isE2ee, missingFor, modelFor, pictureLimitFor } from '../storage/settings';
 import { Composer } from '../ui/Composer';
 import { Conversation } from '../ui/Conversation';
 import { EnclavePanel } from '../ui/EnclavePanel';
+import { ReceiptPanel } from '../ui/ReceiptPanel';
 import { HistoryDrawer } from '../ui/HistoryDrawer';
 import { LockIcon, MenuIcon, ModeIcon, MoonIcon, PlusIcon, RetryIcon, SunIcon } from '../ui/icons';
 import { ModeSheet } from '../ui/ModeSheet';
@@ -57,6 +59,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const [inParentArea, setInParentArea] = useState(false);
   // The parent's panel that checks the enclave of the mode's model (only in a parent's own use).
   const [checkingEnclave, setCheckingEnclave] = useState(false);
+  // The answer whose PayPerQ receipt the parent opened (only in a parent's own use).
+  const [receiptOf, setReceiptOf] = useState<StoredMessage | null>(null);
   // Read when the app opens and again when the parent area closes; every send reads the
   // settings itself, so a change takes effect at once.
   const [setup, setSetup] = useState(() => readSetup(services));
@@ -106,6 +110,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // A panel whose bar went away (settings changed from another tab) closes, so it never reopens by itself.
   // Set while rendering, as React allows for state that follows other state.
   if (!canCheckEnclave && checkingEnclave) setCheckingEnclave(false);
+  // The receipt panel is a parent's only: it closes the moment the app is no longer in a parent's own use.
+  if (!setup.parentUse && receiptOf !== null) setReceiptOf(null);
   const runEnclaveCheck = useCallback(
     (signal: AbortSignal) => {
       if (!checkEnclave) return Promise.reject(new Error('no enclave check'));
@@ -128,7 +134,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
   return (
     <div className="screen">
       {/* While the mode picker or the list of chats is open, nothing behind it can be reached. */}
-      <div className="screen-content" inert={pickingMode || inHistory || (canCheckEnclave && checkingEnclave)}>
+      <div className="screen-content" inert={pickingMode || inHistory || (canCheckEnclave && checkingEnclave) || receiptOf !== null}>
       <header className="top-bar">
         <div className="top-bar-group">
           <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>
@@ -187,7 +193,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
             </div>
           </div>
         ) : (
-          <Conversation messages={chat.messages} writing={writing} onRetry={retry} copyText={services.copyText} links={setup.parentUse} />
+          <Conversation messages={chat.messages} writing={writing} onRetry={retry} copyText={services.copyText} links={setup.parentUse} onReceipt={setup.parentUse ? setReceiptOf : undefined} />
         )}
 
         <div className="notices" role="status">
@@ -232,6 +238,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
         // A new model gets a new panel: an old result is never shown under another model's name.
         <EnclavePanel key={enclaveModel} model={enclaveModel} check={runEnclaveCheck} copyText={services.copyText} now={services.now} onClose={() => setCheckingEnclave(false)} />
       )}
+      {setup.parentUse && receiptOf?.ppqReceipt && <ReceiptPanel receipt={receiptOf.ppqReceipt} sentModel={receiptOf.model} onClose={() => setReceiptOf(null)} />}
       {pickingMode && <ModeSheet mode={mode} models={setup.models} onPick={setMode} onClose={() => setPickingMode(false)} />}
       {inHistory && (
         <HistoryDrawer
