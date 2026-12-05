@@ -1,7 +1,7 @@
 import { imagePromptFor, systemPromptFor } from './baseline';
 import { modelsNeedKey, type AiProviderId } from './catalog';
 import type { ModelInfo } from './models';
-import { ADAPTERS, AiError, type ChatMessage, type ChatResult, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
+import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, type ChatMessage, type ChatResult, type EnclaveReport, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
 import { cleanText, limitArguments, LIST_TIMEOUT_MS, McpSession, type EnabledTool, type ToolSpec } from './tools';
 
 /**
@@ -315,6 +315,23 @@ export function checkConnection(
 ): Promise<string | null> {
   return withDeadline(options.signal, options.timeoutMs ?? CHECK_TIMEOUT_MS, async (signal) =>
     ADAPTERS[provider].checkKey({ apiKey: usableKey(apiKey), signal, fetch: options.fetch ?? defaultFetch }),
+  );
+}
+
+/**
+ * Checks the enclave of an end-to-end encrypted model now, for the parent's panel: the same
+ * attestation check every encrypted call makes (providers.ts, `attest`). The call carries the
+ * key, the model's name and a fresh nonce, nothing of hers. Only Venice has one; any other provider rejects.
+ */
+export function checkEnclave(
+  provider: AiProviderId,
+  model: string,
+  apiKey: string,
+  options: { signal?: AbortSignal; fetch?: FetchLike; timeoutMs?: number } = {},
+): Promise<EnclaveReport> {
+  if (provider !== 'venice') return Promise.reject(new AiError('bad-request', 'no enclave check for this provider'));
+  return withDeadline(options.signal, options.timeoutMs ?? CHECK_TIMEOUT_MS, async (signal) =>
+    checkVeniceEnclave({ model, apiKey: usableKey(apiKey), signal, fetch: options.fetch ?? defaultFetch }),
   );
 }
 

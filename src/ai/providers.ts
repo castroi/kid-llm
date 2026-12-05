@@ -1,5 +1,6 @@
+import { bytesToHex } from '@noble/hashes/utils.js';
 import { AI_PROVIDERS, type AiProviderId } from './catalog';
-import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, wipe } from './e2ee';
+import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, tdMeasurements, wipe, type TdMeasurements } from './e2ee';
 import { dataUrl, sentFileName, type SentFile } from './files';
 import { sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
 import { MAX_SOURCES, sanitizeSources, type Source } from './sources';
@@ -389,6 +390,72 @@ function veniceMessage({ role, content, files, toolCalls, toolCallId }: ChatMess
   return { role, content: [{ type: 'text', text: content }, ...parts] };
 }
 
+/**
+ * The checks `attest` makes, in the order it makes them. Each one is an `if` in `attest`:
+ * - answer: Venice answered the attestation request with something that reads as one
+ * - provider-verdict: Venice's own verdict (`verified: true`): Venice's word, not proof
+ * - nonce: Venice's unsigned answer echoes this check's nonce (proven only by `bound`)
+ * - model: Venice's unsigned answer names the model asked about (never proven: the name is not in the quote)
+ * - not-debug: a TDX quote that can be read, and not in debug mode (proven once `intel` passes: the bit is signed)
+ * - model-key: a model key that is a valid point
+ * - intel: Intel hardware signed the quote, from Intel's root key pinned in the app (tdxQuote.ts)
+ * - bound: the signed quote holds this model key and this check's nonce
+ */
+export const ENCLAVE_STEPS = ['answer', 'provider-verdict', 'nonce', 'model', 'not-debug', 'model-key', 'intel', 'bound'] as const;
+export type EnclaveStep = (typeof ENCLAVE_STEPS)[number];
+
+/** What one run of `attest` got to: filled as it goes, so it holds only what was checked. */
+interface AttestTrace {
+  passed: EnclaveStep[];
+  nonce?: string;
+  model?: string;
+  quote?: Uint8Array;
+  keyAddress?: string;
+}
+
+/**
+ * The outcome of checking an enclave on its own, for the parent's panel: exactly what `attest`
+ * (the same check every encrypted call makes) checked and read, and nothing else.
+ */
+export interface EnclaveReport {
+  /** The checks that passed, in order. */
+  passed: EnclaveStep[];
+  /** The check that failed and why (for the parent only); null when every check passed. Checks after it were not made. */
+  failed: { step: EnclaveStep; reason: AiErrorReason; detail: string } | null;
+  /** The nonce this check sent, as hex. */
+  nonce: string;
+  /** The model the attestation named, once that check passed. */
+  model: string | null;
+  /** The model key's address, as the Intel-signed quote holds it, once the key and nonce were found there. */
+  keyAddress: string | null;
+  /** The TD report's values, only from a quote whose Intel signature passed. Compared with nothing. */
+  measurements: TdMeasurements | null;
+}
+
+/**
+ * Checks `model`'s enclave the way every encrypted call does (`attest`), and sends nothing else:
+ * the call carries the key, the model's name and a fresh nonce. A failed check is a report, not an error; a stop
+ * or a time-out still rejects.
+ */
+export async function checkEnclave(call: { model: string; apiKey: string; signal: AbortSignal; fetch: FetchLike }): Promise<EnclaveReport> {
+  const trace: AttestTrace = { passed: [] };
+  let failed: EnclaveReport['failed'] = null;
+  try {
+    await attest(call.model, call.apiKey, call.signal, call.fetch, trace);
+  } catch (err) {
+    if (call.signal.aborted || !(err instanceof AiError)) throw err;
+    failed = { step: ENCLAVE_STEPS[trace.passed.length], reason: err.reason, detail: err.detail };
+  }
+  return {
+    passed: [...trace.passed],
+    failed,
+    nonce: trace.nonce ?? '',
+    model: trace.model ?? null,
+    keyAddress: trace.keyAddress ?? null,
+    measurements: trace.quote ? tdMeasurements(trace.quote) : null,
+  };
+}
+
 /** An attestation is one JSON answer with a TDX quote and maybe GPU evidence; more than this isn't downloaded. */
 export const MAX_ATTESTATION_BODY_CHARS = 1024 * 1024;
 
@@ -408,8 +475,11 @@ export const MAX_ATTESTATION_BODY_CHARS = 1024 * 1024;
  * machine put in a quote. Returns the model's key, checked and as given.
  * Docs: https://docs.venice.ai/guides/features/tee-e2ee-models#step-3-fetch-and-verify-tee-attestation
  */
-async function attest(model: string, apiKey: string, signal: AbortSignal, fetchFn: FetchLike): Promise<{ key: string; asGiven: string }> {
+async function attest(model: string, apiKey: string, signal: AbortSignal, fetchFn: FetchLike, trace?: AttestTrace): Promise<{ key: string; asGiven: string }> {
   const nonce = attestationNonce();
+  // Each check is noted only once it passed, so a trace never says more than was checked.
+  const passed = (step: EnclaveStep) => trace?.passed.push(step);
+  if (trace) trace.nonce = nonce;
   const url = `${AI_PROVIDERS.venice.endpoints.attestation}?model=${encodeURIComponent(model)}&nonce=${nonce}`;
   const response = await call(fetchFn, url, { method: 'GET', headers: headers(apiKey, false), signal });
   if (!response.ok) throw await failure(response, apiKey);
@@ -429,19 +499,31 @@ async function attest(model: string, apiKey: string, signal: AbortSignal, fetchF
   } catch {
     throw new AiError('not-verified', 'attestation unreadable');
   }
+  passed('answer');
   if (report.verified !== true) throw new AiError('not-verified', 'attestation not verified by the provider');
+  passed('provider-verdict');
   if (typeof report.nonce !== 'string' || report.nonce.toLowerCase() !== nonce) throw new AiError('not-verified', 'attestation nonce mismatch');
+  passed('nonce');
   // In any letter case: a name typed by hand may differ from the provider's in case only.
   if (typeof report.model !== 'string' || report.model.toLowerCase() !== model.toLowerCase()) throw new AiError('not-verified', 'attestation is for another model');
+  passed('model');
+  if (trace) trace.model = report.model;
   const quote = typeof report.intel_quote === 'string' ? quoteBytes(report.intel_quote) : null;
   if (!quote || !quoteIsNotDebug(report.intel_quote)) throw new AiError('not-verified', 'enclave in debug mode, or no readable TDX quote');
+  passed('not-debug');
   const given = report.signing_key ?? report.signing_public_key;
   const key = modelKeyFrom(given);
   if (!key || typeof given !== 'string') throw new AiError('not-verified', 'no usable model key in the attestation');
+  passed('model-key');
   // The phone's clock decides whether Intel's certificates are in date.
   const signed = await checkQuote(quote, Date.now());
   if (!signed.ok) throw new AiError('not-verified', `TDX quote: ${signed.why}`);
+  passed('intel');
+  // Only now are the quote's values Intel-signed, so only now are they kept for showing.
+  if (trace) trace.quote = quote;
   if (!quoteNamesKey(signed.reportData, key, nonce)) throw new AiError('not-verified', 'the TDX quote does not hold this model key and this nonce');
+  passed('bound');
+  if (trace) trace.keyAddress = `0x${bytesToHex(signed.reportData.subarray(0, 20))}`;
   // The header carries the key as the attestation gave it, as in the docs' example; it is hex, so it is safe in a header.
   return { key, asGiven: given };
 }

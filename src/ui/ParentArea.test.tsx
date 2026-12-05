@@ -969,6 +969,7 @@ describe('the model picker', () => {
     expect(note).toHaveTextContent('תשובה שהגיעה כך מסומנת מתחתיה במנעול ובמילה "מוצפן"');
     expect(note).toHaveTextContent('גם ההודעות והתשובות הקודמות בשיחה יוצאות איתה בלי הצפנה');
     expect(note).toHaveTextContent('גיבוי לא מוכיח הצפנה');
+    expect(note).toHaveTextContent('הכפתור "בדיקת ההצפנה" מעל תיבת הכתיבה מריץ את אותה בדיקה עכשיו');
     expect(note).toHaveTextContent('חיפוש וקבצים מצורפים לא נשלחים מוצפנים');
   });
 

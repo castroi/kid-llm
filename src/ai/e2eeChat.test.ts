@@ -1,12 +1,13 @@
 // @vitest-environment node
 import { secp256k1 } from '@noble/curves/secp256k1.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { describe, expect, it, vi } from 'vitest';
 import { base64, enclaveDecrypt, enclaveEncrypt, fakeQuote } from '../test/enclave';
 import { reportDataFor, signedQuote, STRANGER_SECRET } from '../test/quote';
 import { AI_PROVIDERS } from './catalog';
-import { ADAPTERS, AiError, encryptedRequestProblem, MAX_ATTESTATION_BODY_CHARS, type FetchLike } from './providers';
-import { sendChat, type ChatRequest } from './send';
+import { keccak_256 } from '@noble/hashes/sha3.js';
+import { ADAPTERS, AiError, ENCLAVE_STEPS, encryptedRequestProblem, MAX_ATTESTATION_BODY_CHARS, type EnclaveStep, type FetchLike } from './providers';
+import { checkEnclave, sendChat, type ChatRequest } from './send';
 
 // Intel's root is replaced by a test root for this file, so the fake enclave's quotes can be
 // signed "by Intel". The real root is tested with real quotes in tdxQuote.intel.test.ts.
@@ -253,6 +254,41 @@ describe('an attestation that does not pass sends nothing of hers', () => {
     expect(onEncrypted).not.toHaveBeenCalled();
   });
 
+  // The step each case fails at, in the parent's panel: the same check, so the same place.
+  const failsAt: Record<string, EnclaveStep> = {
+    "Venice's own check failed": 'provider-verdict',
+    'no verdict at all': 'provider-verdict',
+    'the nonce is not the one asked with': 'nonce',
+    'no nonce': 'nonce',
+    'it is for another model': 'model',
+    'the enclave is in debug mode': 'not-debug',
+    'no TDX quote to check': 'not-debug',
+    'a quote with no signatures at all': 'intel',
+    'a signed quote of a debug enclave': 'not-debug',
+    "a quote signed down from a root that is not Intel's": 'intel',
+    'a quote changed after it was signed': 'intel',
+    "the provider's own key in place of the enclave's, with the enclave's real quote": 'bound',
+    "the provider's own key under the key's other name": 'bound',
+    'a real quote made for an earlier call': 'bound',
+    'a real quote that holds no key': 'bound',
+    'no model key': 'model-key',
+    'a model key that is not a point on the curve': 'model-key',
+    'not an object': 'answer',
+  };
+  it.each(cases)("the parent's check says where %s fails, and nothing past it", async (name: string, attestation: VeniceOptions['attestation']) => {
+    const venice = fakeVenice({ attestation });
+    const report = await checkEnclave('venice', MODEL, KEY, { fetch: venice.fetch });
+    const at = failsAt[name];
+    expect(report.failed).toMatchObject({ step: at, reason: 'not-verified' });
+    expect(report.passed).toEqual(ENCLAVE_STEPS.slice(0, ENCLAVE_STEPS.indexOf(at)));
+    // Values of the quote only once Intel's signature passed; the key's address only once it was found in the quote.
+    if (at === 'bound') expect(report.measurements).not.toBeNull();
+    else expect(report.measurements).toBeNull();
+    expect(report.keyAddress).toBeNull();
+    // Only the attestation was asked for.
+    expect(venice.sent.map((call) => call.url.split('?')[0])).toEqual([ATTESTATION]);
+  });
+
   it('says why, for the parent area: a key that is not in the quote, and a quote Intel did not sign', async () => {
     const swapped = fakeVenice({ attestation: (good) => ({ ...good, signing_key: PROVIDER_PUBLIC }) });
     expect((await failureOf(sendChat(request(swapped.fetch)))).detail).toBe('the TDX quote does not hold this model key and this nonce');
@@ -418,3 +454,47 @@ describe('the check just before an encrypted call leaves', () => {
     expect(encryptedRequestProblem(good, [{ role: 'user', content: [{ type: 'text', text: 'x' }] }])).toBe('a user message that is not encrypted');
   });
 });
+
+describe("the parent's enclave check", () => {
+  it('runs the same check as a call, sends the key and a nonce only, and reports every step passed with the values it read', async () => {
+    const venice = fakeVenice();
+    const report = await checkEnclave('venice', MODEL, KEY, { fetch: venice.fetch });
+    expect(report.failed).toBeNull();
+    expect(report.passed).toEqual([...ENCLAVE_STEPS]);
+    expect(venice.sent).toHaveLength(1);
+    const [only] = venice.sent;
+    expect(only.url.split('?')[0]).toBe(ATTESTATION);
+    expect(only.init.body).toBeUndefined();
+    expect(new URL(only.url).searchParams.get('nonce')).toBe(report.nonce);
+    expect(report.nonce).toMatch(/^[0-9a-f]{64}$/);
+    expect(report.model).toBe(MODEL);
+    // The address the signed quote holds is the enclave key's own.
+    expect(report.keyAddress).toBe(`0x${bytesToHex(keccak_256(hexToBytes(venice.enclavePublic).slice(1)).slice(12))}`);
+    // The test quote fills its TD report with 0xee: what is shown is what the quote holds.
+    expect(report.measurements).toEqual({ version: 4, teeTcbSvn: 'ee'.repeat(16), mrSeam: 'ee'.repeat(48), mrTd: 'ee'.repeat(48), rtmr: ['ee'.repeat(48), 'ee'.repeat(48), 'ee'.repeat(48), 'ee'.repeat(48)] });
+  });
+
+  it('a refused key fails at the first step, without the key in what it says', async () => {
+    const venice = fakeVenice({ attestationStatus: 401, attestationBody: JSON.stringify({ error: `bad key ${KEY}` }) });
+    const report = await checkEnclave('venice', MODEL, KEY, { fetch: venice.fetch });
+    expect(report.passed).toEqual([]);
+    expect(report.failed).toMatchObject({ step: 'answer', reason: 'unauthorized' });
+    expect(report.failed?.detail).not.toContain(KEY);
+  });
+
+  it('only Venice has one, and it needs a key', async () => {
+    const venice = fakeVenice();
+    expect((await failureOf(checkEnclave('payperq', MODEL, KEY, { fetch: venice.fetch }))).reason).toBe('bad-request');
+    expect((await failureOf(checkEnclave('venice', MODEL, '  ', { fetch: venice.fetch }))).reason).toBe('unauthorized');
+    expect(venice.sent).toHaveLength(0);
+  });
+
+  it('a stop or a time-out is no result, not a failed check', async () => {
+    const stopped = new AbortController();
+    stopped.abort();
+    expect((await failureOf(checkEnclave('venice', MODEL, KEY, { fetch: fakeVenice().fetch, signal: stopped.signal }))).reason).toBe('cancelled');
+    const never: FetchLike = (_url, init) => new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    expect((await failureOf(checkEnclave('venice', MODEL, KEY, { fetch: never, timeoutMs: 5 }))).reason).toBe('timeout');
+  });
+});
+

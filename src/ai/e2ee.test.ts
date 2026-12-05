@@ -4,8 +4,9 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { describe, expect, it } from 'vitest';
 import { base64, enclaveDecrypt, enclaveEncrypt, fakeQuote } from '../test/enclave';
+import { INTEL_QUOTE_V4, INTEL_QUOTE_V4_REPORT_DATA } from '../test/intelQuotes';
 import { reportDataFor } from '../test/quote';
-import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, MIN_ENCRYPTED_HEX, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, wipe } from './e2ee';
+import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, MIN_ENCRYPTED_HEX, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, tdMeasurements, wipe } from './e2ee';
 
 /**
  * A known answer made with another implementation (pyca/cryptography, as in Venice's Python
@@ -201,5 +202,49 @@ describe('the model key and the nonce inside the quote (REPORTDATA)', () => {
 
   it('an all-zero REPORTDATA names no key', () => {
     expect(quoteNamesKey(new Uint8Array(64), key, nonce)).toBe(false);
+  });
+});
+
+describe("the TD report's values, for the parent's panel", () => {
+  /** A quote whose TD report fields each hold their own byte, where Intel's format puts them. Written from the format. */
+  function marked(version: 4 | 5) {
+    const quote = fakeQuote({ version });
+    const body = version === 5 ? 54 : 48;
+    const fields: [number, number, number][] = [
+      [0, 16, 0x01], // TEE_TCB_SVN
+      [16, 48, 0x02], // MRSEAM
+      [136, 48, 0x03], // MRTD
+      [328, 48, 0x04], // RTMR0
+      [376, 48, 0x05], // RTMR1
+      [424, 48, 0x06], // RTMR2
+      [472, 48, 0x07], // RTMR3
+    ];
+    for (const [at, length, byte] of fields) quote.fill(byte, body + at, body + at + length);
+    return quote;
+  }
+
+  it.each([4, 5] as const)('reads each value from its place in a version %i quote', (version) => {
+    expect(tdMeasurements(marked(version))).toEqual({
+      version,
+      teeTcbSvn: '01'.repeat(16),
+      mrSeam: '02'.repeat(48),
+      mrTd: '03'.repeat(48),
+      rtmr: ['04'.repeat(48), '05'.repeat(48), '06'.repeat(48), '07'.repeat(48)],
+    });
+  });
+
+  it('reads a real Intel quote from the same start as its REPORTDATA', () => {
+    const quote = quoteBytes(INTEL_QUOTE_V4)!;
+    const values = tdMeasurements(quote)!;
+    expect(values.version).toBe(4);
+    // RTMR3 ends where the real quote's REPORTDATA starts: the body starts where the check reads it.
+    expect(bytesToHex(quote.subarray(48 + 472, 48 + 520))).toBe(values.rtmr[3]);
+    expect(bytesToHex(quote.subarray(48 + 520, 48 + 584))).toBe(INTEL_QUOTE_V4_REPORT_DATA);
+  });
+
+  it('reads nothing from what is not a TDX quote it knows', () => {
+    expect(tdMeasurements(fakeQuote({ teeType: 0 }))).toBeNull();
+    expect(tdMeasurements(fakeQuote({ cut: 10 }))).toBeNull();
+    expect(tdMeasurements(new Uint8Array(10))).toBeNull();
   });
 });

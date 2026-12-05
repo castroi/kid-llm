@@ -146,6 +146,39 @@ export function tdReportAt(bytes: Uint8Array): number | null {
   return at;
 }
 
+/**
+ * Values a TDX quote's TD report holds, as hex, read where Intel's quote format puts them
+ * (Intel TDX DCAP Quoting Library API, "TD Quote Body"; the same places in versions 4 and 5).
+ * They mean something only for a quote whose signature passed (tdxQuote.ts), and the app
+ * compares none of them with anything: they are shown so a parent can compare them with
+ * another check, or with an earlier one. Null for a quote this can't read.
+ */
+export interface TdMeasurements {
+  /** The quote format's version (4 or 5). */
+  version: number;
+  /** TEE_TCB_SVN: the security version of the TDX module. */
+  teeTcbSvn: string;
+  /** MRSEAM: which TDX module (Intel's) runs the enclave. */
+  mrSeam: string;
+  /** MRTD: the enclave's starting image. */
+  mrTd: string;
+  /** RTMR0 to RTMR3: what was measured while the enclave started. */
+  rtmr: [string, string, string, string];
+}
+
+export function tdMeasurements(quote: Uint8Array): TdMeasurements | null {
+  const body = tdReportAt(quote);
+  if (body === null) return null;
+  const hex = (at: number, length: number) => bytesToHex(quote.subarray(body + at, body + at + length));
+  return {
+    version: u16(quote, 0),
+    teeTcbSvn: hex(0, 16),
+    mrSeam: hex(16, 48),
+    mrTd: hex(136, 48),
+    rtmr: [hex(328, 48), hex(376, 48), hex(424, 48), hex(472, 48)],
+  };
+}
+
 /** The quote's bytes, from the text the attestation carries it in; null when it is neither hex nor base64, or far too long. */
 export function quoteBytes(quote: string): Uint8Array | null {
   if (quote.length > MAX_QUOTE_CHARS) return null;
