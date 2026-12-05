@@ -142,6 +142,14 @@ test("a parent switches the app to their own use: it is saved, the chat screen s
   // A child's phone until a parent says otherwise.
   const box = page.getByRole('checkbox', { name: 'האפליקציה בשימוש של ילדה' });
   await expect(box).toBeChecked();
+  // "שמירה" is on the screen as the settings open, without scrolling down to it.
+  await expect(page.getByRole('button', { name: 'שמירה', exact: true })).toBeInViewport();
+  // A longer explanation is folded under its own title, a full touch target, and opens with a tap.
+  const fold = page.getByText('מצב "חיפוש": לאן מה שהיא כותבת מגיע');
+  await expect(page.getByText(/גם למנוע חיפוש/)).toBeHidden();
+  expect((await fold.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await fold.tap();
+  await expect(page.getByText(/גם למנוע חיפוש/)).toBeVisible();
   // The whole row is the touch target, and the built-in instructions can be opened and read.
   const row = (await page.locator('label.check').boundingBox())!;
   expect(row.height).toBeGreaterThanOrEqual(48);

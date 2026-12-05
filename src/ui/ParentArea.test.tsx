@@ -1076,8 +1076,120 @@ describe('the model picker', () => {
     expect(listButton(CHAT)).toBeInTheDocument();
   });
 
+  it('opens one list at a time, and puts the cursor in its filter', async () => {
+    await openWithList();
+    await userEvent.click(listButton(CHAT));
+    expect(filterBox(CHAT)).toHaveFocus();
+    await userEvent.click(listButton(FILES));
+    expect(listButton(CHAT)).toHaveAttribute('aria-expanded', 'false');
+    expect(listButton(FILES)).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByLabelText(`${CHAT}: סינון לפי שם`)).toBeNull();
+    expect(filterBox(FILES)).toHaveFocus();
+    expect(offered()).toEqual(['qwen3-vl']);
+  });
+
+  it('has nothing unsaved after saving, switching the provider and switching back', async () => {
+    await openWithList();
+    await userEvent.click(listButton(CHAT));
+    await userEvent.click(screen.getByRole('button', { name: /deepseek-v4-1-flash/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(screen.queryByText('יש שינויים שלא נשמרו.')).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
+    expect(screen.getByText('יש שינויים שלא נשמרו.')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'venice');
+    expect(screen.queryByText('יש שינויים שלא נשמרו.')).toBeNull();
+  });
+
+  it('says, where it is always seen, that a mode with no model is not offered to her', async () => {
+    await openSettings();
+    expect(screen.getByText(/^מצב בלי שם מודל לא יהיה זמין לה\./).closest('details')).toBeNull();
+  });
+
+  it('keeps the long note about the tags folded until it is opened', async () => {
+    await openWithList();
+    const note = screen.getByText(/TEE: המודל רץ בסביבה מוגנת בחומרה/);
+    const fold = note.closest('details');
+    expect(fold).not.toBeNull();
+    expect(fold).not.toHaveAttribute('open');
+    expect(fold?.querySelector('summary')).toHaveTextContent('מה אומרות התגיות, ומה מוצפן');
+  });
+
   it('survives a list that fails in an unexpected way', async () => {
     await openSettings({ apiKey: KEY, listFails: new Error('boom') });
     expect(await screen.findByText(/רשימת המודלים לא נטענה: התקבלה תשובה לא צפויה מהספק\./)).toBeInTheDocument();
+  });
+});
+
+describe('a long page of settings', () => {
+  const save = () => userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+  const unsavedNote = () => screen.queryByText('יש שינויים שלא נשמרו.');
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps "save" in a bar that stays at the bottom of the screen, with what it did', async () => {
+    await openSettings();
+    const bar = screen.getByRole('button', { name: 'שמירה' }).closest('.save-bar');
+    expect(bar).not.toBeNull();
+    await save();
+    expect(bar).toHaveTextContent('נשמר.');
+  });
+
+  it('folds the longer explanations away, each under its own title, and leaves the warnings out', async () => {
+    await openSettings();
+    const titles = Array.from(document.querySelectorAll('details.more > summary')).map((summary) => summary.textContent);
+    expect(titles).toEqual(['קבצים מצורפים: מה נשלח ומה נשמר', 'מצב "ציור": מה נשלח ומה מוצג', 'מצב "חיפוש": לאן מה שהיא כותבת מגיע', 'איך הכלים עובדים, ומה נשלח לשרת']);
+    expect(new Set(titles).size).toBe(titles.length);
+    expect(document.querySelector('details .hint.warning')).toBeNull();
+    for (const fold of document.querySelectorAll('details.more')) expect(fold).not.toHaveAttribute('open');
+  });
+
+  it('says there are changes not saved, and no longer once they are saved', async () => {
+    await openSettings();
+    expect(unsavedNote()).toBeNull();
+    await userEvent.type(screen.getByLabelText('שם הילדה'), 'נועה');
+    expect(unsavedNote()).toBeInTheDocument();
+    await save();
+    expect(unsavedNote()).toBeNull();
+    // Typing back what was saved is no change.
+    await userEvent.type(screen.getByLabelText('שם הילדה'), 'x');
+    await userEvent.type(screen.getByLabelText('שם הילדה'), '{Backspace}');
+    expect(unsavedNote()).toBeNull();
+  });
+
+  it('counts a typed key and a daily limit as changes, but not the switch, which saves by itself', async () => {
+    await openSettings();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'האפליקציה בשימוש של ילדה' }));
+    expect(unsavedNote()).toBeNull();
+    await userEvent.type(screen.getByLabelText('מספר הודעות מרבי ביום'), '20');
+    expect(unsavedNote()).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText('מספר הודעות מרבי ביום'));
+    expect(unsavedNote()).toBeNull();
+    await userEvent.type(screen.getByLabelText('מפתח API'), KEY);
+    expect(unsavedNote()).toBeInTheDocument();
+  });
+
+  it('asks before "סיום" leaves changes not saved, and stays when the parent says no', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { onClose } = await openSettings();
+    await userEvent.type(screen.getByLabelText('שם הילדה'), 'נועה');
+    await userEvent.click(screen.getByRole('button', { name: 'סיום' }));
+    expect(confirm).toHaveBeenCalledWith('יש שינויים שלא נשמרו. לצאת בלי לשמור?');
+    expect(onClose).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    await userEvent.click(screen.getByRole('button', { name: 'סיום' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes at once, without asking, when nothing is left unsaved', async () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    const { onClose } = await openSettings();
+    await userEvent.type(screen.getByLabelText('שם הילדה'), 'נועה');
+    await save();
+    await userEvent.click(screen.getByRole('button', { name: 'סיום' }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
 import { AI_PROVIDERS, canCheckKey, canDraw, modelsNeedKey, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, isRouterModel, looksUncensored, type ModelInfo } from '../ai/models';
@@ -48,6 +48,17 @@ export function ParentArea({ parent, onClose, onChatsDeleted }: ParentAreaProps)
     return () => clearTimeout(idle.current);
   }, [onClose]);
 
+  // Whether the settings on the screen hold changes not saved yet (`SettingsForm` keeps it up to date).
+  const unsaved = useRef(false);
+  const markUnsaved = useCallback((value: boolean) => {
+    unsaved.current = value;
+  }, []);
+  /** "סיום" asks first when there are changes not saved; closing by itself (idle, phone locked) can't ask. */
+  const finish = () => {
+    if (unsaved.current && !window.confirm('יש שינויים שלא נשמרו. לצאת בלי לשמור?')) return;
+    onClose();
+  };
+
   useEffect(() => {
     const onHide = () => {
       if (document.visibilityState === 'hidden') onClose();
@@ -61,7 +72,7 @@ export function ParentArea({ parent, onClose, onChatsDeleted }: ParentAreaProps)
       <header className="top-bar">
         <span className="top-bar-side" />
         <h1 className="top-bar-title">אזור הורים</h1>
-        <button type="button" className="text-button" onClick={onClose}>
+        <button type="button" className="text-button" onClick={finish}>
           סיום
         </button>
       </header>
@@ -75,7 +86,7 @@ export function ParentArea({ parent, onClose, onChatsDeleted }: ParentAreaProps)
           </section>
         )}
         {phase === 'enter' && <EnterCode parent={parent} onRight={() => setPhase('open')} />}
-        {phase === 'open' && <SettingsForm parent={parent} onChatsDeleted={onChatsDeleted} onLocked={onClose} />}
+        {phase === 'open' && <SettingsForm parent={parent} onChatsDeleted={onChatsDeleted} onLocked={onClose} onUnsaved={markUnsaved} />}
       </main>
     </div>
   );
@@ -230,9 +241,25 @@ type Check = { state: 'idle' } | { state: 'checking' } | { state: 'ok'; note: st
 /** Ids of the hints a field's input points to (aria-describedby); only those on the screen. */
 const describedBy = (...ids: (string | false)[]): string | undefined => ids.filter(Boolean).join(' ') || undefined;
 
-function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServices; onChatsDeleted: () => void; onLocked: () => void }) {
+/**
+ * What "save" would write, to tell whether anything changed: who uses the app is left out, since
+ * its switch saves by itself. Only compared with an earlier one, never stored.
+ */
+const snapshot = (settings: Settings, limitText: string): string => JSON.stringify({ ...settings, parentUse: undefined, limitText });
+
+interface SettingsFormProps {
+  parent: ParentServices;
+  onChatsDeleted: () => void;
+  onLocked: () => void;
+  /** Told whether the screen holds changes not saved yet, each time that changes. */
+  onUnsaved: (unsaved: boolean) => void;
+}
+
+function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsFormProps) {
   const [draft, setDraft] = useState<Settings>(() => parent.loadSettings());
   const [limitText, setLimitText] = useState(() => (draft.dailyLimit === null ? '' : String(draft.dailyLimit)));
+  // The settings as last saved from this screen (or as it opened), to compare the screen with.
+  const [savedSnapshot, setSavedSnapshot] = useState(() => snapshot(draft, limitText));
   // The saved key is never read back: only whether there is one. What is typed here replaces it on save.
   const [keyText, setKeyText] = useState('');
   const [keySaved, setKeySaved] = useState(() => parent.hasApiKey(draft.provider));
@@ -251,6 +278,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [changingCode, setChangingCode] = useState(false);
   // Whose written instructions the one text box shows: at first, those of whoever the app is set for.
+  // Which model field's list is open, if any: one at a time.
+  const [openPicker, setOpenPicker] = useState<string | null>(null);
+  const pickerProps = (id: string) => ({ open: openPicker === id, onOpen: (open: boolean) => setOpenPicker(open ? id : null) });
   const [promptFor, setPromptFor] = useState<'child' | 'parent'>(() => (draft.parentUse === true ? 'parent' : 'child'));
   // With a saved key the list is asked for as the settings open; without one there is nothing to ask with,
   // unless the provider's list takes no key (`modelsNeedKey`).
@@ -259,6 +289,10 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
   const listRequest = useRef(0);
 
   const provider: AiProviderId = draft.provider;
+  const dirty = keyText.trim() !== '' || snapshot(draft, limitText) !== savedSnapshot;
+  useEffect(() => {
+    onUnsaved(dirty);
+  }, [dirty, onUnsaved]);
   const models = list.state === 'ready' ? list.models : null;
   const parentUse = draft.parentUse === true;
 
@@ -390,7 +424,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
     const fileModel = (draft.fileModel ?? '').trim();
     const before = parent.loadSettings();
     const fileModelImages = fileModel === '' ? undefined : (listed(fileModel)?.maxImages ?? (before.fileModel === fileModel ? before.fileModelImages : undefined));
-    const savedSettings = parent.saveSettings({
+    const toSave: Settings = {
       ...draft,
       // Nothing written for a parent is saved as no field at all.
       parentSystemPrompt: (draft.parentSystemPrompt ?? '').trim() !== '' ? draft.parentSystemPrompt : undefined,
@@ -399,9 +433,16 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
       e2ee: encrypted.length > 0 ? encrypted : undefined,
       functionCalling: calling.length > 0 ? calling : undefined,
       fileModelImages,
-    });
+    };
+    const savedSettings = parent.saveSettings(toSave);
     const savedKey = keyText.trim() ? parent.saveApiKey(provider, keyText) : true;
     if (savedKey) setKeyText('');
+    // The screen holds what was saved, with the marks worked out above, so going back to this
+    // provider later (which brings back what is saved) is no change.
+    if (savedSettings) {
+      setDraft(toSave);
+      setSavedSnapshot(snapshot(toSave, limitText));
+    }
     setKeySaved(parent.hasApiKey(provider));
     setSwitchStatus('');
     const saved = !parentUse && marks.length > 0 ? 'נשמר. מודל לא מצונזר לא עונה כשהאפליקציה בשימוש של ילדה.' : 'נשמר.';
@@ -613,7 +654,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
             )}
           </div>
           {list.state === 'ready' && (
-            <>
+            <details className="more">
+              <summary>מה אומרות התגיות, ומה מוצפן</summary>
               {provider === 'payperq' ? (
                 <>
                   <p className="hint">
@@ -629,7 +671,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
                   בדולרים (USD) למיליון טוקנים, מהזול (קלט שמור במטמון) עד היקר (פלט). מודלים עם התגית Uncensored מוצגים רק כשהתיבה "האפליקציה בשימוש של ילדה" לא מסומנת.
                 </p>
               )}
-            </>
+            </details>
           )}
           {MODES.filter((m) => isReady(m.id) && (m.id !== 'draw' || canDraw(provider))).map((m) => (
             <ModelField
@@ -645,6 +687,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
               blocked={blocked(draft.models[m.id])}
               unchecked={unchecked(draft.models[m.id])}
               describedBy={describedBy(refusedHere(draft.models[m.id], m.id === 'search') && `model-${m.id}-refused`)}
+              {...pickerProps(`model-${m.id}`)}
             >
               {refusedHere(draft.models[m.id], m.id === 'search') && <RefusedHere id={`model-${m.id}-refused`} model={draft.models[m.id]} field="mode" />}
               {m.id === 'tools' && draft.models.tools.trim() !== '' && !callsTools(draft.models.tools.trim()) && (
@@ -664,32 +707,40 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
             blocked={blocked(draft.fileModel)}
             unchecked={unchecked(draft.fileModel)}
             describedBy={describedBy(refusedHere(draft.fileModel ?? '', false) && 'model-files-refused')}
+            {...pickerProps('model-files')}
           >
             {refusedHere(draft.fileModel ?? '', false) && <RefusedHere id="model-files-refused" model={draft.fileModel ?? ''} field="files" />}
-            <p className="hint">
+            <details className="more">
+              <summary>קבצים מצורפים: מה נשלח ומה נשמר</summary>
+              <p className="hint">
               ריק = היא לא יכולה לצרף קבצים. עם שם מודל, במצבים "שיחה" ו"חשבון" היא יכולה לצרף להודעה כמה קבצים: עד 5 מסמכים (PDF או Word), ותמונות כמה שהמודל קורא בהודעה אחת, עד 5 (תמונה אחת כשאין רשימת מודלים לבדוק בה). הקבצים נשלחים לספק עם ההודעה, ושוב כולם עם כל הודעה שבאה אחריה באותה שיחה, עד שהיא מצרפת קבצים אחרים; כל שליחה כזאת עולה כסף, וכל קובץ מוסיף למחיר. כל עוד יש קובץ בשיחה, כל השיחה נשלחת למודל הזה ולא למודל של המצב. צריך מודל שיודע לקרוא תמונות (vision).
             </p>
             <p className="hint">
               תמונה נשלחת מוקטנת ובלי הנתונים הנסתרים שלה (מיקום, תאריך, סוג הטלפון), אבל מה שרואים בה נשלח כמו שהוא: פנים, שם על דף עבודה, כתובת. מסמך נשלח כמו שהוא, עם כל מה שכתוב בו וגם מה שלא רואים בו: שם מי שכתב אותו, הערות, שינויים שנמחקו ותמונות שבתוכו עם הנתונים הנסתרים שלהן. השמות שלה לקבצים לא נשלחים: הספק מקבל רק מספר לכל קובץ. הקבצים ושמותיהם נשמרים עם השיחה רק באייפון הזה, וגם בגיבוי. אחרי שבועיים נשאר מכל תמונה רק עותק קטן, ומכל מסמך רק הסוג שלו, והשמות נמחקים; הקבצים של ההודעה האחרונה עם קבצים בכל שיחה נשארים שלמים. גיבוי שנעשה לפני כן שומר אותם שלמים.
-            </p>
+              </p>
+            </details>
           </ModelField>
-          <p className="hint">שם המודל כפי שהוא מופיע אצל הספק. הילדה רואה רק את שם המצב. כדאי לבחור רק מודלים עם סינון תוכן.</p>
+          <p className="hint">מצב בלי שם מודל לא יהיה זמין לה. שם המודל כפי שהוא מופיע אצל הספק. הילדה רואה רק את שם המצב. כדאי לבחור רק מודלים עם סינון תוכן.</p>
           {canDraw(provider) ? (
-            <>
+            <details className="more">
+              <summary>מצב "ציור": מה נשלח ומה מוצג</summary>
               <p className="hint">במצב "ציור" נשלח לספק רק מה שהיא ביקשה לצייר, עם סינון תוכן למבוגרים. האפליקציה שומרת את התמונות רק באייפון הזה; בלחיצה ארוכה על תמונה היא יכולה לשמור או לשתף אותה בעצמה.</p>
               <p className="hint">תמונה מוצגת רק אם הספק אישר שהיא לא סומנה כלא מתאימה. אם כל בקשת ציור נדחית, ייתכן שהדפדפן לא מצליח לקרוא את האישור הזה מהספק.</p>
-            </>
+            </details>
           ) : (
             <p className="hint">מצב "ציור" לא זמין עם {AI_PROVIDERS[provider].name}: הספק לא מחזיר אישור שהתמונה עברה סינון תוכן, ולכן האפליקציה לא מציגה ממנו תמונות.</p>
           )}
-          <p className="hint">במצב "חיפוש" מה שהיא כותבת במצב הזה נשלח, דרך הספק, גם למנוע חיפוש.{provider === 'payperq' ? (
+          <details className="more">
+            <summary>מצב "חיפוש": לאן מה שהיא כותבת מגיע</summary>
+            <p className="hint">במצב "חיפוש" מה שהיא כותבת במצב הזה נשלח, דרך הספק, גם למנוע חיפוש.{provider === 'payperq' ? (
               <>
                 {' '}
                 ב-PayPerQ כל חיפוש עולה בנוסף כ-<bdi dir="ltr">USD 0.02</bdi> (מנוע Exa), חוץ ממודלים שמחפשים בעצמם.
               </>
             ) : (
               ' אם היא כותבת בו כתובת של אתר, הספק גם נכנס לאתר הזה וקורא אותו במקום לחפש.'
-            )} מתחת לתשובת חיפוש מופיעים קישורים לאתרים שמהם היא הגיעה; לחיצה על קישור פותחת את האתר עצמו, בספארי. את האתרים האלה האפליקציה והנחיות הבטיחות לא בודקות: מה שמסנן אותם הוא רק "זמן מסך" של האייפון (הגבלת תוכן באתרים). מצב בלי שם מודל לא יהיה זמין לה.</p>
+            )} מתחת לתשובת חיפוש מופיעים קישורים לאתרים שמהם היא הגיעה; לחיצה על קישור פותחת את האתר עצמו, בספארי. את האתרים האלה האפליקציה והנחיות הבטיחות לא בודקות: מה שמסנן אותם הוא רק "זמן מסך" של האייפון (הגבלת תוכן באתרים).</p>
+          </details>
         </section>
 
         <ToolsCard parent={parent} servers={draft.toolServers ?? []} onChange={changeServers} />
@@ -801,12 +852,16 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
           </div>
         </section>
 
-        <p className="status" role="status">
-          {saveStatus}
-        </p>
-        <button type="submit" className="button primary">
-          שמירה
-        </button>
+        {/* Stays at the bottom of the screen while the settings above it scroll. */}
+        <div className="save-bar">
+          <p className="status" role="status">
+            {saveStatus}
+          </p>
+          {dirty && <p className="hint">יש שינויים שלא נשמרו.</p>}
+          <button type="submit" className="button primary">
+            שמירה
+          </button>
+        </div>
       </form>
 
       <BackupCard parent={parent} />
