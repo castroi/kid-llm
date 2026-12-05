@@ -87,7 +87,8 @@ describe("the parent's PayPerQ receipt panel", () => {
       expect(line(name)).toHaveClass('ok');
       expect(line(name)).toHaveTextContent('נבדק:');
     }
-    for (const name of ['signature', 'upstream', 'openrouter']) expect(line(name)).not.toHaveClass('ok');
+    for (const name of ['signature', 'upstream']) expect(line(name)).not.toHaveClass('ok');
+    expect(document.querySelectorAll('.ok')).toHaveLength(3);
   });
 
   it('makes nothing green without the tie, sealed or not, even when the model name matches', () => {
