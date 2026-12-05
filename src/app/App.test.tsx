@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AiError, type ChatResult } from '../ai/providers';
+import { AiError, ENCLAVE_STEPS, type ChatResult, type EnclaveReport } from '../ai/providers';
 import type { ChatRequest } from '../ai/send';
 import { MAX_MESSAGE_CHARS, type Chat } from '../core/chat';
 import { LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE } from '../core/kidMessages';
@@ -72,6 +72,7 @@ interface Options {
   sentToday?: number;
   /** The phone refuses to write the daily count. */
   countFails?: boolean;
+  checkEnclave?: Services['checkEnclave'];
 }
 
 function open(options: Options = {}) {
@@ -100,6 +101,7 @@ function open(options: Options = {}) {
     now: () => 1_700_000_000_000 + id,
     newId: () => `id-${++id}`,
     copyText,
+    ...(options.checkEnclave ? { checkEnclave: options.checkEnclave } : {}),
   };
   render(<App services={services} parent={fakeParent().parent} />);
   return { requests, store, copyText, sentNow: () => sent };
@@ -790,5 +792,43 @@ describe('light and dark', () => {
     open();
     expect(screen.getByRole('button', { name: 'מצב כהה' })).toHaveAttribute('aria-pressed', 'true');
     expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+});
+
+describe("the parent's encryption check", () => {
+  const passed: EnclaveReport = { passed: [...ENCLAVE_STEPS], failed: null, nonce: 'ab'.repeat(32), model: 'model-chat', keyAddress: `0x${'12'.repeat(20)}`, measurements: null };
+  const bar = () => screen.queryByRole('button', { name: /בדיקת ההצפנה/ });
+
+  it("in a parent's own use, the bar opens the panel, which checks the mode's model with the parent's key", async () => {
+    const checkEnclave = vi.fn<NonNullable<Services['checkEnclave']>>().mockResolvedValue(passed);
+    open({ checkEnclave, apiKey: 'sk-parent', settings: { e2ee: ['model-chat'], parentUse: true } });
+    expect(checkEnclave).not.toHaveBeenCalled();
+    await userEvent.click(bar()!);
+    expect(await screen.findByRole('dialog', { name: 'בדיקת ההצפנה' })).toBeInTheDocument();
+    expect(checkEnclave).toHaveBeenCalledWith('venice', 'model-chat', 'sk-parent', expect.any(AbortSignal));
+    expect(await screen.findByText(/כל הבדיקות עברו/)).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole('button', { name: 'סגירה' })[1]);
+    expect(screen.queryByRole('dialog', { name: 'בדיקת ההצפנה' })).not.toBeInTheDocument();
+  });
+
+  it('never for her: no bar and no panel while the app is used by a child', () => {
+    const checkEnclave = vi.fn<NonNullable<Services['checkEnclave']>>().mockResolvedValue(passed);
+    open({ checkEnclave, settings: { e2ee: ['model-chat'] } });
+    expect(bar()).not.toBeInTheDocument();
+    expect(checkEnclave).not.toHaveBeenCalled();
+  });
+
+  it('no bar for a model the list did not tag E2EE, for a mode that is never encrypted, or for another provider', async () => {
+    const checkEnclave = vi.fn<NonNullable<Services['checkEnclave']>>().mockResolvedValue(passed);
+    open({ checkEnclave, settings: { parentUse: true } });
+    expect(bar()).not.toBeInTheDocument();
+    cleanup();
+    // Search goes plain even to an E2EE model.
+    open({ checkEnclave, settings: { parentUse: true, e2ee: ['model-search'] } });
+    await userEvent.click(within(screen.getByRole('group', { name: 'מצב' })).getByRole('button', { name: /^חיפוש/ }));
+    expect(bar()).not.toBeInTheDocument();
+    cleanup();
+    open({ checkEnclave, settings: { parentUse: true, provider: 'payperq', e2ee: ['model-chat'] } });
+    expect(bar()).not.toBeInTheDocument();
   });
 });

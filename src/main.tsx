@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { checkConnection, generateImage, listModels, listTools, sendChat } from './ai/send';
+import { checkConnection, checkEnclave, generateImage, listModels, listTools, sendChat } from './ai/send';
 import { App } from './app/App';
 import type { ParentServices } from './app/parentServices';
 import { noteToolProblems, recentToolProblems } from './app/toolProblems';
@@ -85,6 +85,7 @@ function browserServices(store: ChatStore | null): Services {
     loadSettings: () => loadSettings(),
     loadApiKey: (provider) => loadApiKey(provider),
     sendChat,
+    checkEnclave: (provider, model, apiKey, signal) => checkEnclave(provider, model, apiKey, { signal }),
     noteToolProblems,
     prepareAttachment: (file, smaller) => prepareAttachment(file, encodeImage, smaller),
     generateImage,

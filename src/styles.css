@@ -1317,3 +1317,136 @@ textarea.input {
 .drawer-actions {
   padding: 4px 6px 12px;
 }
+
+/* The parent's bar above the composer, for an end-to-end encrypted model; shown only in a parent's own use. */
+.enclave-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  margin: 0 12px 6px;
+  padding: 0 14px;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+/* The panel can be taller than the screen: it scrolls inside, not the page behind it. */
+.enclave-panel {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+.enclave-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.enclave-model,
+.enclave-note {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 15px;
+}
+
+.enclave-summary {
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 16px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.enclave-summary.failed {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.enclave-summary p {
+  margin: 0;
+}
+
+.enclave-heading {
+  margin: 4px 0 0;
+  padding: 0 4px;
+  font-size: 17px;
+}
+
+.enclave-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0 4px;
+  list-style: none;
+  font-size: 15px;
+}
+
+.enclave-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.enclave-list li.failed {
+  color: var(--danger);
+}
+
+.enclave-list li.not-reached {
+  color: var(--muted);
+}
+
+.enclave-mark {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  width: 20px;
+}
+
+.enclave-mark svg {
+  width: 18px;
+  height: 18px;
+}
+
+.enclave-detail {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+/* Long hex values: left to right, in a fixed-width font, broken anywhere, and selectable. */
+.enclave-values {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 15px;
+  text-align: left;
+  background: var(--bg);
+  border-radius: 12px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.enclave-values div + div {
+  margin-top: 8px;
+}
+
+.enclave-values dt {
+  color: var(--muted);
+}
+
+.enclave-values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.enclave-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}

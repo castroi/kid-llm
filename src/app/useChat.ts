@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiProviderId } from '../ai/catalog';
-import { AiError, type AiErrorReason, type GeneratedImage } from '../ai/providers';
+import { AiError, type AiErrorReason, type EnclaveReport, type GeneratedImage } from '../ai/providers';
 import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
 import type { Source } from '../ai/sources';
 import { forgetParsed } from '../core/answerText';
@@ -18,6 +18,12 @@ export interface Services {
   loadSettings: () => Settings;
   loadApiKey: (provider: AiProviderId) => string;
   sendChat: (request: ChatRequest) => Promise<ChatAnswer>;
+  /**
+   * Checks an end-to-end encrypted model's enclave now, for the parent's panel (src/ai/send.ts,
+   * `checkEnclave`): the call carries the key and a fresh nonce, nothing of hers. Absent where
+   * there is no such check; then the panel is not offered.
+   */
+  checkEnclave?: (provider: AiProviderId, model: string, apiKey: string, signal: AbortSignal) => Promise<EnclaveReport>;
   /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */
   noteToolProblems?: (problems: readonly string[]) => void;
   /**

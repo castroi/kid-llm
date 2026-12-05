@@ -2,11 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { canAttachIn } from '../core/attachment';
 import { kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
 import { isReady, MODES, type ModeId } from '../core/modes';
-import { fileModelFor, missingFor, modelFor, pictureLimitFor } from '../storage/settings';
+import { fileModelFor, isE2ee, missingFor, modelFor, pictureLimitFor } from '../storage/settings';
 import { Composer } from '../ui/Composer';
 import { Conversation } from '../ui/Conversation';
+import { EnclavePanel } from '../ui/EnclavePanel';
 import { HistoryDrawer } from '../ui/HistoryDrawer';
-import { MenuIcon, ModeIcon, MoonIcon, PlusIcon, RetryIcon, SunIcon } from '../ui/icons';
+import { LockIcon, MenuIcon, ModeIcon, MoonIcon, PlusIcon, RetryIcon, SunIcon } from '../ui/icons';
 import { ModeSheet } from '../ui/ModeSheet';
 import { ParentArea } from '../ui/ParentArea';
 import type { ParentServices } from './parentServices';
@@ -24,9 +25,14 @@ function readSetup(services: Services) {
   const notSetUp = MODES.filter((m) => missingFor(m.id, settings, apiKey) !== null).map((m) => m.id);
   // The model each mode would be answered by now: none for an uncensored model while a child uses the app.
   const models = Object.fromEntries(MODES.map((m) => [m.id, modelFor(m.id, settings)])) as Record<ModeId, string>;
+  // Modes whose messages go end-to-end encrypted: chat and maths only (search, files and tools
+  // go plain), and only Venice can check an enclave. The provider's tag, saved with the choice.
+  const encrypted = Object.fromEntries(MODES.map((m) => [m.id, settings.provider === 'venice' && (m.id === 'chat' || m.id === 'math') && isE2ee(models[m.id], settings)])) as Record<ModeId, boolean>;
   // She can attach a file only once the parent chose a model for files.
   return {
     models,
+    provider: settings.provider,
+    encrypted,
     childName: settings.childName,
     notSetUp: notSetUp as readonly ModeId[],
     filesReady: apiKey !== '' && fileModelFor(settings) !== '',
@@ -49,6 +55,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const [inHistory, setInHistory] = useState(false);
   const [pickingMode, setPickingMode] = useState(false);
   const [inParentArea, setInParentArea] = useState(false);
+  // The parent's panel that checks the enclave of the mode's model (only in a parent's own use).
+  const [checkingEnclave, setCheckingEnclave] = useState(false);
   // Read when the app opens and again when the parent area closes; every send reads the
   // settings itself, so a change takes effect at once.
   const [setup, setSetup] = useState(() => readSetup(services));
@@ -89,6 +97,22 @@ export function App({ services, parent, updates }: { services: Services; parent:
   }, [inParentArea]);
 
   const blocked = setup.notSetUp.includes(mode);
+  // Offered only in a parent's own use: she never opens it, and never sees the bar.
+  const checkEnclave = services.checkEnclave;
+  const enclaveModel = setup.models[mode];
+  const canCheckEnclave = setup.parentUse && checkEnclave !== undefined && setup.encrypted[mode] && !blocked;
+  // A panel left open when the app changes hands (or the mode's model) closes, and stays closed.
+  useEffect(() => {
+    if (!canCheckEnclave) setCheckingEnclave(false);
+  }, [canCheckEnclave]);
+  const runEnclaveCheck = useCallback(
+    (signal: AbortSignal) => {
+      if (!checkEnclave) return Promise.reject(new Error('no enclave check'));
+      // The key is read when the check runs and goes only into that call.
+      return checkEnclave(setup.provider, enclaveModel, services.loadApiKey(setup.provider), signal);
+    },
+    [checkEnclave, enclaveModel, services, setup.provider],
+  );
   const empty = chat.messages.length === 0;
   const error = notice?.kind === 'error' ? kidMessage(notice.reason) : null;
 
@@ -103,7 +127,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
   return (
     <div className="screen">
       {/* While the mode picker or the list of chats is open, nothing behind it can be reached. */}
-      <div className="screen-content" inert={pickingMode || inHistory}>
+      <div className="screen-content" inert={pickingMode || inHistory || (canCheckEnclave && checkingEnclave)}>
       <header className="top-bar">
         <div className="top-bar-group">
           <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>
@@ -184,6 +208,12 @@ export function App({ services, parent, updates }: { services: Services; parent:
         </div>
       </main>
 
+      {canCheckEnclave && (
+        <button type="button" className="enclave-bar" onClick={() => setCheckingEnclave(true)}>
+          <LockIcon size={18} />
+          <span>המודל מסומן E2EE אצל Venice · בדיקת ההצפנה</span>
+        </button>
+      )}
       <Composer
         mode={mode}
         model={setup.models[mode]}
@@ -197,6 +227,9 @@ export function App({ services, parent, updates }: { services: Services; parent:
         onDraftChange={setDrafting}
       />
       </div>
+      {canCheckEnclave && checkingEnclave && (
+        <EnclavePanel model={enclaveModel} check={runEnclaveCheck} copyText={services.copyText} now={services.now} onClose={() => setCheckingEnclave(false)} />
+      )}
       {pickingMode && <ModeSheet mode={mode} models={setup.models} onPick={setMode} onClose={() => setPickingMode(false)} />}
       {inHistory && (
         <HistoryDrawer
