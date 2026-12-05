@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_CANDIDATES, MAX_RECEIPT_CHARS, receiptFields, receiptReader, sanitizeReceipt, type PpqReceipt } from './ppqReceipt';
+import { MAX_CANDIDATES, MAX_RECEIPT_CHARS, newRequestId, receiptFields, receiptIsForCall, receiptReader, sanitizeReceipt, type PpqReceipt } from './ppqReceipt';
 
 /** The example in PayPerQ's README ("Attested routing receipts"), with a made-up request id. */
 const EXAMPLE = {
@@ -95,6 +95,25 @@ describe("PayPerQ's routing receipt", () => {
     expect(sanitizeReceipt(JSON.parse(JSON.stringify(kept)))).toEqual(kept);
     expect(sanitizeReceipt({ fields: { ...EXAMPLE, upstream: '<b>' }, signatureSent: 'yes' })).toEqual({ fields: { ...kept.fields, upstream: null }, signatureSent: false });
     for (const bad of [null, 'receipt', [], { fields: null }, { fields: { v: 0 } }]) expect(sanitizeReceipt(bad)).toBeNull();
+  });
+
+  it('keeps the id the call was sent with, and tells whether the enclave wrote it back as the app’s', () => {
+    const id = newRequestId();
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(newRequestId()).not.toBe(id);
+    const seen: PpqReceipt[] = [];
+    receiptReader((receipt) => seen.push(receipt), id)(receiptLine({ ...EXAMPLE, request_id: id, request_id_source: 'client' }));
+    expect(seen[0].sentRequestId).toBe(id);
+    expect(receiptIsForCall(seen[0])).toBe(true);
+    expect(receiptIsForCall({ ...seen[0], fields: { ...seen[0].fields, request_id_source: 'enclave' } })).toBe(false);
+    expect(receiptIsForCall({ ...seen[0], fields: { ...seen[0].fields, request_id: 'other' } })).toBe(false);
+    expect(receiptIsForCall({ fields: seen[0].fields, signatureSent: false })).toBe(false);
+  });
+
+  it('reads back a kept id only in the shape PayPerQ takes', () => {
+    const fields = receiptFields(EXAMPLE)!;
+    expect(sanitizeReceipt({ fields, signatureSent: false, sentRequestId: 'abc-1.2_3' })).toEqual({ fields, signatureSent: false, sentRequestId: 'abc-1.2_3' });
+    for (const bad of ['', 'a b', '<b>', 'x'.repeat(65), 7]) expect(sanitizeReceipt({ fields, signatureSent: false, sentRequestId: bad })).toEqual({ fields, signatureSent: false });
   });
 
   it('calls back only when it has something', () => {

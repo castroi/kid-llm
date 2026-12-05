@@ -447,7 +447,7 @@ describe('the settings', () => {
     expect(await screen.findByText(/לפני כל הודעה ל-PayPerQ האפליקציה בודקת בטלפון את הסביבה המוגנת של PayPerQ/)).toHaveTextContent('אם הבדיקה לא עוברת, ההודעה לא נשלחת בכלל.');
     expect(screen.getByText(/לפני כל הודעה ל-PayPerQ/)).toHaveTextContent('בתוך הסביבה ההודעה נפתחת ועוברת לספק של המודל, שרואה אותה');
     expect(screen.getByText(/לפני כל הודעה ל-PayPerQ/)).toHaveTextContent('מסומנת "מוצפן עד PayPerQ"');
-    expect(await screen.findByText(/במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה/)).toHaveTextContent('האפליקציה עוד לא בודקת גם את הקבלה, ולא קושרת אותה דווקא לתשובה שלה, אז גם היא המילה של PayPerQ. הקבלה לא נכנסת לגיבוי.');
+    expect(await screen.findByText(/במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה/)).toHaveTextContent('הקבלה מגיעה בתוך התשובה המוצפנת, אז נכתבה בתוך הסביבה שהאפליקציה בדקה. עם כל הודעה נשלח מזהה אקראי (שלא אומר עליה כלום), והחלון אומר אם הקבלה מחזירה אותו, כלומר אם היא נכתבה דווקא לבקשה הזו. את החתימה על הקבלה האפליקציה לא בודקת. הקבלה לא נכנסת לגיבוי.');
   });
 
   it('means no limit when the daily limit is left empty, and refuses a limit of zero', async () => {

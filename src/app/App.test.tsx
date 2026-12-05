@@ -905,6 +905,18 @@ describe("PayPerQ's receipt under an answer", () => {
     expect(screen.queryByRole('dialog', { name: 'הקבלה של PayPerQ' })).not.toBeInTheDocument();
   });
 
+  it('tells the panel the answer came sealed, so it says where the receipt was written', async () => {
+    const sealedWithReceipt: Send = async (request) => {
+      request.onEncrypted?.('ppq-enclave');
+      return withReceipt(request);
+    };
+    open({ send: sealedWithReceipt, settings: { provider: 'payperq', parentUse: true } });
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    await userEvent.click(button()!);
+    expect(await screen.findByRole('dialog', { name: 'הקבלה של PayPerQ' })).toHaveTextContent('הקבלה הגיעה בתוך התשובה המוצפנת');
+  });
+
   it('never for her: the receipt is kept for a parent, but she gets no button and no panel', async () => {
     const store = fakeStore();
     open({ store, send: withReceipt, settings: { provider: 'payperq' } });

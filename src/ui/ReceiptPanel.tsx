@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { PpqReceipt, ReceiptCandidate, ReceiptFields } from '../ai/ppqReceipt';
+import { receiptIsForCall, type PpqReceipt, type ReceiptCandidate, type ReceiptFields } from '../ai/ppqReceipt';
 import { CloseIcon } from './icons';
 
 /** What a receipt never says, even once checked: PayPerQ's own list (ppq-enclave-proxy README, "What a receipt does not tell you"). */
@@ -42,15 +42,19 @@ export interface ReceiptPanelProps {
   receipt: PpqReceipt;
   /** The model the app sent the call to, as kept with the answer. */
   sentModel: string | undefined;
+  /** The answer came sealed by PayPerQ's enclave, checked before the call (`ppqSealed` on the message). */
+  sealed: boolean;
   onClose: () => void;
 }
 
 /**
- * The parent's view of PayPerQ's routing receipt for one answer. The app checks neither the
- * receipt's signature nor PayPerQ's enclave, so every line is PayPerQ's word and says so.
- * Opened only in a parent's own use.
+ * The parent's view of PayPerQ's routing receipt for one answer. The app doesn't check the
+ * receipt's signature. A receipt from a sealed answer was written inside the enclave the app
+ * checked before the call, and says so; one from before the seal is PayPerQ's word and says so.
+ * It is tied to its call only when it carries back the app's own random id, and only inside the
+ * seal, since the id travels in the clear. Opened only in a parent's own use.
  */
-export function ReceiptPanel({ receipt, sentModel, onClose }: ReceiptPanelProps) {
+export function ReceiptPanel({ receipt, sentModel, sealed, onClose }: ReceiptPanelProps) {
   const sheet = useRef<HTMLElement>(null);
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -58,6 +62,8 @@ export function ReceiptPanel({ receipt, sentModel, onClose }: ReceiptPanelProps)
     return () => before?.focus();
   }, []);
   const { fields } = receipt;
+  // Only inside the seal: outside it, anyone who saw the id on its way could write it back.
+  const forCall = sealed && receiptIsForCall(receipt);
 
   return (
     <div
@@ -81,12 +87,22 @@ export function ReceiptPanel({ receipt, sentModel, onClose }: ReceiptPanelProps)
             <bdi dir="ltr">{sentModel}</bdi> · PayPerQ
           </p>
         )}
-        <p className="enclave-summary">כל מה שכאן הוא המילה של PayPerQ. האפליקציה עוד לא בודקת את הקבלה.</p>
+        <p className="enclave-summary">
+          {sealed
+            ? 'הקבלה הגיעה בתוך התשובה המוצפנת, אז נכתבה בתוך הסביבה המוגנת של PayPerQ שהאפליקציה בדקה לפני השליחה. מה שכתוב בה הוא מה שהקוד של PayPerQ בסביבה הזו אומר.'
+            : 'כל מה שכאן הוא המילה של PayPerQ: התשובה הזו לא הגיעה מוצפנת, והאפליקציה לא בודקת את הקבלה.'}
+        </p>
 
         <h3 className="enclave-heading">מה PayPerQ אומרת</h3>
         <ul className="enclave-list">
           <li data-line="signature">
-            <span>{receipt.signatureSent ? 'PayPerQ שלחה חתימה על הקבלה. האפליקציה עוד לא בודקת אותה, אז כאן היא לא מוכיחה כלום.' : 'לא הגיעה חתימה על הקבלה.'}</span>
+            <span>
+              {!receipt.signatureSent
+                ? 'לא הגיעה חתימה על הקבלה.'
+                : sealed
+                  ? 'PayPerQ שלחה חתימה על הקבלה. האפליקציה לא בודקת אותה: מה שמראה מאיפה הקבלה הגיעה הוא ההצפנה, לא החתימה.'
+                  : 'PayPerQ שלחה חתימה על הקבלה. האפליקציה לא בודקת אותה, אז כאן היא לא מוכיחה כלום.'}
+            </span>
           </li>
           {fields.upstream && (
             <li data-line="upstream">
@@ -106,7 +122,11 @@ export function ReceiptPanel({ receipt, sentModel, onClose }: ReceiptPanelProps)
             <li data-line="requested-model">
               <span>
                 {fields.requested_model === sentModel ? (
-                  'שם המודל בקבלה (requested_model) זהה לשם שהאפליקציה שלחה. זה לא אומר שהקבלה היא של התשובה הזו: כל קבלה של אותו מודל תתאים.'
+                  forCall ? (
+                    'שם המודל בקבלה (requested_model) זהה לשם שהאפליקציה שלחה.'
+                  ) : (
+                    'שם המודל בקבלה (requested_model) זהה לשם שהאפליקציה שלחה. זה לא אומר שהקבלה היא של התשובה הזו: כל קבלה של אותו מודל תתאים.'
+                  )
                 ) : (
                   <>
                     שם המודל בקבלה (requested_model) שונה מהשם שהאפליקציה שלחה: <bdi dir="ltr">{fields.requested_model}</bdi>
@@ -115,9 +135,25 @@ export function ReceiptPanel({ receipt, sentModel, onClose }: ReceiptPanelProps)
               </span>
             </li>
           )}
-          <li data-line="not-tied">
-            <span>האפליקציה לא שולחת מזהה בקשה משלה (x-request-id), אז אין דרך לקשור את הקבלה דווקא לתשובה הזו.</span>
-          </li>
+          {forCall ? (
+            <li data-line="tied">
+              <span>מזהה הבקשה בקבלה (request_id) הוא המזהה האקראי שהאפליקציה שלחה עם הבקשה של התשובה הזו (x-request-id), אז הקבלה נכתבה לבקשה הזו.</span>
+            </li>
+          ) : receipt.sentRequestId === undefined ? (
+            <li data-line="not-tied">
+              <span>התשובה הזו נשלחה בלי מזהה בקשה משלה (x-request-id), אז אין דרך לקשור את הקבלה דווקא לתשובה הזו.</span>
+            </li>
+          ) : !sealed ? (
+            <li data-line="not-tied">
+              <span>התשובה הזו לא הגיעה מוצפנת, אז מזהה הבקשה בקבלה לא קושר אותה דווקא לתשובה הזו.</span>
+            </li>
+          ) : (
+            <li data-line="not-tied">
+              <span>
+                מזהה הבקשה בקבלה (request_id) הוא לא המזהה שהאפליקציה שלחה (<bdi dir="ltr">{receipt.sentRequestId}</bdi>), אז אין לדעת אם הקבלה היא של התשובה הזו.
+              </span>
+            </li>
+          )}
         </ul>
 
         <h3 className="enclave-heading">השדות כפי ש-PayPerQ כתבה אותם</h3>

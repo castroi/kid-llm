@@ -8,10 +8,15 @@
  * Format: github.com/PayPerQ/ppq-enclave-proxy, README "Attested routing receipts", and
  * enclave/src/receipt.mjs (`buildReceipt`).
  *
- * The app does NOT check the signature, nor the attestation that would make it mean anything.
- * So everything kept here is PayPerQ's word, and is shown to a parent only as that. Only the
- * fields named below are kept, each only in the shape PayPerQ's code writes it, so text from the
- * stream can't become anything else on the screen. Nothing of it is ever sent anywhere.
+ * The app does not check the signature. Since every PayPerQ answer comes sealed by the enclave
+ * the app checked before the call (EHBP), a receipt read from such an answer was written inside
+ * that enclave; PayPerQ's own code says a receipt inside the seal needs no signature
+ * (receipt.mjs, "What signing buys over an unsigned receipt"). Each call sends a fresh random
+ * `x-request-id`, which the enclave writes back as `request_id` with `request_id_source`
+ * "client": kept here as `sentRequestId`, so the panel can tell whether the receipt was written
+ * for this call. Only the fields named below are kept, each only in the shape PayPerQ's code
+ * writes it, so text from the stream can't become anything else on the screen. Nothing of it is
+ * ever sent anywhere.
  */
 
 /** The first line PayPerQ writes, after the colon of an SSE comment. */
@@ -22,6 +27,14 @@ export const RECEIPT_SIG_LINE = 'ppq-routing-receipt-sig ';
 export const MAX_RECEIPT_CHARS = 8 * 1024;
 /** PayPerQ lists at most 8 skipped and 8 failed candidates. */
 export const MAX_CANDIDATES = 8;
+
+/** A request id as PayPerQ's enclave takes it from a caller (trace.mjs `clientRequestId`). */
+const REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** A fresh, random id for one call (`x-request-id`): 16 random bytes as hex, nothing about her. */
+export function newRequestId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 /** A candidate PayPerQ says it skipped before trying it, or tried and that failed. */
 export interface ReceiptCandidate {
@@ -56,6 +69,13 @@ export interface PpqReceipt {
   fields: ReceiptFields;
   /** A signature line came after the receipt. The app does not check it. */
   signatureSent: boolean;
+  /** The `x-request-id` the app sent with the call the receipt came with; missing on receipts kept before there was one. */
+  sentRequestId?: string;
+}
+
+/** The receipt was written for the call the app sent it with: the enclave wrote back the app's own random id. */
+export function receiptIsForCall(receipt: PpqReceipt): boolean {
+  return receipt.sentRequestId !== undefined && receipt.fields.request_id_source === 'client' && receipt.fields.request_id === receipt.sentRequestId;
 }
 
 /**
@@ -114,15 +134,18 @@ export function receiptFields(raw: unknown): ReceiptFields | null {
 export function sanitizeReceipt(raw: unknown): PpqReceipt | null {
   if (!isObject(raw)) return null;
   const fields = receiptFields(raw.fields);
-  return fields ? { fields, signatureSent: raw.signatureSent === true } : null;
+  if (!fields) return null;
+  const sentRequestId = typeof raw.sentRequestId === 'string' && REQUEST_ID.test(raw.sentRequestId) ? raw.sentRequestId : undefined;
+  return { fields, signatureSent: raw.signatureSent === true, ...(sentRequestId ? { sentRequestId } : {}) };
 }
 
 /**
  * Reads the receipt out of one call's SSE comment lines: give it each comment's text (after
  * the colon). Only the first receipt line counts, and a signature line only after it. Calls
- * `onReceipt` when the receipt is read, and again when its signature line comes.
+ * `onReceipt` when the receipt is read, and again when its signature line comes. `sentRequestId`
+ * is the `x-request-id` this call was sent with.
  */
-export function receiptReader(onReceipt: (receipt: PpqReceipt) => void): (comment: string) => void {
+export function receiptReader(onReceipt: (receipt: PpqReceipt) => void, sentRequestId?: string): (comment: string) => void {
   let receipt: PpqReceipt | null = null;
   let seen = false;
   return (comment) => {
@@ -146,7 +169,7 @@ export function receiptReader(onReceipt: (receipt: PpqReceipt) => void): (commen
     }
     const fields = receiptFields(parsed);
     if (!fields) return;
-    receipt = { fields, signatureSent: false };
+    receipt = { fields, signatureSent: false, ...(sentRequestId ? { sentRequestId } : {}) };
     onReceipt(receipt);
   };
 }
