@@ -44,6 +44,8 @@ export function ParentArea({ parent, onClose, onChatsDeleted }: ParentAreaProps)
     idle.current = setTimeout(onClose, IDLE_CLOSE_MS);
   };
   useEffect(() => {
+    // A field focused as the area opened may have started a wait already: one wait at a time.
+    clearTimeout(idle.current);
     idle.current = setTimeout(onClose, IDLE_CLOSE_MS);
     return () => clearTimeout(idle.current);
   }, [onClose]);
