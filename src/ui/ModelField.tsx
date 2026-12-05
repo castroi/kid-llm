@@ -36,6 +36,9 @@ export interface ModelFieldProps {
   unchecked: boolean;
   /** Ids of more hints about this field, given with `children`, for a screen reader to read with the input. */
   describedBy?: string;
+  /** Whether this field's list is open: one list at a time on the screen, so the page doesn't grow by several. */
+  open: boolean;
+  onOpen: (open: boolean) => void;
   children?: ReactNode;
 }
 
@@ -44,8 +47,7 @@ export interface ModelFieldProps {
  * list is loaded it can be picked from the list, narrowed by typing part of a name. Names
  * and tags come from the provider and are shown as plain text, left to right.
  */
-export function ModelField({ id, label, field, value, maxLength, onChange, models, parentUse, blocked, unchecked, describedBy, children }: ModelFieldProps) {
-  const [open, setOpen] = useState(false);
+export function ModelField({ id, label, field, value, maxLength, onChange, models, parentUse, blocked, unchecked, describedBy, open, onOpen, children }: ModelFieldProps) {
   const [typed, setTyped] = useState('');
   const chosen = models?.find((model) => model.id === value.trim());
   const matching = models && open ? filterModels(modelsFor(field, models, parentUse), typed) : [];
@@ -81,7 +83,7 @@ export function ModelField({ id, label, field, value, maxLength, onChange, model
       {unchecked && <p id={`${id}-unchecked`} className="hint warning">השם הזה לא מופיע ברשימת המודלים של הספק, ולכן אי אפשר לבדוק אם המודל לא מצונזר. כדאי לבחור מהרשימה.</p>}
       {models && (
         <>
-          <button type="button" className="button" aria-expanded={open} aria-label={`${label}: בחירה מהרשימה`} onClick={() => setOpen((was) => !was)}>
+          <button type="button" className="button" aria-expanded={open} aria-label={`${label}: בחירה מהרשימה`} onClick={() => onOpen(!open)}>
             {open ? 'סגירת הרשימה' : 'בחירה מהרשימה'}
           </button>
           {open && (
@@ -95,6 +97,8 @@ export function ModelField({ id, label, field, value, maxLength, onChange, model
                 spellCheck={false}
                 dir="ltr"
                 maxLength={maxLength}
+                // Opening the list is for picking from it: the filter is where typing goes next.
+                autoFocus
                 aria-label={`${label}: סינון לפי שם`}
                 placeholder="סינון לפי שם"
                 value={typed}
@@ -112,7 +116,7 @@ export function ModelField({ id, label, field, value, maxLength, onChange, model
                         dir="ltr"
                         onClick={() => {
                           onChange(model.id);
-                          setOpen(false);
+                          onOpen(false);
                           setTyped('');
                         }}
                       >
