@@ -139,7 +139,7 @@ export function sanitizeReceipt(raw: unknown): PpqReceipt | null {
   return { fields, signatureSent: raw.signatureSent === true, ...(sentRequestId ? { sentRequestId } : {}) };
 }
 
-/** Receipt lines read in one call at most; any after are passed over. */
+/** Receipt lines read in one call at most, besides those holding the call's own id; any after are passed over. */
 export const MAX_RECEIPT_LINES = 8;
 
 /**
@@ -167,9 +167,13 @@ export function receiptReader(onReceipt: (receipt: PpqReceipt) => void, sentRequ
       }
       return;
     }
-    if (!line.startsWith(RECEIPT_LINE) || ++lines > MAX_RECEIPT_LINES) return;
+    if (!line.startsWith(RECEIPT_LINE)) return;
     // Once the receipt with this call's own id is kept, nothing replaces it.
     if (receipt && receiptIsForCall(receipt)) return;
+    // A line holding this call's id is always read: only the enclave knows the id, so the
+    // provider's lines can't use up the count to push the real receipt out.
+    const holdsId = sentRequestId !== undefined && line.includes(sentRequestId);
+    if (!holdsId && ++lines > MAX_RECEIPT_LINES) return;
     const json = line.slice(RECEIPT_LINE.length).trim();
     if (json.length > MAX_RECEIPT_CHARS) return;
     let parsed: unknown;

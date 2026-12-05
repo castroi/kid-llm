@@ -72,13 +72,16 @@ describe("PayPerQ's routing receipt", () => {
     ]);
   });
 
-  it('reads at most MAX_RECEIPT_LINES receipt lines in a call', () => {
+  it('reads at most MAX_RECEIPT_LINES receipt lines in a call, besides one holding the call’s id', () => {
     const id = 'feedfacefeedfacefeedfacefeedface';
     const seen: PpqReceipt[] = [];
     const reader = receiptReader((receipt) => seen.push(receipt), id);
     for (let i = 0; i < MAX_RECEIPT_LINES; i++) reader(' ppq-routing-receipt {not json');
-    reader(receiptLine({ ...EXAMPLE, request_id: id, request_id_source: 'client' }));
+    reader(receiptLine({ ...EXAMPLE, upstream: 'late.example' }));
     expect(seen).toEqual([]);
+    // The provider's lines can't use up the count: one holding the call's id is still read.
+    reader(receiptLine({ ...EXAMPLE, request_id: id, request_id_source: 'client' }));
+    expect(seen.map((r) => [r.fields.upstream, receiptIsForCall(r)])).toEqual([['api.anthropic.com', true]]);
   });
 
   it('ignores other comments, lines that are not JSON, a JSON that is not a receipt, and a line far too long', () => {
