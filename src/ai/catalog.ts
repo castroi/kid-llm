@@ -60,6 +60,11 @@ export const AI_PROVIDERS = {
     endpoints: {
       chat: 'https://api.ppq.ai/v1/chat/completions',
       models: 'https://api.ppq.ai/v1/models',
+      // The enclave's AWS attestation; it takes no key (src/ai/nitroAttestation.ts).
+      attestation: 'https://api.ppq.ai/attestation',
+      // The PCR0 values PayPerQ publishes for its enclave's code, read at check time: it
+      // publishes new ones several times a day, so a list built into the app would be out of date.
+      publishedPcr: 'https://raw.githubusercontent.com/PayPerQ/ppq-enclave-proxy/main/attestation/published-pcr.json',
     },
   },
 } as const satisfies Record<AiProviderId, AiProvider>;

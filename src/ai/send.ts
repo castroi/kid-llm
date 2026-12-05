@@ -2,7 +2,7 @@ import { imagePromptFor, systemPromptFor } from './baseline';
 import type { PpqReceipt } from './ppqReceipt';
 import { modelsNeedKey, type AiProviderId } from './catalog';
 import type { ModelInfo } from './models';
-import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, type ChatMessage, type ChatResult, type EnclaveReport, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
+import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, checkPpqEnclave as checkPpqEnclaveNow, type PpqEnclaveReport, type ChatMessage, type ChatResult, type EnclaveReport, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
 import { cleanText, limitArguments, LIST_TIMEOUT_MS, McpSession, type EnabledTool, type ToolSpec } from './tools';
 
 /**
@@ -336,6 +336,16 @@ export function checkEnclave(
   if (provider !== 'venice') return Promise.reject(new AiError('bad-request', 'no enclave check for this provider'));
   return withDeadline(options.signal, options.timeoutMs ?? CHECK_TIMEOUT_MS, async (signal) =>
     checkVeniceEnclave({ model, apiKey: usableKey(apiKey), signal, fetch: options.fetch ?? defaultFetch }),
+  );
+}
+
+/**
+ * Checks PayPerQ's enclave now (providers.ts, `checkPpqEnclave`): its AWS attestation, with a
+ * fresh nonce, against the PCR0 values PayPerQ publishes. Carries no key and nothing of hers.
+ */
+export function checkPpqEnclave(options: { signal?: AbortSignal; fetch?: FetchLike; timeoutMs?: number; now?: number } = {}): Promise<PpqEnclaveReport> {
+  return withDeadline(options.signal, options.timeoutMs ?? CHECK_TIMEOUT_MS, async (signal) =>
+    checkPpqEnclaveNow({ signal, fetch: options.fetch ?? defaultFetch, now: options.now ?? Date.now() }),
   );
 }
 

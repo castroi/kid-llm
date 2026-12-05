@@ -3,6 +3,7 @@ import { AI_PROVIDERS, type AiProviderId } from './catalog';
 import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, tdMeasurements, wipe, type TdMeasurements } from './e2ee';
 import { dataUrl, sentFileName, type SentFile } from './files';
 import { sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
+import { acceptedPcr0From, checkNitroDocument, type NitroReport } from './nitroAttestation';
 import { receiptReader, type PpqReceipt } from './ppqReceipt';
 import { MAX_SOURCES, sanitizeSources, type Source } from './sources';
 import { LineTooLongError, sseData } from './sse';
@@ -761,6 +762,64 @@ const payperq: ProviderAdapter = {
     return ppqModels(signal, fetch);
   },
 };
+
+/** Far larger than PayPerQ's attestation answer (a few kilobytes of base64) or its published list. */
+export const MAX_PPQ_ATTESTATION_CHARS = 64 * 1024;
+
+/** What checking PayPerQ's enclave found (`checkPpqEnclave`). */
+export interface PpqEnclaveReport extends NitroReport {
+  /** The nonce this check sent, as hex. */
+  nonce: string;
+  /** The PCR0 values PayPerQ publishes, as read now; null when the list couldn't be read. */
+  published: string[] | null;
+}
+
+/** A JSON answer read with a size limit; null for one that isn't OK, too long, or not JSON. */
+async function limitedJson(fetchFn: FetchLike, url: string, signal: AbortSignal): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await call(fetchFn, url, { method: 'GET', signal });
+  } catch (err) {
+    // A stop or a time-out rejects; a network failure is a check that can't be made.
+    if (signal.aborted) throw err;
+    return null;
+  }
+  if (!response.ok) return null;
+  let text: string;
+  try {
+    text = await readLimitedText(response, MAX_PPQ_ATTESTATION_CHARS);
+  } catch (err) {
+    if (signal.aborted) throw err;
+    return null;
+  }
+  if (text.length > MAX_PPQ_ATTESTATION_CHARS) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks PayPerQ's enclave now (src/ai/nitroAttestation.ts): asks it for its AWS attestation
+ * with a fresh 16-byte nonce, and reads the PCR0 values PayPerQ publishes. Neither call carries
+ * a key or anything of hers. A failed check is a report, not an error; a stop or a time-out
+ * still rejects.
+ */
+export async function checkPpqEnclave(options: { signal: AbortSignal; fetch: FetchLike; now: number }): Promise<PpqEnclaveReport> {
+  const { signal, fetch: fetchFn, now } = options;
+  const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+  const [answer, list] = await Promise.all([
+    limitedJson(fetchFn, `${AI_PROVIDERS.payperq.endpoints.attestation}?nonce=${nonce}`, signal),
+    limitedJson(fetchFn, AI_PROVIDERS.payperq.endpoints.publishedPcr, signal),
+  ]);
+  const published = acceptedPcr0From(list);
+  const document = typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? (answer as Record<string, unknown>).attestation_document_b64 : undefined;
+  if (typeof document !== 'string') {
+    return { passed: [], failed: { step: 'document', why: 'PayPerQ gave no readable attestation' }, values: null, nonce, published };
+  }
+  return { ...(await checkNitroDocument(document, nonce, published, now)), nonce, published };
+}
 
 /** PayPerQ's chat models, read with a size limit and cleaned (src/ai/models.ts). The list needs no key, so none is sent. */
 async function ppqModels(signal: AbortSignal, fetchFn: FetchLike): Promise<ModelInfo[]> {
