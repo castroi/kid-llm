@@ -237,6 +237,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
   const [keyText, setKeyText] = useState('');
   const [keySaved, setKeySaved] = useState(() => parent.hasApiKey(draft.provider));
   const [check, setCheck] = useState<Check>({ state: 'idle' });
+  // Read once as the area opens: kept in memory only, so they are gone once the app was closed.
+  const [sendProblems] = useState(() => parent.recentSendProblems());
   // Only the newest check's answer is shown: a check started for one provider never answers for another.
   const checkRequest = useRef(0);
   // What changing the provider did to the model choices, until the next change or save.
@@ -515,6 +517,18 @@ function SettingsForm({ parent, onChatsDeleted, onLocked }: { parent: ParentServ
               </button>
             )}
           </div>
+          {sendProblems.length > 0 && (
+            <div className="field">
+              <p className="hint">למה הודעות לא נשלחו לאחרונה, מהחדשה לישנה (נשמר רק עד שהאפליקציה נסגרת; היא רואה רק "משהו לא עובד"):</p>
+              <ul>
+                {sendProblems.map((text, index) => (
+                  <li key={index} className="hint detail" dir="ltr">
+                    {text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="status" role="status">
             {check.state === 'checking' && <p>בודק...</p>}
             {check.state === 'ok' && <p>החיבור תקין.{check.note ? ` ${check.note}` : ''}</p>}

@@ -82,6 +82,7 @@ function open(options: Options = {}) {
   let sent = options.sentToday ?? 0;
   let id = 0;
   const copyText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  const problems: string[] = [];
   const services: Services = {
     store,
     loadSettings: () => ({ ...SETTINGS, ...options.settings }),
@@ -101,10 +102,11 @@ function open(options: Options = {}) {
     now: () => 1_700_000_000_000 + id,
     newId: () => `id-${++id}`,
     copyText,
+    noteSendProblem: (problem) => problems.push(problem),
     ...(options.checkEnclave ? { checkEnclave: options.checkEnclave } : {}),
   };
   render(<App services={services} parent={fakeParent().parent} />);
-  return { requests, store, copyText, sentNow: () => sent };
+  return { requests, store, copyText, problems, sentNow: () => sent };
 }
 
 const box = () => screen.getByLabelText('הודעה') as HTMLTextAreaElement;
@@ -420,18 +422,21 @@ describe('when something fails', () => {
   });
 
   it("sends her to a parent for a problem only a parent can fix, and never shows the provider's own words", async () => {
-    open({ send: () => Promise.reject(new AiError('unauthorized', '401 secret provider text')) });
+    const { problems } = open({ send: () => Promise.reject(new AiError('unauthorized', '401 secret provider text')) });
     await say('שלום');
     expect(await screen.findByText('משהו לא עובד. כדאי לקרוא לאבא או לאמא.')).toBeInTheDocument();
+    // The detail goes to the parent area's in-memory list only.
+    expect(problems).toEqual(['unauthorized: 401 secret provider text']);
     expect(screen.queryByRole('button', { name: 'ננסה שוב' })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('secret provider text');
     expect(document.body.textContent).not.toContain('401');
   });
 
   it('treats an unexpected error like a broken answer, without showing its text', async () => {
-    open({ send: () => Promise.reject(new Error('internal detail')) });
+    const { problems } = open({ send: () => Promise.reject(new Error('internal detail')) });
     await say('שלום');
     expect(await screen.findByText('משהו לא עבד הפעם. ננסה שוב?')).toBeInTheDocument();
+    expect(problems).toEqual(['bad-response']);
     expect(document.body.textContent).not.toContain('internal detail');
   });
 

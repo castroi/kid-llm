@@ -25,6 +25,8 @@ export interface Services {
    * there is no such check; then the panel is not offered.
    */
   checkEnclave?: (provider: AiProviderId, model: string, apiKey: string, signal: AbortSignal) => Promise<EnclaveReport>;
+  /** Keeps why a message failed (reason and detail), for the parent area: in memory only (src/app/sendProblems.ts). */
+  noteSendProblem?: (problem: string) => void;
   /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */
   noteToolProblems?: (problems: readonly string[]) => void;
   /**
@@ -288,6 +290,8 @@ export function useChat(services: Services): ChatController {
       } catch (err) {
         // Anything unexpected is shown like a broken answer; the provider's own text never reaches her.
         const reason: AiErrorReason = err instanceof AiError ? err.reason : 'bad-response';
+        // For the parent area: what failed, with the detail she never sees (kept in memory only).
+        if (reason !== 'cancelled') services.noteSendProblem?.(err instanceof AiError && err.detail ? `${reason}: ${err.detail}` : reason);
         if (reason === 'cancelled') {
           if (text) write('stopped');
           else drop();

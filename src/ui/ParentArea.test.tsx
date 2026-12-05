@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BASELINE_PROMPT, DATE_LINE_RULE, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT } from '../ai/baseline';
@@ -279,6 +279,15 @@ describe('the API key', () => {
 });
 
 describe('the settings', () => {
+  it("lists why her messages failed lately, and nothing when none did", async () => {
+    await openSettings({ sendProblems: ["not-verified: PayPerQ's enclave, chain: a certificate is not signed by the one before it"] });
+    expect(screen.getByText(/למה הודעות לא נשלחו לאחרונה/)).toBeInTheDocument();
+    expect(screen.getByText("not-verified: PayPerQ's enclave, chain: a certificate is not signed by the one before it")).toBeInTheDocument();
+    cleanup();
+    await openSettings();
+    expect(screen.queryByText(/למה הודעות לא נשלחו לאחרונה/)).not.toBeInTheDocument();
+  });
+
   it('shows what is saved and saves what the parent changes', async () => {
     const { phone } = await openSettings({
       settings: { provider: 'venice', models: { chat: 'old-chat', search: '', math: '', draw: 'keep-draw', tools: '' }, systemPrompt: 'Be kind.', childName: 'נועה', dailyLimit: 30 },

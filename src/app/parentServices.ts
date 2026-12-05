@@ -26,6 +26,8 @@ export interface ParentServices {
   listTools: (url: string, token: string) => Promise<ToolSpec[]>;
   /** Why tool calls were refused or failed lately, newest first: in memory only (src/app/toolProblems.ts). */
   recentToolProblems: () => string[];
+  /** Why her messages failed lately, newest first: in memory only (src/app/sendProblems.ts). */
+  recentSendProblems: () => string[];
   /** A key or settings other than the defaults are saved on the phone. */
   hasSetup: () => boolean;
   /** Removes the saved key and puts the settings back to the defaults. False when the phone refused. */
