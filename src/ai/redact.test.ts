@@ -1,0 +1,37 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { MASK, redactSecret } from './redact';
+
+const KEY = 'sk-ab12cd34ef56gh78';
+
+describe('taking a secret out of a message', () => {
+  it('takes out every exact copy', () => {
+    expect(redactSecret(`bad key ${KEY}, again ${KEY}`, KEY)).toBe(`bad key ${MASK}, again ${MASK}`);
+  });
+
+  it('takes out a piece of it, of six characters or more', () => {
+    expect(redactSecret('key ending cd34ef56gh78 is disabled', KEY)).toBe(`key ending ${MASK} is disabled`);
+    expect(redactSecret('key sk-ab12 is disabled', KEY)).toBe(`key ${MASK} is disabled`);
+  });
+
+  it('takes out a short form that keeps its first and last four', () => {
+    expect(redactSecret('key sk-a...gh78 was revoked', KEY)).toBe(`key ${MASK} was revoked`);
+    expect(redactSecret('key sk-a****gh78 was revoked', KEY)).toBe(`key ${MASK} was revoked`);
+    expect(redactSecret('key sk-a…gh78 was revoked', KEY)).toBe(`key ${MASK} was revoked`);
+  });
+
+  it('leaves the rest as it was, also five characters of it', () => {
+    expect(redactSecret('model not found: openai/gpt-test', KEY)).toBe('model not found: openai/gpt-test');
+    expect(redactSecret('code ab12c here', KEY)).toBe('code ab12c here');
+  });
+
+  it('does nothing without a secret, and only exact copies of a very short one', () => {
+    expect(redactSecret('anything', '')).toBe('anything');
+    expect(redactSecret('a abc b ab', 'abc')).toBe(`a ${MASK} b ab`);
+  });
+
+  it('takes a secret with characters a pattern would read specially', () => {
+    expect(redactSecret('k a+b*c(d)e[f]g? k', 'a+b*c(d)e[f]g?')).toBe(`k ${MASK} k`);
+    expect(redactSecret('k a+b*...f]g? k', 'a+b*c(d)e[f]g?')).toBe(`k ${MASK} k`);
+  });
+});

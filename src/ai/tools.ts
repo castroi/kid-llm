@@ -1,4 +1,5 @@
 import { AiError, SAFE_FETCH, type FetchLike } from './providers';
+import { redactSecret } from './redact';
 
 /**
  * Tools from MCP servers (Model Context Protocol, Streamable HTTP), called from the phone.
@@ -281,7 +282,7 @@ export class McpSession {
   }
 
   private redact(text: string): string {
-    return this.token ? text.split(this.token).join('••••') : text;
+    return redactSecret(text, this.token);
   }
 
   private async post(body: unknown, signal: AbortSignal): Promise<Response> {
