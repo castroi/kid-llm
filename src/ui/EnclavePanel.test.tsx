@@ -43,7 +43,8 @@ describe("the parent's encryption panel", () => {
 
   it('shows every step passed, what is not checked, and only the values the check read', async () => {
     open(async () => PASSED);
-    await screen.findByText(/כל הבדיקות שהאפליקציה עושה עברו/);
+    // Green (`ok`) only for what the check showed: here every step.
+    expect(await screen.findByText(/כל הבדיקות שהאפליקציה עושה עברו/)).toHaveClass('enclave-summary', 'ok');
     for (const step of ENCLAVE_STEPS) {
       expect(rowOf(step)).toHaveClass('passed');
       expect(rowOf(step)).toHaveTextContent(`עבר: ${STEP_TEXT[step]}`);
@@ -59,7 +60,7 @@ describe("the parent's encryption panel", () => {
 
   it('a failed check: the step that failed and why, nothing after it counted as checked, and no enclave values', async () => {
     open(async () => FAILED_AT_INTEL);
-    expect(await screen.findByText(/בדיקה נכשלה/)).toBeInTheDocument();
+    expect(await screen.findByText(/בדיקה נכשלה/)).not.toHaveClass('ok');
     expect(rowOf('model-key')).toHaveClass('passed');
     expect(rowOf('intel')).toHaveClass('failed');
     expect(rowOf('intel')).toHaveTextContent("the certificate chain does not lead to Intel's root");

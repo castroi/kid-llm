@@ -16,13 +16,16 @@
   --scrim: rgba(26, 29, 46, 0.45);
   /* Delete buttons and warnings: 6.6:1 on white. */
   --danger: #b42318;
+  /* What a check in a parent's panel showed to be so: 6.5:1 on white, 6.1:1 on --bg. Never on an answer's mark. */
+  --ok: #146c37;
   color-scheme: light;
 }
 
 /*
  * Dark, chosen with the moon button in the top bar (src/storage/theme.ts). Every pair the
  * app uses stays at 5.4:1 or more: ink 13.6:1 on surface, muted 7.1:1 on surface, the
- * accent 6.3:1 on surface, dark ink 7.2:1 on the accent and 5.8:1 on --disabled, danger 7.2:1 on surface.
+ * accent 6.3:1 on surface, dark ink 7.2:1 on the accent and 5.8:1 on --disabled, danger 7.2:1 on surface,
+ * ok 9.2:1 on surface.
  */
 :root[data-theme='dark'] {
   --bg: #14161f;
@@ -36,6 +39,7 @@
   --disabled: #8c91a4;
   --scrim: rgba(0, 0, 0, 0.6);
   --danger: #ff8f85;
+  --ok: #6fdc8c;
   color-scheme: dark;
 }
 
@@ -53,6 +57,7 @@
     --disabled: #8c91a4;
     --scrim: rgba(0, 0, 0, 0.6);
     --danger: #ff8f85;
+    --ok: #6fdc8c;
     color-scheme: dark;
   }
 }
@@ -1368,6 +1373,12 @@ textarea.input {
   border-color: var(--danger);
 }
 
+/* Only what the check itself showed: green is never a verdict on what it doesn't check. */
+.enclave-summary.ok {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
 .enclave-summary p {
   margin: 0;
 }
@@ -1396,6 +1407,11 @@ textarea.input {
 
 .enclave-list li.failed {
   color: var(--danger);
+}
+
+.enclave-list li.passed,
+.enclave-list li.ok {
+  color: var(--ok);
 }
 
 .enclave-list li.not-reached {

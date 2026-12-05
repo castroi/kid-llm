@@ -79,6 +79,26 @@ describe("the parent's PayPerQ receipt panel", () => {
     expect(line('tied')).toHaveTextContent('הקבלה נכתבה לאחת מהן, לא בהכרח לזו שכתבה את הטקסט האחרון.');
   });
 
+  it('makes green, with a check mark, only what the app showed: the tie, the summary it rests on, and a matching model name with it', () => {
+    openTied();
+    const summary = document.querySelector('.enclave-summary') as HTMLElement;
+    expect(summary).toHaveClass('ok');
+    for (const name of ['tied', 'requested-model']) {
+      expect(line(name)).toHaveClass('ok');
+      expect(line(name)).toHaveTextContent('נבדק:');
+    }
+    for (const name of ['signature', 'upstream', 'openrouter']) expect(line(name)).not.toHaveClass('ok');
+  });
+
+  it('makes nothing green without the tie, sealed or not, even when the model name matches', () => {
+    for (const render of [() => openTied({ request_id: 'someone-else' }), () => open(), () => open({ sentRequestId: SENT_ID, fields: { request_id: SENT_ID, request_id_source: 'client' } })]) {
+      const { unmount } = render();
+      expect(document.querySelector('.ok')).toBeNull();
+      expect(line('requested-model')).toHaveTextContent('זהה לשם שהאפליקציה שלחה');
+      unmount();
+    }
+  });
+
   it('does not tie it when the id differs, or the enclave made it up, and names the id the app sent', () => {
     for (const fields of [{ request_id: 'someone-else' }, { request_id_source: 'enclave' as const }, { request_id: null }]) {
       const { unmount } = openTied(fields);

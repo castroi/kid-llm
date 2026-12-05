@@ -1,6 +1,18 @@
 import { useEffect, useRef } from 'react';
 import { receiptIsForCall, type PpqReceipt, type ReceiptCandidate, type ReceiptFields } from '../ai/ppqReceipt';
-import { CloseIcon } from './icons';
+import { CheckIcon, CloseIcon } from './icons';
+
+/** The mark and the hidden word before a line the app itself showed to be so; it is also green. */
+function Shown() {
+  return (
+    <>
+      <span className="enclave-mark" aria-hidden="true">
+        <CheckIcon />
+      </span>
+      <span className="visually-hidden">נבדק: </span>
+    </>
+  );
+}
 
 /** What a receipt never says, even once checked: PayPerQ's own list (ppq-enclave-proxy README, "What a receipt does not tell you"). */
 export const RECEIPT_NEVER_SAYS = [
@@ -90,7 +102,7 @@ export function ReceiptPanel({ receipt, sentModel, sealed, manyRequests = false,
             <bdi dir="ltr">{sentModel}</bdi> · PayPerQ
           </p>
         )}
-        <p className="enclave-summary">
+        <p className={forCall ? 'enclave-summary ok' : 'enclave-summary'}>
           {forCall
             ? 'הקבלה הגיעה בתוך התשובה המוצפנת ומחזירה את המזהה האקראי שהאפליקציה שלחה, אז לפי הקוד של PayPerQ היא נכתבה בתוך הסביבה המוגנת של PayPerQ שהאפליקציה בדקה לפני השליחה. מה שכתוב בה הוא מה שהקוד הזה אומר.'
             : sealed
@@ -124,7 +136,8 @@ export function ReceiptPanel({ receipt, sentModel, sealed, manyRequests = false,
           )}
           {/* Only from version 3: before it, requested_model held PayPerQ's own id, so it never matched. */}
           {fields.v >= 3 && fields.requested_model && sentModel && (
-            <li data-line="requested-model">
+            <li data-line="requested-model" className={forCall && fields.requested_model === sentModel ? 'ok' : undefined}>
+              {forCall && fields.requested_model === sentModel && <Shown />}
               <span>
                 {fields.requested_model === sentModel ? (
                   forCall ? (
@@ -141,7 +154,8 @@ export function ReceiptPanel({ receipt, sentModel, sealed, manyRequests = false,
             </li>
           )}
           {forCall ? (
-            <li data-line="tied">
+            <li data-line="tied" className="ok">
+              <Shown />
               <span>
                 {manyRequests
                   ? 'מזהה הבקשה בקבלה (request_id) הוא המזהה האקראי שהאפליקציה שלחה עם אחת הבקשות של התשובה הזו (x-request-id). התשובה נכתבה במצב הכלים, שבו היא יכולה להישלח בכמה בקשות, אז הקבלה נכתבה לאחת מהן, לא בהכרח לזו שכתבה את הטקסט האחרון.'
