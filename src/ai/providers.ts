@@ -5,7 +5,7 @@ import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFro
 import { dataUrl, sentFileName, type SentFile } from './files';
 import { sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
 import { acceptedPcr0From, checkNitroDocument, type NitroReport } from './nitroAttestation';
-import { receiptReader, type PpqReceipt } from './ppqReceipt';
+import { newRequestId, receiptReader, type PpqReceipt } from './ppqReceipt';
 import { MAX_SOURCES, sanitizeSources, type Source } from './sources';
 import { LineTooLongError, sseData } from './sse';
 import { checkQuote } from './tdxQuote';
@@ -767,7 +767,10 @@ const payperq: ProviderAdapter = {
     const encapsulated = sealed.headers.get('Ehbp-Encapsulated-Key');
     if (!context || !encapsulated) throw new AiError('not-verified', 'the message could not be sealed');
     const body = new Uint8Array(await sealed.arrayBuffer());
-    const response = await call(fetch, url, { ...init, headers: { ...headers(apiKey, true), 'Ehbp-Encapsulated-Key': encapsulated }, body });
+    // A fresh random id for this call, which the enclave writes back into its receipt: it ties the
+    // receipt to this call. It says nothing about her; EHBP seals the body only, so it is seen in the clear.
+    const requestId = newRequestId();
+    const response = await call(fetch, url, { ...init, headers: { ...headers(apiKey, true), 'Ehbp-Encapsulated-Key': encapsulated, 'x-request-id': requestId }, body });
     // A refusal (no key, no credit) comes back unsealed, as PayPerQ sends errors.
     if (!response.ok) throw await failure(response, apiKey);
     // An answer that isn't sealed to this request was not written by the enclave that opened it.
@@ -782,7 +785,7 @@ const payperq: ProviderAdapter = {
     chat.onEncrypted?.('ppq-enclave');
     // The receipt rides as a comment line before the answer, inside the seal; a reader for this call only.
     const onReceipt = chat.onReceipt;
-    return readChatStream(opened, chat, undefined, onReceipt ? receiptReader(onReceipt) : undefined, true);
+    return readChatStream(opened, chat, undefined, onReceipt ? receiptReader(onReceipt, requestId) : undefined, true);
   },
   async generateImage() {
     // modelFor never gives a drawing model for PayPerQ; this is the last line of that rule.

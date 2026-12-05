@@ -75,7 +75,7 @@ describe('PayPerQ chat', () => {
     expect(ppq.urls.at(-1)).toBe(CHAT);
     expect(ppq.chats).toHaveLength(1);
     const [call] = ppq.chats;
-    expect(call.headers).toEqual({ authorization: `Bearer ${KEY}`, 'content-type': 'application/json', 'ehbp-encapsulated-key': expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(call.headers).toEqual({ authorization: `Bearer ${KEY}`, 'content-type': 'application/json', 'ehbp-encapsulated-key': expect.stringMatching(/^[0-9a-f]{64}$/), 'x-request-id': expect.stringMatching(/^[0-9a-f]{32}$/) });
     // Nothing of hers in the clear on the wire.
     expect(new TextDecoder().decode(call.sent)).not.toContain('שלום');
     expect(new TextDecoder().decode(call.sent)).not.toContain('gpt-test');
@@ -183,12 +183,27 @@ describe('PayPerQ chat', () => {
     const answer = [': PPQ.AI PROCESSING\n\n', `: ppq-routing-receipt ${JSON.stringify(receipt)}\r\n\r\n`, ': ppq-routing-receipt-sig {"alg":"ECDSA-SHA256","sig":"x"}\n\n', `data: ${JSON.stringify(text('שלום'))}\n\n`, 'data: [DONE]\n\n'].join('');
     const seen: unknown[] = [];
     const deltas: string[] = [];
-    const result = await sendChat(request((await fakePpq({ answer })).fetch, { onReceipt: (r) => seen.push(r), onDelta: (d) => deltas.push(d) }));
+    const ppq = await fakePpq({ answer });
+    const result = await sendChat(request(ppq.fetch, { onReceipt: (r) => seen.push(r), onDelta: (d) => deltas.push(d) }));
     expect(result.text).toBe('שלום');
+    // A fresh random id goes with the call, and the receipt keeps it to compare.
+    const sentId = ppq.chats[0].headers['x-request-id'];
+    expect(sentId).toMatch(/^[0-9a-f]{32}$/);
+    expect(seen[0]).toMatchObject({ sentRequestId: sentId });
     expect(deltas).toEqual(['שלום']);
     expect(seen).toHaveLength(2);
     expect(seen[0]).toMatchObject({ signatureSent: false, fields: { v: 3, upstream: 'api.openai.com', provider: 'openai', request_id_source: 'enclave' } });
     expect(seen[1]).toMatchObject({ signatureSent: true });
+  });
+
+  it('sends a new request id with every call, and nothing of hers in it', async () => {
+    const ppq = await fakePpq();
+    await sendChat(request(ppq.fetch));
+    await sendChat(request(ppq.fetch));
+    const [first, second] = ppq.chats.map((c) => c.headers['x-request-id']);
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
+    expect(second).toMatch(/^[0-9a-f]{32}$/);
+    expect(second).not.toBe(first);
   });
 
   it('a stream with no receipt, or one it cannot read, hands over none', async () => {

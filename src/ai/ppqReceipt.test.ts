@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_CANDIDATES, MAX_RECEIPT_CHARS, receiptFields, receiptReader, sanitizeReceipt, type PpqReceipt } from './ppqReceipt';
+import { MAX_CANDIDATES, MAX_RECEIPT_CHARS, MAX_RECEIPT_LINES, newRequestId, receiptFields, receiptIsForCall, receiptReader, sanitizeReceipt, type PpqReceipt } from './ppqReceipt';
 
 /** The example in PayPerQ's README ("Attested routing receipts"), with a made-up request id. */
 const EXAMPLE = {
@@ -46,21 +46,50 @@ describe("PayPerQ's routing receipt", () => {
     expect(read(receiptLine(EXAMPLE))).toEqual([{ fields: EXAMPLE, signatureSent: false }]);
   });
 
-  it('takes only the first receipt of a call, and a signature line only after it', () => {
+  it('without the call’s own id keeps the first receipt, and a signature line only straight after it', () => {
     expect(read(SIG_LINE)).toEqual([]);
-    const seen = read(receiptLine(EXAMPLE), receiptLine({ ...EXAMPLE, upstream: 'evil.example' }), SIG_LINE, SIG_LINE);
+    const seen = read(receiptLine(EXAMPLE), SIG_LINE, receiptLine({ ...EXAMPLE, upstream: 'evil.example' }), SIG_LINE);
     expect(seen.map((r) => [r.fields.upstream, r.signatureSent])).toEqual([
       ['api.anthropic.com', false],
       ['api.anthropic.com', true],
     ]);
+    // A signature line after another receipt line is not this receipt's.
+    expect(read(receiptLine(EXAMPLE), receiptLine({ ...EXAMPLE, upstream: 'evil.example' }), SIG_LINE).map((r) => r.signatureSent)).toEqual([false]);
+  });
+
+  it("prefers the receipt that carries back the call's own id over one the provider's lines put first", () => {
+    const id = 'feedfacefeedfacefeedfacefeedface';
+    const seen: PpqReceipt[] = [];
+    const reader = receiptReader((receipt) => seen.push(receipt), id);
+    const fake = receiptLine({ ...EXAMPLE, upstream: 'evil.example', request_id: 'made-up', request_id_source: 'client' });
+    const real = receiptLine({ ...EXAMPLE, request_id: id, request_id_source: 'client' });
+    for (const line of [fake, SIG_LINE, real, SIG_LINE, receiptLine({ ...EXAMPLE, upstream: 'late.example', request_id: id, request_id_source: 'client' }), SIG_LINE]) reader(line);
+    expect(seen.map((r) => [r.fields.upstream, r.signatureSent, receiptIsForCall(r)])).toEqual([
+      ['evil.example', false, false],
+      ['evil.example', true, false],
+      ['api.anthropic.com', false, true],
+      ['api.anthropic.com', true, true],
+    ]);
+  });
+
+  it('reads at most MAX_RECEIPT_LINES receipt lines in a call, besides one holding the call’s id', () => {
+    const id = 'feedfacefeedfacefeedfacefeedface';
+    const seen: PpqReceipt[] = [];
+    const reader = receiptReader((receipt) => seen.push(receipt), id);
+    for (let i = 0; i < MAX_RECEIPT_LINES; i++) reader(' ppq-routing-receipt {not json');
+    reader(receiptLine({ ...EXAMPLE, upstream: 'late.example' }));
+    expect(seen).toEqual([]);
+    // The provider's lines can't use up the count: one holding the call's id is still read.
+    reader(receiptLine({ ...EXAMPLE, request_id: id, request_id_source: 'client' }));
+    expect(seen.map((r) => [r.fields.upstream, receiptIsForCall(r)])).toEqual([['api.anthropic.com', true]]);
   });
 
   it('ignores other comments, lines that are not JSON, a JSON that is not a receipt, and a line far too long', () => {
     expect(read(' PPQ.AI PROCESSING', ' ppq-routing-receipt {not json', ' ppq-routing-receipt [1,2]')).toEqual([]);
     expect(read(receiptLine({ ...EXAMPLE, v: 'three' }))).toEqual([]);
     expect(read(receiptLine({ ...EXAMPLE, padding: 'x'.repeat(MAX_RECEIPT_CHARS) }))).toEqual([]);
-    // A broken first receipt is still the first: a later one is not taken in its place.
-    expect(read(' ppq-routing-receipt {not json', receiptLine(EXAMPLE))).toEqual([]);
+    // A line that can't be read blocks nothing: the next readable one is taken.
+    expect(read(' ppq-routing-receipt {not json', receiptLine(EXAMPLE))).toEqual([{ fields: EXAMPLE, signatureSent: false }]);
   });
 
   it('keeps only the fields it knows, each only in its shape; anything else is null, never shown as given', () => {
@@ -95,6 +124,25 @@ describe("PayPerQ's routing receipt", () => {
     expect(sanitizeReceipt(JSON.parse(JSON.stringify(kept)))).toEqual(kept);
     expect(sanitizeReceipt({ fields: { ...EXAMPLE, upstream: '<b>' }, signatureSent: 'yes' })).toEqual({ fields: { ...kept.fields, upstream: null }, signatureSent: false });
     for (const bad of [null, 'receipt', [], { fields: null }, { fields: { v: 0 } }]) expect(sanitizeReceipt(bad)).toBeNull();
+  });
+
+  it('keeps the id the call was sent with, and tells whether the enclave wrote it back as the app’s', () => {
+    const id = newRequestId();
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(newRequestId()).not.toBe(id);
+    const seen: PpqReceipt[] = [];
+    receiptReader((receipt) => seen.push(receipt), id)(receiptLine({ ...EXAMPLE, request_id: id, request_id_source: 'client' }));
+    expect(seen[0].sentRequestId).toBe(id);
+    expect(receiptIsForCall(seen[0])).toBe(true);
+    expect(receiptIsForCall({ ...seen[0], fields: { ...seen[0].fields, request_id_source: 'enclave' } })).toBe(false);
+    expect(receiptIsForCall({ ...seen[0], fields: { ...seen[0].fields, request_id: 'other' } })).toBe(false);
+    expect(receiptIsForCall({ fields: seen[0].fields, signatureSent: false })).toBe(false);
+  });
+
+  it('reads back a kept id only in the shape PayPerQ takes', () => {
+    const fields = receiptFields(EXAMPLE)!;
+    expect(sanitizeReceipt({ fields, signatureSent: false, sentRequestId: 'abc-1.2_3' })).toEqual({ fields, signatureSent: false, sentRequestId: 'abc-1.2_3' });
+    for (const bad of ['', 'a b', '<b>', 'x'.repeat(65), 7]) expect(sanitizeReceipt({ fields, signatureSent: false, sentRequestId: bad })).toEqual({ fields, signatureSent: false });
   });
 
   it('calls back only when it has something', () => {

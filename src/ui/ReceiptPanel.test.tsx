@@ -23,17 +23,81 @@ const FIELDS: ReceiptFields = {
   upstream_selects_provider: false,
 };
 
-function open(receipt: { signatureSent?: boolean; fields?: Partial<ReceiptFields> } = {}, sentModel: string | undefined = 'openai/gpt-test', onClose = () => undefined) {
-  const full: PpqReceipt = { signatureSent: receipt.signatureSent ?? false, fields: { ...FIELDS, ...receipt.fields } };
-  return render(<ReceiptPanel receipt={full} sentModel={sentModel} onClose={onClose} />);
+const SENT_ID = '0123456789abcdef0123456789abcdef';
+
+function open(
+  receipt: { signatureSent?: boolean; fields?: Partial<ReceiptFields>; sentRequestId?: string } = {},
+  sentModel: string | undefined = 'openai/gpt-test',
+  onClose = () => undefined,
+  sealed = false,
+) {
+  const full: PpqReceipt = { signatureSent: receipt.signatureSent ?? false, fields: { ...FIELDS, ...receipt.fields }, ...(receipt.sentRequestId ? { sentRequestId: receipt.sentRequestId } : {}) };
+  return render(<ReceiptPanel receipt={full} sentModel={sentModel} sealed={sealed} onClose={onClose} />);
 }
+
+/** A sealed answer whose receipt carries back the app's own id. */
+const openTied = (fields: Partial<ReceiptFields> = {}, signatureSent = false) =>
+  open({ signatureSent, sentRequestId: SENT_ID, fields: { request_id: SENT_ID, request_id_source: 'client', ...fields } }, 'openai/gpt-test', () => undefined, true);
 
 const line = (name: string) => document.querySelector(`[data-line="${name}"]`);
 
 describe("the parent's PayPerQ receipt panel", () => {
-  it('says first that all of it is PayPerQ’s word and unchecked', () => {
+  it('for an answer that came unsealed, says first that all of it is PayPerQ’s word and unchecked', () => {
     open();
-    expect(screen.getByRole('dialog', { name: 'הקבלה של PayPerQ' })).toHaveTextContent('כל מה שכאן הוא המילה של PayPerQ. האפליקציה עוד לא בודקת את הקבלה.');
+    expect(screen.getByRole('dialog', { name: 'הקבלה של PayPerQ' })).toHaveTextContent('כל מה שכאן הוא המילה של PayPerQ: התשובה הזו לא הגיעה מוצפנת, והאפליקציה לא בודקת את הקבלה.');
+  });
+
+  it('for a sealed answer that carries back the app’s id, says the receipt was written inside the enclave the app checked, by PayPerQ’s code', () => {
+    openTied();
+    expect(screen.getByRole('dialog', { name: 'הקבלה של PayPerQ' })).toHaveTextContent(
+      'הקבלה הגיעה בתוך התשובה המוצפנת ומחזירה את המזהה האקראי שהאפליקציה שלחה, אז לפי הקוד של PayPerQ היא נכתבה בתוך הסביבה המוגנת של PayPerQ שהאפליקציה בדקה לפני השליחה.',
+    );
+  });
+
+  it('for a sealed answer without the app’s id, says its author can’t be told, since the enclave passes the provider’s lines on', () => {
+    for (const fields of [{ request_id: 'someone-else' }, { request_id_source: 'enclave' as const }]) {
+      const { unmount } = openTied(fields, true);
+      const panel = screen.getByRole('dialog', { name: 'הקבלה של PayPerQ' });
+      expect(panel).toHaveTextContent('הסביבה של PayPerQ מעבירה בתוכה גם שורות מהספק של המודל, והקבלה לא מחזירה את המזהה שהאפליקציה שלחה, אז אין לדעת מי כתב אותה.');
+      expect(panel).not.toHaveTextContent('נכתבה בתוך הסביבה');
+      expect(line('signature')).toHaveTextContent('האפליקציה לא בודקת אותה, אז כאן היא לא מוכיחה כלום.');
+      unmount();
+    }
+  });
+
+  it('ties a sealed receipt to its call only when it carries back the app’s own id, from the app', () => {
+    openTied();
+    expect(line('tied')).toHaveTextContent('אז הקבלה נכתבה לבקשה הזו');
+    expect(line('not-tied')).toBeNull();
+    expect(line('requested-model')).toHaveTextContent('זהה לשם שהאפליקציה שלחה.');
+    expect(line('requested-model')).not.toHaveTextContent('זה לא אומר');
+  });
+
+  it('for an answer written in the tools mode, says the receipt is of one of its requests, not necessarily the last', () => {
+    const full: PpqReceipt = { signatureSent: false, sentRequestId: SENT_ID, fields: { ...FIELDS, request_id: SENT_ID, request_id_source: 'client' } };
+    render(<ReceiptPanel receipt={full} sentModel="openai/gpt-test" sealed manyRequests onClose={() => undefined} />);
+    expect(line('tied')).toHaveTextContent('הקבלה נכתבה לאחת מהן, לא בהכרח לזו שכתבה את הטקסט האחרון.');
+  });
+
+  it('does not tie it when the id differs, or the enclave made it up, and names the id the app sent', () => {
+    for (const fields of [{ request_id: 'someone-else' }, { request_id_source: 'enclave' as const }, { request_id: null }]) {
+      const { unmount } = openTied(fields);
+      expect(line('tied')).toBeNull();
+      expect(line('not-tied')).toHaveTextContent(`הוא לא המזהה שהאפליקציה שלחה (${SENT_ID})`);
+      expect(line('requested-model')).toHaveTextContent('זה לא אומר שהקבלה היא של התשובה הזו');
+      unmount();
+    }
+  });
+
+  it('does not tie an unsealed receipt even when the id matches: the id travels in the clear', () => {
+    open({ sentRequestId: SENT_ID, fields: { request_id: SENT_ID, request_id_source: 'client' } });
+    expect(line('tied')).toBeNull();
+    expect(line('not-tied')).toHaveTextContent('התשובה הזו לא הגיעה מוצפנת, אז מזהה הבקשה בקבלה לא קושר אותה');
+  });
+
+  it('inside the seal and with the app’s id, says the seal and the id, not the signature, show where the receipt came from', () => {
+    openTied({}, true);
+    expect(line('signature')).toHaveTextContent('מה שמראה מאיפה הקבלה הגיעה הוא ההצפנה והמזהה, לא החתימה');
   });
 
   it('shows every field by PayPerQ’s name and as written: null as null, a list as it came', () => {
@@ -51,7 +115,7 @@ describe("the parent's PayPerQ receipt panel", () => {
 
   it('a signature line: sent but not checked; none: says none came', () => {
     open({ signatureSent: true });
-    expect(line('signature')).toHaveTextContent('PayPerQ שלחה חתימה על הקבלה. האפליקציה עוד לא בודקת אותה');
+    expect(line('signature')).toHaveTextContent('PayPerQ שלחה חתימה על הקבלה. האפליקציה לא בודקת אותה, אז כאן היא לא מוכיחה כלום.');
   });
 
   it('no signature line', () => {
@@ -79,9 +143,9 @@ describe("the parent's PayPerQ receipt panel", () => {
     }
   });
 
-  it('says the receipt is not tied to this answer, and a matching model name does not change that', () => {
+  it('says a receipt kept before there was an id is not tied to this answer, and a matching model name does not change that', () => {
     open();
-    expect(line('not-tied')).toHaveTextContent('אין דרך לקשור את הקבלה דווקא לתשובה הזו');
+    expect(line('not-tied')).toHaveTextContent('התשובה הזו נשלחה בלי מזהה בקשה משלה (x-request-id), אז אין דרך לקשור את הקבלה דווקא לתשובה הזו');
     expect(line('requested-model')).toHaveTextContent('זה לא אומר שהקבלה היא של התשובה הזו');
   });
 
