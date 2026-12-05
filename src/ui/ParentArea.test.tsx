@@ -610,26 +610,30 @@ describe('who uses the app', () => {
     expect(phone.settings.parentUse).toBeUndefined();
   });
 
-  it('warns as soon as it is unticked, and saves the parent\'s own use only on "save"', async () => {
+  it('sits at the top of the settings, before the connection', async () => {
+    await openSettings();
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(headings.slice(0, 2)).toEqual(['מי משתמש באפליקציה', 'חיבור']);
+  });
+
+  it('warns as soon as it is unticked, and saves the parent\'s own use at once, without "save"', async () => {
     const { phone } = await openSettings();
     await userEvent.click(box());
     expect(box().checked).toBe(false);
     expect(screen.getByText(/הנחיות הבטיחות לילדים לא נשלחות, והמודל עונה כמו למבוגר/)).toBeInTheDocument();
-    expect(screen.getByText(/חשוב לסמן אותה\s+ולשמור לפני שהאייפון חוזר לילדה/)).toBeInTheDocument();
+    expect(screen.getByText(/חשוב לסמן אותה\s+לפני שהאייפון חוזר לילדה\. התיבה נשמרת מיד/)).toBeInTheDocument();
     // The parent is told what else goes, where these chats are kept and shown, and that it doesn't end by itself.
     expect(screen.getByText(/ובחיפוש או עם קובץ מצורף גם השורות הקבועות שמופיעות ברשימה למטה/)).toBeInTheDocument();
     expect(screen.getByText(/שיחות במצב הזה נשמרות באייפון, מסומנות "הורים" ומוצגות רק במצב הזה:\s+הן לא מופיעות ברשימת השיחות שלה/)).toBeInTheDocument();
     expect(screen.getByText(/מה שנכתב כאן בתוך שיחה שלה לא נשמר\. "מחיקת כל השיחות" מוחקת גם אותן/)).toBeInTheDocument();
     expect(screen.getByText(/המצב הזה לא מסתיים מעצמו/)).toBeInTheDocument();
     expect(screen.getByText(/מגבלת ההודעות היומית חלה גם כאן/)).toBeInTheDocument();
-    // Nothing changed on the phone yet.
-    expect(phone.settings.parentUse).toBeUndefined();
-    await save();
-    expect(screen.getByText('נשמר.')).toBeInTheDocument();
+    // Saved already, and said so next to the box.
     expect(phone.settings.parentUse).toBe(true);
+    expect(screen.getByText('נשמר: מצב הורים.')).toBeInTheDocument();
   });
 
-  it("shows a saved parent's own use, and goes back to a child when it is ticked again and saved", async () => {
+  it("shows a saved parent's own use, and goes back to a child as soon as it is ticked again", async () => {
     const { phone } = await openSettings({
       settings: { provider: 'venice', models: { chat: 'm', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null, parentUse: true },
     });
@@ -637,9 +641,43 @@ describe('who uses the app', () => {
     expect(screen.getByText(/המודל עונה כמו למבוגר/)).toBeInTheDocument();
     await userEvent.click(box());
     expect(box().checked).toBe(true);
-    await save();
     expect(phone.settings.parentUse).toBeUndefined();
     expect(JSON.stringify(phone.settings)).not.toContain('parentUse');
+    expect(screen.getByText('נשמר: האפליקציה בשימוש של ילדה.')).toBeInTheDocument();
+  });
+
+  it('saves only who uses the app: nothing else typed on the screen goes with it', async () => {
+    const saved = { provider: 'venice' as const, models: { chat: 'm', search: '', math: '', draw: '', tools: '' }, systemPrompt: 'Be kind.', childName: '', dailyLimit: 5 };
+    const { phone } = await openSettings({ settings: saved });
+    await userEvent.type(screen.getByLabelText('שם הילדה'), 'נועה');
+    // A daily limit that "save" would refuse does not stop the switch.
+    await userEvent.clear(screen.getByLabelText('מספר הודעות מרבי ביום'));
+    await userEvent.type(screen.getByLabelText('מספר הודעות מרבי ביום'), '0');
+    await userEvent.type(screen.getByLabelText('מפתח API'), KEY);
+    await userEvent.click(box());
+    expect(phone.settings).toEqual({ ...saved, parentUse: true });
+    expect(phone.apiKey).toBe('');
+    // The rest stays on the screen, to be saved or not.
+    expect((screen.getByLabelText('שם הילדה') as HTMLInputElement).value).toBe('נועה');
+    await userEvent.click(box());
+    expect(phone.settings).toEqual(saved);
+  });
+
+  it('says when the phone refused to save it, and leaves the box as it was', async () => {
+    const { phone } = await openSettings();
+    phone.refuses = true;
+    await userEvent.click(box());
+    expect(box().checked).toBe(true);
+    expect(screen.getByText('לא נשמר. ייתכן שהאחסון בדפדפן חסום או מלא.')).toBeInTheDocument();
+    expect(phone.settings.parentUse).toBeUndefined();
+  });
+
+  it('keeps what the switch saved when "save" is pressed afterwards', async () => {
+    const { phone } = await openSettings();
+    await userEvent.click(box());
+    await userEvent.type(screen.getByLabelText('שם הילדה'), 'נועה');
+    await save();
+    expect(phone.settings).toMatchObject({ parentUse: true, childName: 'נועה' });
   });
 
   it('shows the built-in instructions word for word, as they are sent', async () => {
@@ -918,6 +956,9 @@ describe('the model picker', () => {
     expect(warnings).toHaveLength(2);
     expect(warnings[0]).toHaveTextContent('המצב הזה לא זמין לה');
     expect(warnings[1]).toHaveTextContent('היא לא יכולה לצרף קבצים');
+    // The switch says it too, as it saves.
+    expect(screen.getByText('נשמר: האפליקציה בשימוש של ילדה. מודל לא מצונזר שנבחר לא יענה לה.')).toBeInTheDocument();
+    expect(phone.settings.parentUse).toBeUndefined();
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
 
     expect(screen.getByText('נשמר. מודל לא מצונזר לא עונה כשהאפליקציה בשימוש של ילדה.')).toBeInTheDocument();
