@@ -75,7 +75,7 @@ describe('PayPerQ chat', () => {
     expect(ppq.urls.at(-1)).toBe(CHAT);
     expect(ppq.chats).toHaveLength(1);
     const [call] = ppq.chats;
-    expect(call.headers).toEqual({ authorization: `Bearer ${KEY}`, 'content-type': 'application/json', 'ehbp-encapsulated-key': expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(call.headers).toEqual({ authorization: `Bearer ${KEY}`, 'content-type': 'application/json', 'ehbp-encapsulated-key': expect.stringMatching(/^[0-9a-f]{64}$/), 'x-request-id': expect.stringMatching(/^[0-9a-f]{32}$/) });
     // Nothing of hers in the clear on the wire.
     expect(new TextDecoder().decode(call.sent)).not.toContain('שלום');
     expect(new TextDecoder().decode(call.sent)).not.toContain('gpt-test');
