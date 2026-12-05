@@ -23,7 +23,7 @@ const FIELDS: ReceiptFields = {
   upstream_selects_provider: false,
 };
 
-function open(receipt: Partial<PpqReceipt> & { fields?: Partial<ReceiptFields> } = {}, sentModel: string | undefined = 'openai/gpt-test', onClose = () => undefined) {
+function open(receipt: { signatureSent?: boolean; fields?: Partial<ReceiptFields> } = {}, sentModel: string | undefined = 'openai/gpt-test', onClose = () => undefined) {
   const full: PpqReceipt = { signatureSent: receipt.signatureSent ?? false, fields: { ...FIELDS, ...receipt.fields } };
   return render(<ReceiptPanel receipt={full} sentModel={sentModel} onClose={onClose} />);
 }
