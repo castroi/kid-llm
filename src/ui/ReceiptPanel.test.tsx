@@ -65,10 +65,24 @@ describe("the parent's PayPerQ receipt panel", () => {
     expect(line('openrouter')).toHaveTextContent('OpenRouter בוחרת את הספק בעצמה, והקבלה לא אומרת איזה ספק');
   });
 
-  it('no line about where it went when the receipt names no upstream, and none about OpenRouter on a direct route', () => {
+  it('no line about where it went when the receipt names no upstream, and none about OpenRouter on a route it says is direct', () => {
     open({ fields: { upstream: null } });
     expect(line('upstream')).toBeNull();
     expect(line('openrouter')).toBeNull();
+  });
+
+  it('keeps the OpenRouter warning when the field is missing or the route or provider is OpenRouter', () => {
+    for (const fields of [{ upstream_selects_provider: null }, { route: 'openrouter' }, { provider: 'openrouter' }]) {
+      const { unmount } = open({ fields });
+      expect(line('openrouter')).toHaveTextContent('OpenRouter בוחרת את הספק בעצמה');
+      unmount();
+    }
+  });
+
+  it('says the receipt is not tied to this answer, and a matching model name does not change that', () => {
+    open();
+    expect(line('not-tied')).toHaveTextContent('אין דרך לקשור את הקבלה דווקא לתשובה הזו');
+    expect(line('requested-model')).toHaveTextContent('זה לא אומר שהקבלה היא של התשובה הזו');
   });
 
   it('compares the model in the receipt with the one the app sent, from version 3 only', () => {

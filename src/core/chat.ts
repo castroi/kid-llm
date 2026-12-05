@@ -50,7 +50,7 @@ export interface StoredMessage {
   /**
    * PayPerQ's routing receipt for this answer, as PayPerQ wrote it (src/ai/ppqReceipt.ts): where
    * PayPerQ says the call went. Unchecked, so PayPerQ's word; shown only to a parent, never sent.
-   * In the tools mode, the receipt of the answer's last call. Not brought in from a backup.
+   * In the tools mode, the newest receipt that came during the answer. Never in a backup.
    */
   ppqReceipt?: PpqReceipt;
 }

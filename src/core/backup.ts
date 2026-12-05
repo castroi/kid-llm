@@ -61,8 +61,19 @@ export const backupHead = (): ArrayBuffer => ascii(BACKUP_HEAD);
  * Empty when it is not a chat. Only what `sanitizeChat` keeps is written.
  */
 export function encodeChat(chat: Chat): ArrayBuffer[] {
-  const clean = sanitizeChat(chat);
-  if (!clean) return [];
+  const checked = sanitizeChat(chat);
+  if (!checked) return [];
+  // PayPerQ's receipts stay off the file: their request ids could tie a shared backup to
+  // PayPerQ's records of the account and the phone's address, and an import drops them anyway.
+  const clean = {
+    ...checked,
+    messages: checked.messages.map((m) => {
+      if (!m.ppqReceipt) return m;
+      const copy = { ...m };
+      delete copy.ppqReceipt;
+      return copy;
+    }),
+  };
   const files: ArrayBuffer[] = [];
   const lengthOf = <T extends { bytes: ArrayBuffer }>(holder: T) => {
     files.push(holder.bytes);

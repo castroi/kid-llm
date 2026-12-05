@@ -95,9 +95,10 @@ export function ReceiptPanel({ receipt, sentModel, onClose }: ReceiptPanelProps)
               </span>
             </li>
           )}
-          {fields.upstream_selects_provider === true && (
+          {/* Unless the receipt says plainly it is not OpenRouter's route: a missing or broken field keeps the warning. */}
+          {(fields.upstream_selects_provider !== false || fields.route === 'openrouter' || fields.provider === 'openrouter') && (
             <li data-line="openrouter">
-              <span>לפי PayPerQ, במסלול הזה OpenRouter בוחרת את הספק בעצמה, והקבלה לא אומרת איזה ספק.</span>
+              <span>לפי התיעוד של PayPerQ, במסלול של OpenRouter, OpenRouter בוחרת את הספק בעצמה, והקבלה לא אומרת איזה ספק.</span>
             </li>
           )}
           {/* Only from version 3: before it, requested_model held PayPerQ's own id, so it never matched. */}
@@ -105,7 +106,7 @@ export function ReceiptPanel({ receipt, sentModel, onClose }: ReceiptPanelProps)
             <li data-line="requested-model">
               <span>
                 {fields.requested_model === sentModel ? (
-                  'שם המודל בקבלה (requested_model) זהה לשם שהאפליקציה שלחה.'
+                  'שם המודל בקבלה (requested_model) זהה לשם שהאפליקציה שלחה. זה לא אומר שהקבלה היא של התשובה הזו: כל קבלה של אותו מודל תתאים.'
                 ) : (
                   <>
                     שם המודל בקבלה (requested_model) שונה מהשם שהאפליקציה שלחה: <bdi dir="ltr">{fields.requested_model}</bdi>
@@ -114,6 +115,9 @@ export function ReceiptPanel({ receipt, sentModel, onClose }: ReceiptPanelProps)
               </span>
             </li>
           )}
+          <li data-line="not-tied">
+            <span>האפליקציה לא שולחת מזהה בקשה משלה (x-request-id), אז אין דרך לקשור את הקבלה דווקא לתשובה הזו.</span>
+          </li>
         </ul>
 
         <h3 className="enclave-heading">השדות כפי ש-PayPerQ כתבה אותם</h3>

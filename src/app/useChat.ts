@@ -197,7 +197,7 @@ export function useChat(services: Services): ChatController {
       let toolTurns: ToolTurn[] | undefined;
       // Set only by the E2EE path, once the attestation passed and the call left encrypted.
       let e2ee = false;
-      // What PayPerQ said about where the call went (unchecked); the newest call's, in the tools mode.
+      // What PayPerQ said about where the call went (unchecked); in the tools mode, the newest that came.
       let receipt: PpqReceipt | undefined;
       // If she moved to another chat meanwhile, this one keeps being written in the background only.
       const put = (next: Chat) => {

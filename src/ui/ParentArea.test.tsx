@@ -435,7 +435,7 @@ describe('the settings', () => {
   it("says PayPerQ's receipt is shown in a parent's own use, and is PayPerQ's word", async () => {
     await openSettings();
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
-    expect(await screen.findByText(/במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה/)).toHaveTextContent('האפליקציה עוד לא בודקת גם את הקבלה, אז גם היא המילה של PayPerQ.');
+    expect(await screen.findByText(/במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה/)).toHaveTextContent('האפליקציה עוד לא בודקת גם את הקבלה, ולא קושרת אותה דווקא לתשובה שלה, אז גם היא המילה של PayPerQ. הקבלה לא נכנסת לגיבוי.');
   });
 
   it('means no limit when the daily limit is left empty, and refuses a limit of zero', async () => {
