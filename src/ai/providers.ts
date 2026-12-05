@@ -394,10 +394,10 @@ function veniceMessage({ role, content, files, toolCalls, toolCallId }: ChatMess
  * The checks `attest` makes, in the order it makes them. Each one is an `if` in `attest`:
  * - answer: Venice answered the attestation request with something that reads as one
  * - provider-verdict: Venice's own verdict (`verified: true`): Venice's word, not proof
- * - nonce: the attestation is for this check's fresh nonce
- * - model: the attestation is for the model asked about
- * - not-debug: a TDX quote that can be read, and is not in debug mode
- * - model-key: a usable model key
+ * - nonce: Venice's unsigned answer echoes this check's nonce (proven only by `bound`)
+ * - model: Venice's unsigned answer names the model asked about (never proven: the name is not in the quote)
+ * - not-debug: a TDX quote that can be read, and not in debug mode (proven once `intel` passes: the bit is signed)
+ * - model-key: a model key that is a valid point
  * - intel: Intel hardware signed the quote, from Intel's root key pinned in the app (tdxQuote.ts)
  * - bound: the signed quote holds this model key and this check's nonce
  */
@@ -434,7 +434,7 @@ export interface EnclaveReport {
 
 /**
  * Checks `model`'s enclave the way every encrypted call does (`attest`), and sends nothing else:
- * the call carries the key and a fresh nonce. A failed check is a report, not an error; a stop
+ * the call carries the key, the model's name and a fresh nonce. A failed check is a report, not an error; a stop
  * or a time-out still rejects.
  */
 export async function checkEnclave(call: { model: string; apiKey: string; signal: AbortSignal; fetch: FetchLike }): Promise<EnclaveReport> {

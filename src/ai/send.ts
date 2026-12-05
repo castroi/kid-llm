@@ -321,7 +321,7 @@ export function checkConnection(
 /**
  * Checks the enclave of an end-to-end encrypted model now, for the parent's panel: the same
  * attestation check every encrypted call makes (providers.ts, `attest`). The call carries the
- * key and a fresh nonce, nothing of hers. Only Venice has one; any other provider rejects.
+ * key, the model's name and a fresh nonce, nothing of hers. Only Venice has one; any other provider rejects.
  */
 export function checkEnclave(
   provider: AiProviderId,

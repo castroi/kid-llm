@@ -811,6 +811,38 @@ describe("the parent's encryption check", () => {
     expect(screen.queryByRole('dialog', { name: 'בדיקת ההצפנה' })).not.toBeInTheDocument();
   });
 
+  it('closes when its bar goes away (settings changed elsewhere), and does not reopen by itself when it comes back', async () => {
+    const checkEnclave = vi.fn<NonNullable<Services['checkEnclave']>>().mockResolvedValue(passed);
+    const settings: Partial<Settings> = { e2ee: ['model-chat'], parentUse: true };
+    open({ checkEnclave, settings });
+    await userEvent.click(bar()!);
+    await screen.findByText(/כל הבדיקות שהאפליקציה עושה עברו/);
+    settings.e2ee = [];
+    act(() => void window.dispatchEvent(new Event('storage')));
+    expect(screen.queryByRole('dialog', { name: 'בדיקת ההצפנה' })).not.toBeInTheDocument();
+    expect(bar()).not.toBeInTheDocument();
+    settings.e2ee = ['model-chat'];
+    act(() => void window.dispatchEvent(new Event('storage')));
+    expect(bar()).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'בדיקת ההצפנה' })).not.toBeInTheDocument();
+    expect(checkEnclave).toHaveBeenCalledTimes(1);
+  });
+
+  it("a model changed while it is open gets a fresh check: the old result is never shown under the new model's name", async () => {
+    const checkEnclave = vi.fn<NonNullable<Services['checkEnclave']>>().mockResolvedValueOnce(passed).mockReturnValueOnce(new Promise(() => undefined));
+    const settings: Partial<Settings> = { e2ee: ['model-chat', 'model-chat-2'], parentUse: true, models: { ...SETTINGS.models } };
+    open({ checkEnclave, settings });
+    await userEvent.click(bar()!);
+    await screen.findByText(/כל הבדיקות שהאפליקציה עושה עברו/);
+    settings.models = { ...SETTINGS.models, chat: 'model-chat-2' };
+    act(() => void window.dispatchEvent(new Event('storage')));
+    const dialog = screen.getByRole('dialog', { name: 'בדיקת ההצפנה' });
+    expect(within(dialog).getByText('model-chat-2')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/כל הבדיקות שהאפליקציה עושה עברו/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('status')).toHaveTextContent('בודקים עכשיו');
+    expect(checkEnclave).toHaveBeenLastCalledWith('venice', 'model-chat-2', 'sk-test', expect.any(AbortSignal));
+  });
+
   it('never for her: no bar and no panel while the app is used by a child', () => {
     const checkEnclave = vi.fn<NonNullable<Services['checkEnclave']>>().mockResolvedValue(passed);
     open({ checkEnclave, settings: { e2ee: ['model-chat'] } });
