@@ -459,7 +459,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     const fileModel = (draft.fileModel ?? '').trim();
     const before = parent.loadSettings();
     const fileModelImages = fileModel === '' ? undefined : (listed(fileModel)?.maxImages ?? (before.fileModel === fileModel ? before.fileModelImages : undefined));
-    const savedSettings = parent.saveSettings({
+    const toSave: Settings = {
       ...draft,
       // Nothing written for a parent is saved as no field at all.
       parentSystemPrompt: (draft.parentSystemPrompt ?? '').trim() !== '' ? draft.parentSystemPrompt : undefined,
@@ -468,10 +468,16 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
       e2ee: encrypted.length > 0 ? encrypted : undefined,
       functionCalling: calling.length > 0 ? calling : undefined,
       fileModelImages,
-    });
+    };
+    const savedSettings = parent.saveSettings(toSave);
     const savedKey = keyText.trim() ? parent.saveApiKey(provider, keyText) : true;
     if (savedKey) setKeyText('');
-    if (savedSettings) setSavedSnapshot(snapshot(draft, limitText));
+    // The screen holds what was saved, with the marks worked out above, so going back to this
+    // provider later (which brings back what is saved) is no change.
+    if (savedSettings) {
+      setDraft(toSave);
+      setSavedSnapshot(snapshot(toSave, limitText));
+    }
     setKeySaved(parent.hasApiKey(provider));
     setSwitchStatus('');
     const saved = !parentUse && marks.length > 0 ? 'נשמר. מודל לא מצונזר לא עונה כשהאפליקציה בשימוש של ילדה.' : 'נשמר.';
@@ -754,7 +760,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               </p>
             </details>
           </ModelField>
-          <p className="hint">שם המודל כפי שהוא מופיע אצל הספק. הילדה רואה רק את שם המצב. כדאי לבחור רק מודלים עם סינון תוכן.</p>
+          <p className="hint">מצב בלי שם מודל לא יהיה זמין לה. שם המודל כפי שהוא מופיע אצל הספק. הילדה רואה רק את שם המצב. כדאי לבחור רק מודלים עם סינון תוכן.</p>
           {canDraw(provider) ? (
             <details className="more">
               <summary>מצב "ציור": מה נשלח ומה מוצג</summary>
@@ -773,7 +779,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               </>
             ) : (
               ' אם היא כותבת בו כתובת של אתר, הספק גם נכנס לאתר הזה וקורא אותו במקום לחפש.'
-            )} מתחת לתשובת חיפוש מופיעים קישורים לאתרים שמהם היא הגיעה; לחיצה על קישור פותחת את האתר עצמו, בספארי. את האתרים האלה האפליקציה והנחיות הבטיחות לא בודקות: מה שמסנן אותם הוא רק "זמן מסך" של האייפון (הגבלת תוכן באתרים). מצב בלי שם מודל לא יהיה זמין לה.</p>
+            )} מתחת לתשובת חיפוש מופיעים קישורים לאתרים שמהם היא הגיעה; לחיצה על קישור פותחת את האתר עצמו, בספארי. את האתרים האלה האפליקציה והנחיות הבטיחות לא בודקות: מה שמסנן אותם הוא רק "זמן מסך" של האייפון (הגבלת תוכן באתרים).</p>
           </details>
         </section>
 
