@@ -66,6 +66,9 @@ describe('a backup file', () => {
     const written = new TextDecoder().decode(new Uint8Array(encodeChat(kept)[0]).subarray(4));
     expect(written).not.toContain('ppqReceipt');
     expect(written).not.toContain('api.openai.com');
+    // Everything else on that answer goes and comes back as it was.
+    const { records: roundTrip } = await readAll(backupOf(kept));
+    expect(roundTrip[0]!.messages[1]).toEqual({ id: 'a1', role: 'assistant', text: '8', at: 6, mode: 'chat', model: 'm' });
     // And a file that holds one (written by hand) brings none in.
     const { records } = await readAll(fileOf(backupHead(), record(JSON.stringify(kept))));
     expect(records[0]!.messages[1]).toEqual({ id: 'a1', role: 'assistant', text: '8', at: 6, mode: 'chat', model: 'm' });

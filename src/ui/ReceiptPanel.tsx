@@ -95,8 +95,8 @@ export function ReceiptPanel({ receipt, sentModel, onClose }: ReceiptPanelProps)
               </span>
             </li>
           )}
-          {/* Unless the receipt says plainly it is not OpenRouter's route: a missing or broken field keeps the warning. */}
-          {(fields.upstream_selects_provider !== false || fields.route === 'openrouter' || fields.provider === 'openrouter') && (
+          {/* Unless the receipt says plainly it is a direct route: anything missing, broken or contradictory keeps the warning. */}
+          {!(fields.upstream_selects_provider === false && fields.route === 'direct' && fields.provider !== 'openrouter') && (
             <li data-line="openrouter">
               <span>לפי התיעוד של PayPerQ, במסלול של OpenRouter, OpenRouter בוחרת את הספק בעצמה, והקבלה לא אומרת איזה ספק.</span>
             </li>

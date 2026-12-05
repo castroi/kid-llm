@@ -71,8 +71,8 @@ describe("the parent's PayPerQ receipt panel", () => {
     expect(line('openrouter')).toBeNull();
   });
 
-  it('keeps the OpenRouter warning when the field is missing or the route or provider is OpenRouter', () => {
-    for (const fields of [{ upstream_selects_provider: null }, { route: 'openrouter' }, { provider: 'openrouter' }]) {
+  it('keeps the OpenRouter warning unless the receipt says plainly it is a direct route', () => {
+    for (const fields of [{ upstream_selects_provider: null }, { route: 'openrouter' }, { provider: 'openrouter' }, { route: null }, { route: 'something-else' }]) {
       const { unmount } = open({ fields });
       expect(line('openrouter')).toHaveTextContent('OpenRouter בוחרת את הספק בעצמה');
       unmount();
