@@ -23,6 +23,9 @@ describe('taking a secret out of a message', () => {
   it('can not be split by a character that does not show', () => {
     expect(redactSecret('key sk-ab12\u200bcd34ef56gh78 here', KEY)).toBe(`key ${MASK} here`);
     expect(redactSecret('key sk-ab\u202e12cd34ef56gh78 here', KEY)).toBe(`key ${MASK} here`);
+    for (const hidden of ['\u00ad', '\u034f', '\ufe0f', '\u3164', '\uffa0', '\u115f', '\u17b4']) {
+      expect(redactSecret(`key sk-ab${hidden}12cd3${hidden}4ef56${hidden}gh78 here`, KEY)).toBe(`key ${MASK} here`);
+    }
   });
 
   it('leaves the rest as it was, also five characters of it', () => {

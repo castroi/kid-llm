@@ -87,12 +87,8 @@ export function toolServerUrl(raw: unknown): string | null {
 }
 
 /**
- * Characters taken out of anything a server or a model wrote before it is shown or sent:
- * control characters (but tab and new line), direction marks that could reorder what the
- * parent area shows, zero-width characters, and Unicode tag characters, which are invisible
- * and have been used to hide instructions for AI models.
+ * Text as it may be shown or sent: no hidden characters (`HIDDEN`, src/ai/redact.ts), cut to `max`.
  */
-/** Text as it may be shown or sent: no hidden characters, cut to `max`. */
 export function cleanText(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
   return value.replace(HIDDEN, '').slice(0, max);
