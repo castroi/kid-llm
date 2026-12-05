@@ -1,4 +1,5 @@
 import { AiError, SAFE_FETCH, type FetchLike } from './providers';
+import { HIDDEN, redactSecret } from './redact';
 
 /**
  * Tools from MCP servers (Model Context Protocol, Streamable HTTP), called from the phone.
@@ -86,15 +87,8 @@ export function toolServerUrl(raw: unknown): string | null {
 }
 
 /**
- * Characters taken out of anything a server or a model wrote before it is shown or sent:
- * control characters (but tab and new line), direction marks that could reorder what the
- * parent area shows, zero-width characters, and Unicode tag characters, which are invisible
- * and have been used to hide instructions for AI models.
+ * Text as it may be shown or sent: no hidden characters (`HIDDEN`, src/ai/redact.ts), cut to `max`.
  */
-// eslint-disable-next-line no-control-regex
-const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
-
-/** Text as it may be shown or sent: no hidden characters, cut to `max`. */
 export function cleanText(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
   return value.replace(HIDDEN, '').slice(0, max);
@@ -281,7 +275,7 @@ export class McpSession {
   }
 
   private redact(text: string): string {
-    return this.token ? text.split(this.token).join('••••') : text;
+    return redactSecret(text, this.token);
   }
 
   private async post(body: unknown, signal: AbortSignal): Promise<Response> {
@@ -373,6 +367,7 @@ export class McpSession {
     await this.connect(signal);
     const result = await this.request('tools/call', { name, arguments: args }, signal);
     if (result.isError === true) throw new AiError('bad-request', `tool ${name} said it failed`);
-    return toolResultText(result);
+    // A server that echoes its token must not get it sent to the model, or kept in her chat.
+    return this.redact(toolResultText(result));
   }
 }

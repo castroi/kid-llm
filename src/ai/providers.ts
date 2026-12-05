@@ -6,6 +6,7 @@ import { dataUrl, sentFileName, type SentFile } from './files';
 import { sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
 import { acceptedPcr0From, checkNitroDocument, type NitroReport } from './nitroAttestation';
 import { newRequestId, receiptReader, type PpqReceipt } from './ppqReceipt';
+import { redactSecret } from './redact';
 import { MAX_SOURCES, sanitizeSources, type Source } from './sources';
 import { LineTooLongError, sseData } from './sse';
 import { checkQuote } from './tdxQuote';
@@ -161,9 +162,9 @@ export const MAX_TOOL_ARGUMENTS_CHARS = 2_000;
 /** What a tool call's id may look like: anything else is replaced (`call_<n>`). */
 export const TOOL_CALL_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 
-/** Some providers repeat the key in an auth error; it must never reach the screen or storage. */
+/** Some providers repeat the key in an auth error; it must never reach the screen or storage. The key taken out of a provider's message: an exact copy, a short form or a piece of it (src/ai/redact.ts). */
 function redact(text: string, apiKey: string): string {
-  return apiKey ? text.split(apiKey).join('••••') : text;
+  return redactSecret(text, apiKey);
 }
 
 function reasonForStatus(status: number): AiErrorReason {
