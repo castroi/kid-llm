@@ -38,12 +38,12 @@ describe("the parent's encryption panel", () => {
     // Nothing is listed as checked before the check answered.
     expect(document.querySelector('[data-step]')).toBeNull();
     finish(PASSED);
-    expect(await screen.findByText(/כל הבדיקות עברו/)).toBeInTheDocument();
+    expect(await screen.findByText(/כל הבדיקות שהאפליקציה עושה עברו/)).toBeInTheDocument();
   });
 
   it('shows every step passed, what is not checked, and only the values the check read', async () => {
     open(async () => PASSED);
-    await screen.findByText(/כל הבדיקות עברו/);
+    await screen.findByText(/כל הבדיקות שהאפליקציה עושה עברו/);
     for (const step of ENCLAVE_STEPS) {
       expect(rowOf(step)).toHaveClass('passed');
       expect(rowOf(step)).toHaveTextContent(`עבר: ${STEP_TEXT[step]}`);
@@ -84,14 +84,14 @@ describe("the parent's encryption panel", () => {
     open(check);
     await screen.findByText(/בדיקה נכשלה/);
     await userEvent.click(screen.getByRole('button', { name: 'לבדוק שוב' }));
-    expect(await screen.findByText(/כל הבדיקות עברו/)).toBeInTheDocument();
+    expect(await screen.findByText(/כל הבדיקות שהאפליקציה עושה עברו/)).toBeInTheDocument();
     expect(check).toHaveBeenCalledTimes(2);
   });
 
   it('copies the values it shows, with the model, and nothing else', async () => {
     const copyText = vi.fn<(text: string) => Promise<void>>(async () => undefined);
     open(async () => PASSED, { copyText });
-    await screen.findByText(/כל הבדיקות עברו/);
+    await screen.findByText(/כל הבדיקות שהאפליקציה עושה עברו/);
     await userEvent.click(screen.getByRole('button', { name: 'העתקת הערכים' }));
     expect(copyText).toHaveBeenCalledTimes(1);
     const copied = copyText.mock.calls[0][0];

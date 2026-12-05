@@ -103,6 +103,9 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const checkEnclave = services.checkEnclave;
   const enclaveModel = setup.models[mode];
   const canCheckEnclave = setup.parentUse && checkEnclave !== undefined && setup.encrypted[mode] && !blocked;
+  // A panel whose bar went away (settings changed from another tab) closes, so it never reopens by itself.
+  // Set while rendering, as React allows for state that follows other state.
+  if (!canCheckEnclave && checkingEnclave) setCheckingEnclave(false);
   const runEnclaveCheck = useCallback(
     (signal: AbortSignal) => {
       if (!checkEnclave) return Promise.reject(new Error('no enclave check'));
@@ -226,7 +229,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
       />
       </div>
       {canCheckEnclave && checkingEnclave && (
-        <EnclavePanel model={enclaveModel} check={runEnclaveCheck} copyText={services.copyText} now={services.now} onClose={() => setCheckingEnclave(false)} />
+        // A new model gets a new panel: an old result is never shown under another model's name.
+        <EnclavePanel key={enclaveModel} model={enclaveModel} check={runEnclaveCheck} copyText={services.copyText} now={services.now} onClose={() => setCheckingEnclave(false)} />
       )}
       {pickingMode && <ModeSheet mode={mode} models={setup.models} onPick={setMode} onClose={() => setPickingMode(false)} />}
       {inHistory && (

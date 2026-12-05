@@ -9,17 +9,18 @@ import { CheckIcon, CloseIcon, CopyIcon, RetryIcon } from './icons';
 export const STEP_TEXT: Record<EnclaveStep, string> = {
   answer: 'Venice ענתה לבקשת הבדיקה',
   'provider-verdict': 'Venice אומרת שהבדיקה שלה עברה (זו המילה של Venice, לא הוכחה)',
-  nonce: 'הבדיקה נעשתה עכשיו: המספר החד־פעמי שהטלפון שלח חזר בה',
-  model: 'הבדיקה היא של המודל הזה',
-  'not-debug': 'יש דוח TDX קריא, והמובלעת לא במצב ניפוי (debug)',
-  'model-key': 'יש מפתח הצפנה תקין של המודל',
+  nonce: 'Venice החזירה את המספר החד־פעמי שהטלפון שלח (בשלב הזה רק במילה של Venice, עוד לא בדוח החתום)',
+  model: 'Venice אומרת שהבדיקה היא של המודל הזה (המילה של Venice: שם המודל לא נמצא בדוח החתום)',
+  'not-debug': 'בדוח TDX שהתקבל, המובלעת לא במצב ניפוי (debug). החתימה על הדוח נבדקת בשלב הבא',
+  'model-key': 'יש מפתח הצפנה של המודל בפורמט תקין',
   intel: 'חומרה של Intel חתמה על הדוח: שרשרת אישורים עד מפתח השורש של Intel שבתוך האפליקציה',
-  bound: 'הדוח החתום מכיל את מפתח המודל ואת המספר החד־פעמי של הבדיקה הזאת',
+  bound: 'הדוח החתום מכיל את מפתח המודל ואת המספר החד־פעמי של הבדיקה הזאת, אז הוא נעשה עכשיו, בשביל המפתח הזה',
 };
 
 /** What the app does not check, as the code says (src/ai/tdxQuote.ts, src/ai/providers.ts). */
 export const NOT_CHECKED = [
   'איזו תוכנה רצה במובלעת: הערכים למטה לא מושווים לשום רשימה',
+  'שהמובלעת הזאת מריצה את המודל ששמו נבדק: שם המודל לא נמצא בדוח החתום',
   'האם הקושחה של המעבד עדכנית, והאם אישור בוטל (רשימות של Intel)',
   'הכרטיס הגרפי (NVIDIA)',
   'חתימה של המובלעת על כל תשובה',
@@ -132,7 +133,7 @@ export function EnclavePanel({ model, check, copyText, now, onClose }: EnclavePa
         {report && (
           <>
             <p role="status" className={allPassed ? 'enclave-summary' : 'enclave-summary failed'}>
-              {allPassed ? 'כל הבדיקות עברו. כל הודעה מוצפנת למודל הזה עוברת את אותה בדיקה לפני שהיא יוצאת.' : 'בדיקה נכשלה. כשהבדיקה נכשלת, הודעה מוצפנת לא יוצאת בכלל.'}
+              {allPassed ? 'כל הבדיקות שהאפליקציה עושה עברו. כל הודעה מוצפנת למודל הזה עוברת את אותה בדיקה לפני שהיא יוצאת.' : 'בדיקה נכשלה. כשהבדיקה נכשלת, הודעה מוצפנת לא יוצאת בכלל.'}
             </p>
             <h3 className="enclave-heading">מה נבדק עכשיו, בטלפון</h3>
             <ul className="enclave-list">

@@ -806,7 +806,7 @@ describe("the parent's encryption check", () => {
     await userEvent.click(bar()!);
     expect(await screen.findByRole('dialog', { name: 'בדיקת ההצפנה' })).toBeInTheDocument();
     expect(checkEnclave).toHaveBeenCalledWith('venice', 'model-chat', 'sk-parent', expect.any(AbortSignal));
-    expect(await screen.findByText(/כל הבדיקות עברו/)).toBeInTheDocument();
+    expect(await screen.findByText(/כל הבדיקות שהאפליקציה עושה עברו/)).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole('button', { name: 'סגירה' })[1]);
     expect(screen.queryByRole('dialog', { name: 'בדיקת ההצפנה' })).not.toBeInTheDocument();
   });
