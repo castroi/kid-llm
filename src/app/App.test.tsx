@@ -905,6 +905,35 @@ describe("PayPerQ's receipt under an answer", () => {
     expect(screen.queryByRole('dialog', { name: 'הקבלה של PayPerQ' })).not.toBeInTheDocument();
   });
 
+  it('tells the panel the answer came sealed, so it says where the receipt was written', async () => {
+    const sealedWithReceipt: Send = async (request) => {
+      request.onEncrypted?.('ppq-enclave');
+      return withReceipt(request);
+    };
+    open({ send: sealedWithReceipt, settings: { provider: 'payperq', parentUse: true } });
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    await userEvent.click(button()!);
+    expect(await screen.findByRole('dialog', { name: 'הקבלה של PayPerQ' })).toHaveTextContent('הקבלה הגיעה בתוך התשובה המוצפנת');
+  });
+
+  it('keeps a receipt tied to its call over a later one that is not', async () => {
+    const tied = { ...receipt, sentRequestId: 'aa11', fields: { ...receipt.fields, request_id: 'aa11', request_id_source: 'client' as const } };
+    const store = fakeStore();
+    open({
+      store,
+      send: async (request) => {
+        request.onReceipt?.(tied);
+        request.onReceipt?.(receipt);
+        return answers('היי ', 'לך!')(request);
+      },
+      settings: { provider: 'payperq', parentUse: true },
+    });
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    await waitFor(() => expect(store.updated.at(-1)?.messages.at(-1)).toMatchObject({ ppqReceipt: tied }));
+  });
+
   it('never for her: the receipt is kept for a parent, but she gets no button and no panel', async () => {
     const store = fakeStore();
     open({ store, send: withReceipt, settings: { provider: 'payperq' } });

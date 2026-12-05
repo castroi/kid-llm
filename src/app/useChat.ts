@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiProviderId } from '../ai/catalog';
-import type { PpqReceipt } from '../ai/ppqReceipt';
+import { receiptIsForCall, type PpqReceipt } from '../ai/ppqReceipt';
 import { AiError, type AiErrorReason, type EnclaveReport, type GeneratedImage } from '../ai/providers';
 import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
 import type { Source } from '../ai/sources';
@@ -265,6 +265,9 @@ export function useChat(services: Services): ChatController {
               else ppqSealed = true;
             },
             onReceipt: (given) => {
+              // In the tools mode the newest call's receipt is kept, but never one that isn't tied
+              // to its call in place of one that is.
+              if (receipt && receiptIsForCall(receipt) && !receiptIsForCall(given)) return;
               receipt = given;
             },
             onDelta: (piece) => {
