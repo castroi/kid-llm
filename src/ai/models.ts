@@ -199,8 +199,9 @@ function ppqPriceOf(pricing: unknown): PriceRange | null {
  * Only chat models: the app doesn't draw with PayPerQ (src/ai/catalog.ts). A model with no
  * `architecture`, and a router (`auto`), are left out: a router picks some other model per
  * call, so nothing about the model that answers could be checked. Never throws.
- * - privacy: `zdr` (the model's provider keeps nothing) is shown as private, `e2e` (runs in a
- *   Tinfoil enclave) as private and TEE, `anon` as anonymized. The app does no encryption of
+ * - privacy: `zdr` is `zdr: true` and shown as ZDR (its provider reads the text and promises by
+ *   contract to keep none of it; calls then ask for zero data retention), `e2e` (runs in a
+ *   Tinfoil enclave, by PayPerQ's word) as private and TEE, `anon` as anonymized. The app does no encryption of
  *   its own with PayPerQ, so `e2ee` stays false: PayPerQ's own enclave seals the call.
  * - web search: any PayPerQ model can search, through its `web` plugin.
  * - uncensored: by its name only (PayPerQ has no mark for it): its id, name or maker, also

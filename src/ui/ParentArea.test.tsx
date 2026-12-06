@@ -346,7 +346,7 @@ describe('the settings', () => {
 
   it('offers PayPerQ, clears the model choices when the provider changes, and offers no drawing with it', async () => {
     const { phone } = await openSettings({
-      settings: { provider: 'venice', models: { chat: 'venice-chat', search: 'venice-search', math: 'venice-math', draw: 'venice-draw', tools: 'venice-tools' }, fileModel: 'venice-eyes', fileModelImages: 3, e2ee: ['venice-chat'], uncensored: ['venice-math'], functionCalling: ['venice-tools'], systemPrompt: '', childName: '', dailyLimit: null },
+      settings: { provider: 'venice', models: { chat: 'venice-chat', search: 'venice-search', math: 'venice-math', draw: 'venice-draw', tools: 'venice-tools' }, fileModel: 'venice-eyes', fileModelImages: 3, e2ee: ['venice-chat'], zdr: ['venice-chat'], uncensored: ['venice-math'], functionCalling: ['venice-tools'], systemPrompt: '', childName: '', dailyLimit: null },
     });
     expect(screen.getByRole('option', { name: 'PayPerQ' })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
@@ -367,6 +367,7 @@ describe('the settings', () => {
     expect(phone.settings.fileModelImages).toBeUndefined();
     // No tag Venice gave is carried over to another provider's model.
     expect(phone.settings.e2ee).toBeUndefined();
+    expect(phone.settings.zdr).toBeUndefined();
     expect(phone.settings.uncensored).toBeUndefined();
     expect(phone.settings.functionCalling).toBeUndefined();
   });
@@ -386,7 +387,7 @@ describe('the settings', () => {
 
   it('brings back the saved choices when the saved provider is picked again', async () => {
     const { phone } = await openSettings({
-      settings: { provider: 'venice', models: { chat: 'venice-chat', search: 'venice-search', math: '', draw: 'venice-draw', tools: '' }, fileModel: 'venice-eyes', e2ee: ['venice-chat'], systemPrompt: '', childName: '', dailyLimit: null },
+      settings: { provider: 'venice', models: { chat: 'venice-chat', search: 'venice-search', math: '', draw: 'venice-draw', tools: '' }, fileModel: 'venice-eyes', e2ee: ['venice-chat'], zdr: ['venice-chat'], systemPrompt: '', childName: '', dailyLimit: null },
     });
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
     expect(screen.getByLabelText('מודל למצב "שיחה"')).toHaveValue('');
@@ -398,6 +399,7 @@ describe('the settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.models.draw).toBe('venice-draw');
     expect(phone.settings.e2ee).toEqual(['venice-chat']);
+    expect(phone.settings.zdr).toEqual(['venice-chat']);
   });
 
   it('shows no answer of a connection check once the provider was changed meanwhile', async () => {
@@ -1022,6 +1024,32 @@ describe('the model picker', () => {
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.models.chat).toBe('deepseek-v4-1-flash');
     expect(phone.settings.e2ee).toEqual(['deepseek-v4-1-flash']);
+  });
+
+  it("shows a zero data retention model as ZDR, never Private, and saves the provider's tag with it", async () => {
+    const zdrList = [...MODELS, model('ppq-zdr', { zdr: true })];
+    const { phone } = await openWithList({ models: zdrList });
+    await userEvent.click(listButton(CHAT));
+    const tagged = screen.getByRole('button', { name: /ppq-zdr/ });
+    expect(tagged).toHaveTextContent('ZDR');
+    expect(tagged).not.toHaveTextContent('Private');
+    expect(screen.getByRole('button', { name: /llama-3\.3-70b/ })).not.toHaveTextContent('ZDR');
+    await userEvent.click(tagged);
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(phone.settings.models.chat).toBe('ppq-zdr');
+    expect(phone.settings.zdr).toEqual(['ppq-zdr']);
+  });
+
+  it('never marks a model ZDR by its name, keeps a saved mark the list does not know, and drops one the list does not tag', async () => {
+    const typed = await openWithList();
+    await userEvent.type(screen.getByLabelText(CHAT), 'zdr-not-on-the-list');
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(typed.phone.settings.zdr).toBeUndefined();
+    cleanup();
+    const saved = { provider: 'venice' as const, models: { chat: 'gone-model', search: '', math: 'llama-3.3-70b', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null, zdr: ['gone-model', 'llama-3.3-70b'] };
+    const { phone } = await openWithList({ settings: saved });
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(phone.settings.zdr).toEqual(['gone-model']);
   });
 
   it('never marks a model end-to-end encrypted by its name', async () => {
