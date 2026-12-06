@@ -444,11 +444,23 @@ describe('the settings', () => {
   it("warns under a field whose name isn't a model's call name, which the app never calls", async () => {
     await openSettings();
     await userEvent.type(screen.getByLabelText('מודל למצב "שיחה"'), 'model a');
-    expect(screen.getByLabelText('מודל למצב "שיחה"')).toHaveAccessibleDescription(/זה לא שם של מודל.*המצב הזה לא זמין לה/);
+    expect(screen.getByLabelText('מודל למצב "שיחה"')).toHaveAccessibleDescription(/זה לא שם של מודל.*המצב הזה לא זמין לה עד שמתקנים את השם או בוחרים מודל אחר/);
     await userEvent.type(screen.getByLabelText('מודל למצב "חשבון"'), 'מודל');
     expect(screen.getByLabelText('מודל למצב "חשבון"')).toHaveAccessibleDescription(/זה לא שם של מודל/);
-    await userEvent.type(screen.getByLabelText('מודל למצב "חיפוש"'), 'model-a');
-    expect(screen.getByLabelText('מודל למצב "חיפוש"')).not.toHaveAccessibleDescription(/זה לא שם של מודל/);
+    await userEvent.type(screen.getByLabelText('מודל למצב "חיפוש"'), 'openrouter/auto\u200b');
+    expect(screen.getByLabelText('מודל למצב "חיפוש"')).toHaveAccessibleDescription(/זה לא שם של מודל/);
+    await userEvent.type(screen.getByLabelText('מודל לתמונות ולקבצים שהיא מצרפת'), 'vision model');
+    expect(screen.getByLabelText('מודל לתמונות ולקבצים שהיא מצרפת')).toHaveAccessibleDescription(/זה לא שם של מודל.*היא לא יכולה לצרף קבצים עד שמתקנים את השם/);
+    // A bad name in the tools field gets only this warning, not the function-calling hint too.
+    await userEvent.type(screen.getByLabelText('מודל למצב "כלים"'), 'tool model');
+    expect(screen.getByLabelText('מודל למצב "כלים"')).toHaveAccessibleDescription(/זה לא שם של מודל/);
+    expect(screen.queryByText(/לא מסמן את המודל הזה כיודע להפעיל כלים/)).toBeNull();
+  });
+
+  it('trims a name before judging it: spaces around a good name bring no warning', async () => {
+    await openSettings();
+    await userEvent.type(screen.getByLabelText('מודל למצב "שיחה"'), ' model-a ');
+    expect(screen.getByLabelText('מודל למצב "שיחה"')).not.toHaveAccessibleDescription(/זה לא שם של מודל/);
   });
 
   it("says PayPerQ's receipt is shown in a parent's own use, and is PayPerQ's word", async () => {

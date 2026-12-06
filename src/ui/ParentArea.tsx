@@ -221,11 +221,13 @@ function listFailure(err: unknown): ModelList {
  * why, in one sentence for its case, and what it means for that field. Model names stay left to right.
  */
 function RefusedHere({ id, model, field }: { id: string; model: string; field: 'mode' | 'files' }) {
-  const result = field === 'files' ? 'היא לא יכולה לצרף קבצים עד שבוחרים מודל אחר.' : 'המצב הזה לא זמין לה עד שבוחרים מודל אחר.';
+  const badName = !isModelId(model.trim());
+  const until = badName ? 'עד שמתקנים את השם או בוחרים מודל אחר' : 'עד שבוחרים מודל אחר';
+  const result = field === 'files' ? `היא לא יכולה לצרף קבצים ${until}.` : `המצב הזה לא זמין לה ${until}.`;
   return (
     <p id={id} className="hint warning">
-      {!isModelId(model.trim()) ? (
-        <>זה לא שם של מודל: יש בו רווח, אות שאינה לטינית או תו נסתר, ולכן האפליקציה לא שולחת אליו הודעות.</>
+      {badName ? (
+        <>זה לא שם של מודל: יש בו רווח, תו שאינו באנגלית או תו נסתר, ולכן האפליקציה לא שולחת אליו הודעות.</>
       ) : isRouterModel(model.trim()) ? (
         <>
           <bdi dir="ltr">{model.trim()}</bdi> בוחר בכל פעם מודל אחר, ולכן האפליקציה לא שולחת אליו הודעות.
@@ -695,7 +697,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               {...pickerProps(`model-${m.id}`)}
             >
               {refusedHere(draft.models[m.id], m.id === 'search') && <RefusedHere id={`model-${m.id}-refused`} model={draft.models[m.id]} field="mode" />}
-              {m.id === 'tools' && draft.models.tools.trim() !== '' && !callsTools(draft.models.tools.trim()) && (
+              {m.id === 'tools' && isModelId(draft.models.tools.trim()) && !callsTools(draft.models.tools.trim()) && (
                 <p className="hint warning">הספק לא מסמן את המודל הזה כיודע להפעיל כלים (function calling), ולכן מצב "כלים" לא יהיה זמין לה. כדאי לטעון את רשימת המודלים ולבחור ממנה.</p>
               )}
             </ModelField>
