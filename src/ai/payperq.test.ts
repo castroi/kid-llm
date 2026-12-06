@@ -274,19 +274,18 @@ describe('PayPerQ models, key check and pictures', () => {
       id: 'openai/gpt-test',
       name: 'GPT Test',
       kind: 'text',
-      privacy: 'private',
+      privacy: 'zdr',
       uncensored: false,
       tee: false,
       e2ee: false,
-      zdr: true,
       webSearch: true,
       vision: true,
       functionCalling: true,
       maxImages: 1,
       price: { min: 0.125, max: 10 },
     });
-    expect(models[1]).toMatchObject({ privacy: 'private', tee: true, e2ee: false, zdr: false, vision: false, functionCalling: false, price: { min: 2, max: 2 } });
-    expect(models[2]).toMatchObject({ privacy: 'anonymized', uncensored: true, zdr: false, price: null });
+    expect(models[1]).toMatchObject({ privacy: 'private', tee: true, e2ee: false, vision: false, functionCalling: false, price: { min: 2, max: 2 } });
+    expect(models[2]).toMatchObject({ privacy: 'anonymized', uncensored: true, price: null });
   });
 
   it('gives nothing for an answer that is not a list', () => {

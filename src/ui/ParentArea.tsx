@@ -355,7 +355,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
   const zdr = (model: string): boolean => {
     if (model === '') return false;
     const known = listed(model);
-    return known ? known.zdr : (draft.zdr ?? []).includes(model);
+    return known ? known.privacy === 'zdr' : (draft.zdr ?? []).includes(model);
   };
   /**
    * Can call tools, by the provider's tag only (`supportsFunctionCalling`): when the list knows

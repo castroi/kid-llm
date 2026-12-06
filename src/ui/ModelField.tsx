@@ -12,8 +12,8 @@ export const MAX_SHOWN_MODELS = 40;
 function ModelTags({ model }: { model: ModelInfo }) {
   return (
     <span className="model-tags">
-      {model.zdr && <span className="tag">ZDR</span>}
-      {model.privacy === 'private' && !model.zdr && <span className="tag">Private</span>}
+      {model.privacy === 'zdr' && <span className="tag">ZDR</span>}
+      {model.privacy === 'private' && <span className="tag">Private</span>}
       {model.privacy === 'anonymized' && <span className="tag">Anonymized</span>}
       {model.uncensored && <span className="tag alert">Uncensored</span>}
       {model.tee && <span className="tag">TEE</span>}
