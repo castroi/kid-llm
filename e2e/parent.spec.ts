@@ -144,6 +144,9 @@ test("a parent switches the app to their own use: it is saved, the chat screen s
   await expect(box).toBeChecked();
   // "שמירה" is on the screen as the settings open, without scrolling down to it.
   await expect(page.getByRole('button', { name: 'שמירה', exact: true })).toBeInViewport();
+  // An empty status takes no room but stays a live region VoiceOver can hear change.
+  const emptyStatus = page.locator('.save-bar [role="status"]');
+  expect(await emptyStatus.evaluate((el) => getComputedStyle(el).display)).not.toBe('none');
   // A longer explanation is folded under its own title, a full touch target, and opens with a tap.
   const fold = page.getByText('מצב "חיפוש": לאן מה שהיא כותבת מגיע');
   await expect(page.getByText(/גם למנוע חיפוש/)).toBeHidden();

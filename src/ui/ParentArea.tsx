@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
 import { AI_PROVIDERS, canCheckKey, canDraw, modelsNeedKey, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, isRouterModel, looksUncensored, type ModelInfo } from '../ai/models';
@@ -44,6 +44,8 @@ export function ParentArea({ parent, onClose, onChatsDeleted }: ParentAreaProps)
     idle.current = setTimeout(onClose, IDLE_CLOSE_MS);
   };
   useEffect(() => {
+    // A field focused as the area opened may have started a wait already: one wait at a time.
+    clearTimeout(idle.current);
     idle.current = setTimeout(onClose, IDLE_CLOSE_MS);
     return () => clearTimeout(idle.current);
   }, [onClose]);
@@ -68,7 +70,8 @@ export function ParentArea({ parent, onClose, onChatsDeleted }: ParentAreaProps)
   }, [onClose]);
 
   return (
-    <div className="parent" onPointerDown={touched} onKeyDown={touched} onInput={touched}>
+    // A touch, a key, typing, focus moving (VoiceOver moves it from item to item) or scrolling: someone is here.
+    <div className="parent" onPointerDown={touched} onKeyDown={touched} onInput={touched} onFocus={touched}>
       <header className="top-bar">
         <span className="top-bar-side" />
         <h1 className="top-bar-title">אזור הורים</h1>
@@ -76,7 +79,7 @@ export function ParentArea({ parent, onClose, onChatsDeleted }: ParentAreaProps)
           סיום
         </button>
       </header>
-      <main className="scroll parent-body">
+      <main className="scroll parent-body" onScroll={touched}>
         {phase === 'choose' && (
           <section className="card">
             <h2 className="card-title">בחירת קוד הורים</h2>
@@ -97,7 +100,7 @@ export function ParentArea({ parent, onClose, onChatsDeleted }: ParentAreaProps)
  * `secret` class): Safari offers to save real password fields in iCloud Keychain whatever
  * the page asks, and a saved code would be offered to her on the same phone.
  */
-function CodeField({ id, label, value, onChange, autoFocus }: { id: string; label: string; value: string; onChange: (value: string) => void; autoFocus?: boolean }) {
+function CodeField({ id, label, value, onChange, autoFocus, describedBy }: { id: string; label: string; value: string; onChange: (value: string) => void; autoFocus?: boolean; describedBy?: string }) {
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
@@ -113,6 +116,7 @@ function CodeField({ id, label, value, onChange, autoFocus }: { id: string; labe
         dir="ltr"
         value={value}
         autoFocus={autoFocus}
+        aria-describedby={describedBy}
         onChange={(event) => onChange(event.target.value.replace(/\D/g, ''))}
       />
     </div>
@@ -135,6 +139,9 @@ function ChooseCode({ submitLabel, checkCurrent, onLocked, onChosen, onDone }: C
   const [second, setSecond] = useState('');
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
+  // What went wrong is read with the fields, not only announced once.
+  const problemId = useId();
+  const described = problem !== '' ? problemId : undefined;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -161,10 +168,10 @@ function ChooseCode({ submitLabel, checkCurrent, onLocked, onChosen, onDone }: C
 
   return (
     <form className="form" onSubmit={(event) => void submit(event)}>
-      {checkCurrent && <CodeField id="current-code" label="הקוד הנוכחי" value={current} onChange={setCurrent} autoFocus />}
-      <CodeField id="new-code" label="קוד חדש (4 עד 8 ספרות)" value={first} onChange={setFirst} autoFocus={!checkCurrent} />
-      <CodeField id="new-code-again" label="שוב, לאימות" value={second} onChange={setSecond} />
-      <p className="status" role="status">
+      {checkCurrent && <CodeField id="current-code" label="הקוד הנוכחי" value={current} onChange={setCurrent} autoFocus describedBy={described} />}
+      <CodeField id="new-code" label="קוד חדש (4 עד 8 ספרות)" value={first} onChange={setFirst} autoFocus={!checkCurrent} describedBy={described} />
+      <CodeField id="new-code-again" label="שוב, לאימות" value={second} onChange={setSecond} describedBy={described} />
+      <p id={problemId} className="status" role="status">
         {problem}
       </p>
       <button type="submit" className="button primary" disabled={saving}>
@@ -179,6 +186,7 @@ function EnterCode({ parent, onRight }: { parent: ParentServices; onRight: () =>
   const [code, setCode] = useState('');
   const [problem, setProblem] = useState(() => (parent.lockedFor() > 0 ? lockedText() : ''));
   const [checking, setChecking] = useState(false);
+  const problemId = useId();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -195,8 +203,8 @@ function EnterCode({ parent, onRight }: { parent: ParentServices; onRight: () =>
     <section className="card">
       <h2 className="card-title">כניסה להגדרות</h2>
       <form className="form" onSubmit={(event) => void submit(event)}>
-        <CodeField id="code" label="קוד הורים" value={code} onChange={setCode} autoFocus />
-        <p className="status" role="status">
+        <CodeField id="code" label="קוד הורים" value={code} onChange={setCode} autoFocus describedBy={problem !== '' ? problemId : undefined} />
+        <p id={problemId} className="status" role="status">
           {problem}
         </p>
         <button type="submit" className="button primary" disabled={checking}>
@@ -277,6 +285,30 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
   const [dataStatus, setDataStatus] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [changingCode, setChangingCode] = useState(false);
+  // Why "save" refused the daily limit, shown and read with that field.
+  const [limitError, setLimitError] = useState('');
+  // Where focus goes when what had it leaves the screen, so a screen reader doesn't lose its place.
+  const firstHeading = useRef<HTMLHeadingElement>(null);
+  const connectionHeading = useRef<HTMLHeadingElement>(null);
+  const limitField = useRef<HTMLInputElement>(null);
+  const changeCodeButton = useRef<HTMLButtonElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const deleteQuestion = useRef<HTMLParagraphElement>(null);
+  const backToDelete = useRef(false);
+  // The code field that had focus is gone once the settings open: they start from their first heading.
+  useEffect(() => {
+    firstHeading.current?.focus({ preventScroll: true });
+  }, []);
+  // The question takes focus as it appears, so it is read; after it, focus goes back to the button.
+  useEffect(() => {
+    if (confirmingDelete) {
+      backToDelete.current = true;
+      deleteQuestion.current?.focus();
+    } else if (backToDelete.current) {
+      backToDelete.current = false;
+      deleteButton.current?.focus();
+    }
+  }, [confirmingDelete]);
   // Whose written instructions the one text box shows: at first, those of whoever the app is set for.
   // Which model field's list is open, if any: one at a time.
   const [openPicker, setOpenPicker] = useState<string | null>(null);
@@ -412,8 +444,11 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     const typedLimit = limitText.trim();
     const limit = typedLimit === '' ? null : Number(typedLimit);
     if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > MAX_DAILY_LIMIT)) {
-      return setSaveStatus(`מספר ההודעות ביום צריך להיות בין 1 ל-${MAX_DAILY_LIMIT}, או ריק ללא הגבלה.`);
+      setLimitError(`מספר ההודעות ביום צריך להיות בין 1 ל-${MAX_DAILY_LIMIT}, או ריק ללא הגבלה.`);
+      limitField.current?.focus();
+      return setSaveStatus('לא נשמר: צריך לתקן את מספר ההודעות ביום.');
     }
+    setLimitError('');
     // Which chosen models are uncensored is saved with them: the chat screen has no list to ask.
     const chosen = [...Object.values(draft.models), draft.fileModel ?? ''].map((model) => model.trim());
     const marks = [...new Set(chosen.filter(uncensored))];
@@ -475,6 +510,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     setKeyText('');
     setKeySaved(parent.hasApiKey(provider));
     resetCheck();
+    // The button pressed is gone with the key: focus goes to its card's heading (a field would bring up the keyboard).
+    connectionHeading.current?.focus();
   };
 
   const deleteAll = async () => {
@@ -491,7 +528,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
   return (
     <>
       <section className="card">
-        <h2 className="card-title">מי משתמש באפליקציה</h2>
+        <h2 ref={firstHeading} className="card-title" tabIndex={-1}>
+          מי משתמש באפליקציה
+        </h2>
         <div className="field">
           <label className="check">
             <input type="checkbox" checked={!parentUse} aria-describedby="use-hint" onChange={(event) => switchUse(event.target.checked)} />
@@ -514,7 +553,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
 
       <form className="form" onSubmit={save}>
         <section className="card">
-          <h2 className="card-title">חיבור</h2>
+          <h2 ref={connectionHeading} className="card-title" tabIndex={-1}>
+            חיבור
+          </h2>
           <div className="field">
             <label htmlFor="provider">ספק AI</label>
             <select
@@ -836,6 +877,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
             <label htmlFor="daily-limit">מספר הודעות מרבי ביום</label>
             <input
               id="daily-limit"
+              ref={limitField}
+              aria-invalid={limitError !== '' ? true : undefined}
+              aria-describedby={limitError !== '' ? 'daily-limit-error' : undefined}
               className="input"
               type="text"
               inputMode="numeric"
@@ -846,9 +890,15 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               value={limitText}
               onChange={(event) => {
                 setLimitText(event.target.value.replace(/\D/g, ''));
+                setLimitError('');
                 setSaveStatus('');
               }}
             />
+            {limitError !== '' && (
+              <p id="daily-limit-error" className="hint warning">
+                {limitError}
+              </p>
+            )}
           </div>
         </section>
 
@@ -880,7 +930,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
         >
           איפוס הספירה של היום
         </button>
-        <button type="button" className="button" onClick={() => setChangingCode((open) => !open)}>
+        <button ref={changeCodeButton} type="button" className="button" aria-expanded={changingCode} onClick={() => setChangingCode((open) => !open)}>
           שינוי קוד הורים
         </button>
         {changingCode && (
@@ -892,12 +942,16 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
             onDone={() => {
               setChangingCode(false);
               setDataStatus('קוד ההורים הוחלף.');
+              // The form that had focus is gone: back to the button that opened it.
+              changeCodeButton.current?.focus();
             }}
           />
         )}
         {confirmingDelete ? (
           <div className="confirm">
-            <p>למחוק את כל השיחות מהאייפון? אי אפשר לבטל את זה.</p>
+            <p ref={deleteQuestion} tabIndex={-1}>
+              למחוק את כל השיחות מהאייפון? אי אפשר לבטל את זה.
+            </p>
             <div className="button-row">
               <button type="button" className="button danger" onClick={() => void deleteAll()}>
                 כן, למחוק הכול
@@ -908,7 +962,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
             </div>
           </div>
         ) : (
-          <button type="button" className="button danger" onClick={() => setConfirmingDelete(true)}>
+          <button ref={deleteButton} type="button" className="button danger" onClick={() => setConfirmingDelete(true)}>
             מחיקת כל השיחות
           </button>
         )}
