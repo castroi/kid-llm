@@ -105,9 +105,13 @@ export function alwaysSearches(model: string): boolean {
   return /perplexity|sonar|:online(?![a-z0-9])/i.test(model);
 }
 
-/** A router (`auto`, `openrouter/auto`) that picks another model for each call: nothing about the model that answers can be checked. */
+/**
+ * A router that picks another model for each call: nothing about the model that answers can be
+ * checked. `auto`, `openrouter/auto`, and PayPerQ's smart routers `autoclaw/*` and `autorouter/*`
+ * (ppq-enclave-proxy, smartRouting.mjs `isSmartRoutingModel`, eligibility.mjs `isRouterModel`).
+ */
 export function isRouterModel(model: string): boolean {
-  return /^(?:[^/]*\/)?auto(?::[a-z0-9-]+)?$/i.test(model);
+  return /^(?:[^/]*\/)?auto(?::[a-z0-9-]+)?$/i.test(model) || /^auto(?:claw|router)\//i.test(model);
 }
 
 /**
