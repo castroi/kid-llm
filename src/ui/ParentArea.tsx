@@ -349,6 +349,15 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     return known ? known.e2ee : (draft.e2ee ?? []).includes(model);
   };
   /**
+   * Zero data retention, by PayPerQ's tag only (`privacyLevel` `zdr`): when the list knows the
+   * model, its tag; otherwise the mark saved when it was chosen. Never by the name.
+   */
+  const zdr = (model: string): boolean => {
+    if (model === '') return false;
+    const known = listed(model);
+    return known ? known.zdr : (draft.zdr ?? []).includes(model);
+  };
+  /**
    * Can call tools, by the provider's tag only (`supportsFunctionCalling`): when the list knows
    * the model, its tag; otherwise the mark saved when it was chosen. Never by the name.
    */
@@ -453,6 +462,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     const chosen = [...Object.values(draft.models), draft.fileModel ?? ''].map((model) => model.trim());
     const marks = [...new Set(chosen.filter(uncensored))];
     const encrypted = [...new Set(chosen.filter(e2ee))];
+    const retaining = [...new Set(chosen.filter(zdr))];
     const calling = [...new Set(chosen.filter(callsTools))];
     // How many pictures the model for files reads is saved with it, from the provider's list; for
     // a model the list doesn't know, the number saved with it before, if it is the same model.
@@ -466,6 +476,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
       dailyLimit: limit,
       uncensored: marks.length > 0 ? marks : undefined,
       e2ee: encrypted.length > 0 ? encrypted : undefined,
+      zdr: retaining.length > 0 ? retaining : undefined,
       functionCalling: calling.length > 0 ? calling : undefined,
       fileModelImages,
     };
@@ -577,6 +588,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
                   fileModelImages: back ? saved.fileModelImages : undefined,
                   uncensored: back ? saved.uncensored : undefined,
                   e2ee: back ? saved.e2ee : undefined,
+                  zdr: back ? saved.zdr : undefined,
                   functionCalling: back ? saved.functionCalling : undefined,
                 });
                 setSwitchStatus(
@@ -700,7 +712,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               {provider === 'payperq' ? (
                 <>
                   <p className="hint">
-                    התגיות הן של PayPerQ. Private: הספק של המודל לא שומר דבר (ZDR). Anonymized: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: מודל <bdi dir="ltr">private/*</bdi> שרץ בסביבה מוגנת בחומרה של Tinfoil. סימון Uncensored נקבע רק לפי שם המודל, כי PayPerQ לא מסמנת מודלים כאלה. המחיר הוא בדולרים (USD) למיליון טוקנים.
+                    התגיות הן של PayPerQ. ZDR: הספק של המודל קורא את הטקסט, אבל התחייב בחוזה לא לשמור ממנו דבר; האפליקציה מבקשת זאת בכל הודעה למודל כזה, ו-PayPerQ דוחה את ההודעה אם אין לה ספק שלא שומר. Private: מודל שלא נקרא אצל הספק (ראו TEE). Anonymized: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: מודל <bdi dir="ltr">private/*</bdi> שרץ בסביבה מוגנת בחומרה של Tinfoil. סימון Uncensored נקבע רק לפי שם המודל, כי PayPerQ לא מסמנת מודלים כאלה. המחיר הוא בדולרים (USD) למיליון טוקנים.
                   </p>
                   <p className="hint warning">
                     לפני כל הודעה ל-PayPerQ האפליקציה בודקת בטלפון את הסביבה המוגנת של PayPerQ (AWS Nitro): ש-AWS חתמה על הדוח שלה, שהוא נעשה עכשיו, ושטביעת האצבע של הקוד שלה נמצאת ברשימה ש-PayPerQ מפרסמת. ההודעה נשלחת מוצפנת למפתח שבדוח, כך שלפי התכנון של PayPerQ רק הסביבה הזאת יכולה לפתוח אותה ולא השרתים האחרים של PayPerQ, והתשובה חוזרת מוצפנת; תשובה שנקטעה בדרך לא נחשבת שלמה: מה שהגיע ממנה נשמר ומסומן "התשובה נקטעה". המפתח של ההורים עובר בכותרת של הבקשה ולא מוצפן בדרך הזו. אם הבדיקה לא עוברת, ההודעה לא נשלחת בכלל. בתוך הסביבה ההודעה נפתחת ועוברת לספק של המודל, שרואה אותה; רק במודלים <bdi dir="ltr">private/*</bdi> היא ממשיכה מוצפנת לסביבה מוגנת של Tinfoil, ולפי PayPerQ הסביבה שלה בודקת את Tinfoil לפני כן. הרשימה של טביעות האצבע היא של PayPerQ, והאפליקציה לא בודקת מי בנה אותה. תשובה שהגיעה כך מסומנת "מוצפן עד PayPerQ", ולא "מוצפן" כמו ב-E2EE של Venice, כי הספק של המודל קורא אותה. עם כל תשובה PayPerQ שולחת קבלה שאומרת לאן ההודעה נשלחה; במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה. עם כל הודעה נשלח מזהה אקראי (שלא אומר עליה כלום). קבלה שמגיעה בתוך התשובה המוצפנת ומחזירה אותו נכתבה, לפי הקוד של PayPerQ, בתוך הסביבה שהאפליקציה בדקה ודווקא לבקשה הזו; בלי המזהה אין לדעת מי כתב אותה, כי הסביבה מעבירה בתוך התשובה גם שורות מהספק של המודל. החלון אומר מה מהשניים. את החתימה על הקבלה האפליקציה לא בודקת. הקבלה לא נכנסת לגיבוי.

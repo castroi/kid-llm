@@ -8,7 +8,7 @@ function entry(id: string, spec: Record<string, unknown> = {}, type = 'text') {
 }
 
 function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
-  return { id, name: id, kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null, ...extra };
+  return { id, name: id, kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, zdr: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null, ...extra };
 }
 
 describe('sanitizeModels', () => {
@@ -26,13 +26,13 @@ describe('sanitizeModels', () => {
       ],
     };
     expect(sanitizeModels(raw, 'text')).toEqual([
-      { id: 'deep-flash', name: 'Deep Flash', kind: 'text', privacy: 'anonymized', uncensored: true, tee: true, e2ee: true, webSearch: true, vision: true, functionCalling: true, maxImages: 10, price: { min: 0.03, max: 1.25 } },
+      { id: 'deep-flash', name: 'Deep Flash', kind: 'text', privacy: 'anonymized', uncensored: true, tee: true, e2ee: true, zdr: false, webSearch: true, vision: true, functionCalling: true, maxImages: 10, price: { min: 0.03, max: 1.25 } },
     ]);
   });
 
   it('gives a plain model no tags, and no price when the provider sent none or sent something else', () => {
     const [plain, odd] = sanitizeModels({ data: [entry('plain'), entry('odd', { privacy: 'public', uncensored: 'yes', capabilities: 'all', pricing: { input: { usd: '1' }, output: { usd: -1 }, cache_input: { usd: Number.NaN } } })] }, 'text');
-    expect(plain).toEqual({ id: 'plain', name: 'PLAIN', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null });
+    expect(plain).toEqual({ id: 'plain', name: 'PLAIN', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, zdr: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null });
     expect(odd).toMatchObject({ privacy: null, uncensored: false, tee: false, webSearch: false, price: null });
   });
 
