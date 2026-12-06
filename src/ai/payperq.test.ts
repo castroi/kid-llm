@@ -171,6 +171,31 @@ describe('PayPerQ chat', () => {
     expect((await sendChat(request(ppq.fetch))).sources).toBeUndefined();
   });
 
+  it('asks for zero data retention only for a model tagged zdr, search calls too', async () => {
+    const plain = await fakePpq();
+    await sendChat(request(plain.fetch));
+    expect(plain.chats[0].body.provider).toBeUndefined();
+    const zdr = await fakePpq();
+    await sendChat(request(zdr.fetch, { zdr: true, webSearch: true }));
+    expect(zdr.chats[0].body.provider).toEqual({ zdr: true });
+  });
+
+  it('refuses Claude Opus 4.8 searching with zero data retention, which PayPerQ would drop, and sends nothing', async () => {
+    for (const model of ['anthropic/claude-opus-4.8', 'claude-opus-4-8', 'Anthropic/Claude-Opus-4.8', 'anthropic/claude-opus-4.8:online', 'opus-4.8', 'claude-4.8-opus-20260101']) {
+      const ppq = await fakePpq();
+      expect((await reasonOf(sendChat(request(ppq.fetch, { model, zdr: true, webSearch: true })))).reason).toBe('bad-request');
+      expect(ppq.urls).toHaveLength(0);
+    }
+    const plain = await fakePpq();
+    await sendChat(request(plain.fetch, { model: 'anthropic/claude-opus-4.8', zdr: true }));
+    expect(plain.chats[0].body.provider).toEqual({ zdr: true });
+    for (const model of ['anthropic/claude-opus-4.81', 'claude-opus-4.5', 'anthropic/claude-sonnet-4.8', 'claude-opus-14.8']) {
+      const other = await fakePpq();
+      await sendChat(request(other.fetch, { model, zdr: true, webSearch: true }));
+      expect(other.chats[0].body.provider).toEqual({ zdr: true });
+    }
+  });
+
   it('refuses an end-to-end encrypted call and sends nothing', async () => {
     const ppq = await fakePpq();
     const err = await reasonOf(sendChat(request(ppq.fetch, { e2ee: true })));
@@ -249,7 +274,7 @@ describe('PayPerQ models, key check and pictures', () => {
       id: 'openai/gpt-test',
       name: 'GPT Test',
       kind: 'text',
-      privacy: 'private',
+      privacy: 'zdr',
       uncensored: false,
       tee: false,
       e2ee: false,

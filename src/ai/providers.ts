@@ -92,6 +92,12 @@ export interface ChatCall {
    * Never together with `webSearch` or a file (send.ts decides).
    */
   e2ee: boolean;
+  /**
+   * PayPerQ only: ask for zero data retention (`provider: { zdr: true }`). PayPerQ then routes
+   * only to endpoints with a ZDR policy and refuses the call (400 or 404) when there is none.
+   * Venice ignores it.
+   */
+  zdr?: boolean;
   /** The tools the model may ask for (tools mode). Never together with `webSearch`, a file or `e2ee` (send.ts decides). */
   tools?: ToolSpec[];
   /** Called with each piece of the answer as it arrives. */
@@ -725,6 +731,18 @@ async function veniceModels(kind: ModelKind, { apiKey, signal, fetch }: { apiKey
 }
 
 /**
+ * Claude Opus 4.8 under any name: "opus" and the version 4.8 (or 4-8) anywhere in it, in any
+ * order and letter case (`anthropic/claude-opus-4.8`, `claude-opus-4-8`, `opus-4.8`,
+ * `claude-4.8-opus-…`, `…:online`). PayPerQ drops a caller's `zdr` for it with web search
+ * (ppq-enclave-proxy, routing.mjs `opus48Web`); it may also resolve an alias the phone can't
+ * see, so the check is broad: a name it catches wrongly is only refused, never sent without ZDR.
+ */
+function isOpus48(model: string): boolean {
+  const name = model.toLowerCase();
+  return name.includes('opus') && /(?:^|[^\d.])4[.-]8(?!\d)/.test(name);
+}
+
+/**
  * PayPerQ: an OpenAI-compatible gateway to many providers' models.
  * - A turn is sent as for Venice (`veniceMessage`, OpenAI's format): files inside the request
  *   as `data:` addresses, tool calls and their answers.
@@ -741,7 +759,10 @@ const payperq: ProviderAdapter = {
   async streamChat(chat) {
     // send.ts takes `e2ee` from a tag a PayPerQ model never has; one left over from another provider fails closed.
     if (chat.e2ee) throw new AiError('bad-request', 'PayPerQ calls are not end-to-end encrypted by the app');
-    const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, tools } = chat;
+    const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, tools, zdr } = chat;
+    // PayPerQ drops the caller's `zdr` for Claude Opus 4.8 with web search (ppq-enclave-proxy,
+    // routing.mjs `opus48Web`), so such a call would go without it: refused, nothing sent.
+    if (zdr && webSearch && isOpus48(model)) throw new AiError('bad-request', 'PayPerQ drops zero data retention for Claude Opus 4.8 with web search');
     const init: RequestInit = {
       method: 'POST',
       headers: headers(apiKey, true),
@@ -753,6 +774,8 @@ const payperq: ProviderAdapter = {
         ...(tools && tools.length > 0 ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
         // Search mode always searches; other modes never do. At most 5 pages, as many as are shown.
         ...(webSearch ? { plugins: [{ id: 'web', max_results: MAX_SOURCES }] } : {}),
+        // Only for a model PayPerQ tags `zdr`: route only to endpoints that keep nothing, or refuse.
+        ...(zdr ? { provider: { zdr: true } } : {}),
       }),
       signal,
     };

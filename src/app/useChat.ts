@@ -10,7 +10,7 @@ import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, titleFrom, toolTurnsFrom
 import { cut } from '../core/text';
 import { DEFAULT_MODE, isReady, type ModeId } from '../core/modes';
 import type { ChatStore } from '../storage/chatStore';
-import { fileModelFor, instructionsFor, isE2ee, missingFor, modelFor, pictureLimitFor, toolsFor, type Settings } from '../storage/settings';
+import { fileModelFor, instructionsFor, isE2ee, isZdr, missingFor, modelFor, pictureLimitFor, toolsFor, type Settings } from '../storage/settings';
 
 /** Everything the chat needs from outside, so tests can stand in for the phone and the provider. */
 export interface Services {
@@ -259,6 +259,8 @@ export function useChat(services: Services): ChatController {
             ...(forMode === 'tools' ? { tools: toolsFor(model, settings) } : {}),
             // By the provider's tag saved with the choice; send.ts leaves it off for a search or a file.
             ...(isE2ee(model, settings) ? { e2ee: true } : {}),
+            // By PayPerQ's `zdr` tag saved with the choice: the call asks for zero data retention.
+            ...(isZdr(model, settings) ? { zdr: true } : {}),
             signal: controller.signal,
             onEncrypted: (kind) => {
               if (kind === 'venice-e2ee') e2ee = true;
