@@ -248,8 +248,13 @@ describe('missingFor', () => {
       expect(modelFor('search', settings)).toBe('perplexity/sonar');
     }
     expect(modelFor('search', { ...sonar, models: { ...sonar.models, search: 'openrouter/auto' } })).toBe('');
-    for (const router of ['autoclaw/balanced', ' AutoRouter/eco ', 'ppq/free', '~openrouter/auto']) {
+    for (const router of ['autoclaw/balanced', ' AutoRouter/eco ', 'ppq/free', '~openrouter/auto', '~~openrouter/auto', 'openrouter/free:nitro', 'openrouter/auto\u200b']) {
       expect(modelFor('chat', { ...sonar, models: { ...sonar.models, chat: router } })).toBe('');
+    }
+    // Not a model's call name (a space, a non-ASCII letter): never called, router or not.
+    for (const odd of ['model a', 'מודל', 'model-a\u200b']) {
+      expect(modelFor('chat', { ...SET_UP, models: { ...SET_UP.models, chat: odd } })).toBe('');
+      expect(fileModelFor({ ...SET_UP, fileModel: odd })).toBe('');
     }
     expect(missingFor('chat', sonar, 'sk-secret')).toBe('model');
   });

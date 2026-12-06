@@ -316,6 +316,9 @@ describe('PayPerQ: what the review asked for', () => {
     expect(isRouterModel('~autorouter/eco')).toBe(true);
     expect(isRouterModel('meta-llama/llama-3.3-70b:free')).toBe(false);
     expect(isRouterModel('openrouter/free-model')).toBe(false);
+    expect(isRouterModel('~~openrouter/auto')).toBe(true);
+    expect(isRouterModel('~ openrouter/auto')).toBe(true);
+    expect(isRouterModel('openrouter/free:nitro')).toBe(true);
   });
 
   it('marks as uncensored the names of models that rarely refuse', () => {
