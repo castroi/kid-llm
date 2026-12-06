@@ -74,6 +74,12 @@ export interface Settings {
    */
   e2ee?: string[];
   /**
+   * Which of the chosen models PayPerQ's list tags `zdr` (`privacyLevel`). Their chat calls ask
+   * for zero data retention (`provider: { zdr: true }`, src/ai/providers.ts). Only the tag
+   * counts, never the name. Absent = none. Written by the parent area from the provider's list.
+   */
+  zdr?: string[];
+  /**
    * Which of the chosen models the provider's list tags as able to call tools
    * (`supportsFunctionCalling`): only they get tools (`toolsFor`). Absent = none. Written by
    * the parent area from the provider's list.
@@ -121,6 +127,8 @@ export function sanitizeSettings(raw: unknown): Settings {
   const uncensored = [...chosen].filter((model) => marked.includes(model));
   const encrypting = marks(value.e2ee);
   const e2ee = [...chosen].filter((model) => encrypting.includes(model));
+  const retaining = marks(value.zdr);
+  const zdr = [...chosen].filter((model) => retaining.includes(model));
   const calling = marks(value.functionCalling);
   const functionCalling = [...chosen].filter((model) => calling.includes(model));
   const toolServers = sanitizeToolServers(value.toolServers);
@@ -141,6 +149,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     ...(value.parentUse === true ? { parentUse: true as const } : {}),
     ...(uncensored.length > 0 ? { uncensored } : {}),
     ...(e2ee.length > 0 ? { e2ee } : {}),
+    ...(zdr.length > 0 ? { zdr } : {}),
     ...(functionCalling.length > 0 ? { functionCalling } : {}),
     ...(toolServers.length > 0 ? { toolServers } : {}),
   };
@@ -222,6 +231,11 @@ export function isUncensored(model: string, settings: Settings): boolean {
 /** The provider's list tagged this chosen model as supporting end-to-end encryption, so its calls are encrypted. */
 export function isE2ee(model: string, settings: Settings): boolean {
   return model !== '' && (settings.e2ee ?? []).includes(model);
+}
+
+/** PayPerQ's list tagged this chosen model `zdr`, so its chat calls ask for zero data retention. */
+export function isZdr(model: string, settings: Settings): boolean {
+  return model !== '' && (settings.zdr ?? []).includes(model);
 }
 
 /** The provider's list tagged this chosen model as able to call tools. */

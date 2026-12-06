@@ -171,6 +171,15 @@ describe('PayPerQ chat', () => {
     expect((await sendChat(request(ppq.fetch))).sources).toBeUndefined();
   });
 
+  it('asks for zero data retention only for a model tagged zdr, search calls too', async () => {
+    const plain = await fakePpq();
+    await sendChat(request(plain.fetch));
+    expect(plain.chats[0].body.provider).toBeUndefined();
+    const zdr = await fakePpq();
+    await sendChat(request(zdr.fetch, { zdr: true, webSearch: true }));
+    expect(zdr.chats[0].body.provider).toEqual({ zdr: true });
+  });
+
   it('refuses an end-to-end encrypted call and sends nothing', async () => {
     const ppq = await fakePpq();
     const err = await reasonOf(sendChat(request(ppq.fetch, { e2ee: true })));
@@ -253,14 +262,15 @@ describe('PayPerQ models, key check and pictures', () => {
       uncensored: false,
       tee: false,
       e2ee: false,
+      zdr: true,
       webSearch: true,
       vision: true,
       functionCalling: true,
       maxImages: 1,
       price: { min: 0.125, max: 10 },
     });
-    expect(models[1]).toMatchObject({ privacy: 'private', tee: true, e2ee: false, vision: false, functionCalling: false, price: { min: 2, max: 2 } });
-    expect(models[2]).toMatchObject({ privacy: 'anonymized', uncensored: true, price: null });
+    expect(models[1]).toMatchObject({ privacy: 'private', tee: true, e2ee: false, zdr: false, vision: false, functionCalling: false, price: { min: 2, max: 2 } });
+    expect(models[2]).toMatchObject({ privacy: 'anonymized', uncensored: true, zdr: false, price: null });
   });
 
   it('gives nothing for an answer that is not a list', () => {
