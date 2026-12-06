@@ -181,7 +181,7 @@ describe('PayPerQ chat', () => {
   });
 
   it('refuses Claude Opus 4.8 searching with zero data retention, which PayPerQ would drop, and sends nothing', async () => {
-    for (const model of ['anthropic/claude-opus-4.8', 'claude-opus-4-8']) {
+    for (const model of ['anthropic/claude-opus-4.8', 'claude-opus-4-8', 'Anthropic/Claude-Opus-4.8', 'anthropic/claude-opus-4.8:online', 'opus-4.8', 'claude-4.8-opus-20260101']) {
       const ppq = await fakePpq();
       expect((await reasonOf(sendChat(request(ppq.fetch, { model, zdr: true, webSearch: true })))).reason).toBe('bad-request');
       expect(ppq.urls).toHaveLength(0);
@@ -189,9 +189,11 @@ describe('PayPerQ chat', () => {
     const plain = await fakePpq();
     await sendChat(request(plain.fetch, { model: 'anthropic/claude-opus-4.8', zdr: true }));
     expect(plain.chats[0].body.provider).toEqual({ zdr: true });
-    const other = await fakePpq();
-    await sendChat(request(other.fetch, { model: 'anthropic/claude-opus-4.81', zdr: true, webSearch: true }));
-    expect(other.chats[0].body.provider).toEqual({ zdr: true });
+    for (const model of ['anthropic/claude-opus-4.81', 'claude-opus-4.5', 'anthropic/claude-sonnet-4.8', 'claude-opus-14.8']) {
+      const other = await fakePpq();
+      await sendChat(request(other.fetch, { model, zdr: true, webSearch: true }));
+      expect(other.chats[0].body.provider).toEqual({ zdr: true });
+    }
   });
 
   it('refuses an end-to-end encrypted call and sends nothing', async () => {
