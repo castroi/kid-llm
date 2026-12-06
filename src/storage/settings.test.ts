@@ -10,6 +10,7 @@ import {
   MAX_SYSTEM_PROMPT_CHARS,
   fileModelFor,
   isE2ee,
+  isZdr,
   isUncensored,
   missingFor,
   modelFor,
@@ -325,6 +326,27 @@ describe('uncensored models', () => {
     expect(sanitizeSettings({ ...SET_UP, uncensored: 'model-a' })).not.toHaveProperty('uncensored');
     expect(sanitizeSettings({ ...SET_UP, uncensored: [7, null, {}] })).not.toHaveProperty('uncensored');
     expect(sanitizeSettings(SET_UP)).not.toHaveProperty('uncensored');
+  });
+});
+
+describe('zero data retention models', () => {
+  const TAGGED: Settings = { ...SET_UP, models: { ...SET_UP.models, chat: 'ppq-zdr' }, zdr: ['ppq-zdr'] };
+
+  it('knows one only by the tag saved with it, never by its name', () => {
+    expect(isZdr('ppq-zdr', TAGGED)).toBe(true);
+    expect(isZdr('model-b', TAGGED)).toBe(false);
+    expect(isZdr('zdr-model', SET_UP)).toBe(false);
+    expect(isZdr('', TAGGED)).toBe(false);
+  });
+
+  it('keeps the tags through saving, only for models that are chosen, each once', () => {
+    const storage = memory();
+    saveSettings({ ...TAGGED, zdr: ['ppq-zdr', ' ppq-zdr ', 'not-chosen'] }, storage);
+    expect(loadSettings(storage).zdr).toEqual(['ppq-zdr']);
+    expect(sanitizeSettings({ ...SET_UP, zdr: ['not-chosen'] })).not.toHaveProperty('zdr');
+    expect(sanitizeSettings({ ...SET_UP, zdr: 'model-a' })).not.toHaveProperty('zdr');
+    expect(sanitizeSettings({ ...SET_UP, zdr: [7, null, {}] })).not.toHaveProperty('zdr');
+    expect(sanitizeSettings(SET_UP)).not.toHaveProperty('zdr');
   });
 });
 

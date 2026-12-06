@@ -743,11 +743,17 @@ async function veniceModels(kind: ModelKind, { apiKey, signal, fetch }: { apiKey
  * - No drawing (src/ai/catalog.ts) and no key check: it has no endpoint for either that the app can use.
  * Docs: https://ppq.ai/api-docs, https://ppq.ai/llms.txt ("Online Mode (Web Search)")
  */
+/** Claude Opus 4.8 under any of PayPerQ's names for it (`anthropic/claude-opus-4.8`, `claude-opus-4-8`…). */
+const OPUS_48 = /claude-opus-4[.-]8(?![\d])/i;
+
 const payperq: ProviderAdapter = {
   async streamChat(chat) {
     // send.ts takes `e2ee` from a tag a PayPerQ model never has; one left over from another provider fails closed.
     if (chat.e2ee) throw new AiError('bad-request', 'PayPerQ calls are not end-to-end encrypted by the app');
     const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, tools, zdr } = chat;
+    // PayPerQ drops the caller's `zdr` for Claude Opus 4.8 with web search (ppq-enclave-proxy,
+    // routing.mjs `opus48Web`), so such a call would go without it: refused, nothing sent.
+    if (zdr && webSearch && OPUS_48.test(model)) throw new AiError('bad-request', 'PayPerQ drops zero data retention for Claude Opus 4.8 with web search');
     const init: RequestInit = {
       method: 'POST',
       headers: headers(apiKey, true),
