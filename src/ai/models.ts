@@ -21,20 +21,20 @@ export interface ModelInfo {
   /** The name shown to the parent. */
   name: string;
   kind: ModelKind;
-  /** "private": the provider keeps nothing. "anonymized": the model's own company sees the text, not who sent it. */
-  privacy: 'private' | 'anonymized' | null;
+  /**
+   * "private": the provider keeps nothing. "anonymized": the model's own company sees the text,
+   * not who sent it. "zdr" (PayPerQ's `privacyLevel` `zdr`): the provider reads the text and
+   * promises by contract to keep none of it; saved with the choice, and its chat calls then ask
+   * for zero data retention (`provider: { zdr: true }`), so PayPerQ refuses the call rather than
+   * route it to an endpoint that keeps data. Venice never gives it.
+   */
+  privacy: 'private' | 'anonymized' | 'zdr' | null;
   /** The provider marks it as uncensored: offered only in a parent's own use. */
   uncensored: boolean;
   /** Runs in a trusted execution environment that can be attested. */
   tee: boolean;
   /** Supports end-to-end encryption (`supportsE2EE`): saved with the choice, and the app then encrypts its chat calls (src/ai/e2ee.ts). */
   e2ee: boolean;
-  /**
-   * PayPerQ's `privacyLevel` is `zdr`: saved with the choice, and its chat calls then ask for
-   * zero data retention (`provider: { zdr: true }`), so PayPerQ refuses the call rather than
-   * route it to an endpoint that keeps data. Always false for Venice.
-   */
-  zdr: boolean;
   /** Can search the web: what search mode needs. */
   webSearch: boolean;
   /** Can read pictures: what a model for attached files needs. */
@@ -174,7 +174,6 @@ export function sanitizeModels(raw: unknown, kind: ModelKind): ModelInfo[] {
       uncensored: spec.uncensored === true || looksUncensored(id),
       tee: capabilities.supportsTeeAttestation === true,
       e2ee: capabilities.supportsE2EE === true,
-      zdr: false,
       webSearch: capabilities.supportsWebSearch === true,
       vision: capabilities.supportsVision === true,
       functionCalling: capabilities.supportsFunctionCalling === true,
@@ -199,7 +198,7 @@ function ppqPriceOf(pricing: unknown): PriceRange | null {
  * Only chat models: the app doesn't draw with PayPerQ (src/ai/catalog.ts). A model with no
  * `architecture`, and a router (`auto`), are left out: a router picks some other model per
  * call, so nothing about the model that answers could be checked. Never throws.
- * - privacy: `zdr` is `zdr: true` and shown as ZDR (its provider reads the text and promises by
+ * - privacy: `zdr` is its own value, shown as ZDR (its provider reads the text and promises by
  *   contract to keep none of it; calls then ask for zero data retention), `e2e` (runs in a
  *   Tinfoil enclave, by PayPerQ's word) as private and TEE, `anon` as anonymized. The app
  *   does no encryption of its own with PayPerQ, so `e2ee` stays false: PayPerQ's own enclave
@@ -232,11 +231,10 @@ export function sanitizePpqModels(raw: unknown): ModelInfo[] {
       id,
       name: name || id,
       kind: 'text',
-      privacy: level === 'zdr' || level === 'e2e' ? 'private' : level === 'anon' ? 'anonymized' : null,
+      privacy: level === 'zdr' ? 'zdr' : level === 'e2e' ? 'private' : level === 'anon' ? 'anonymized' : null,
       uncensored: looksUncensored(`${id} ${name} ${maker}`) || LOW_REFUSAL.test(`${id} ${name} ${maker}`),
       tee: level === 'e2e',
       e2ee: false,
-      zdr: level === 'zdr',
       webSearch: true,
       vision: inputs.includes('image'),
       functionCalling: parameters.includes('tools'),
