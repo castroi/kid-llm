@@ -107,11 +107,19 @@ export function alwaysSearches(model: string): boolean {
 
 /**
  * A router that picks another model for each call: nothing about the model that answers can be
- * checked. `auto`, `openrouter/auto`, and PayPerQ's smart routers `autoclaw/*` and `autorouter/*`
- * (ppq-enclave-proxy, smartRouting.mjs `isSmartRoutingModel`, eligibility.mjs `isRouterModel`).
+ * checked. `auto`, `openrouter/auto`, PayPerQ's smart routers `autoclaw/*` and `autorouter/*`
+ * (ppq-enclave-proxy, smartRouting.mjs `isSmartRoutingModel`, eligibility.mjs `isRouterModel`),
+ * and the free aliases `ppq/free` and `openrouter/free` (eligibility.mjs `isFree`), which also
+ * pick the model per call. Judged without OpenRouter's `~` alias prefix, as PayPerQ judges ids
+ * (upstreamBinding.mjs `bindingModelId`), so `~openrouter/auto` is a router too.
  */
 export function isRouterModel(model: string): boolean {
-  return /^(?:[^/]*\/)?auto(?::[a-z0-9-]+)?$/i.test(model) || /^auto(?:claw|router)\//i.test(model);
+  const id = model.trim().replace(/^~/, '');
+  return (
+    /^(?:[^/]*\/)?auto(?::[a-z0-9-]+)?$/i.test(id) ||
+    /^auto(?:claw|router)\//i.test(id) ||
+    /^(?:ppq|openrouter)\/free$/i.test(id)
+  );
 }
 
 /**

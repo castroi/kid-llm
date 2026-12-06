@@ -248,6 +248,9 @@ describe('missingFor', () => {
       expect(modelFor('search', settings)).toBe('perplexity/sonar');
     }
     expect(modelFor('search', { ...sonar, models: { ...sonar.models, search: 'openrouter/auto' } })).toBe('');
+    for (const router of ['autoclaw/balanced', ' AutoRouter/eco ', 'ppq/free', '~openrouter/auto']) {
+      expect(modelFor('chat', { ...sonar, models: { ...sonar.models, chat: router } })).toBe('');
+    }
     expect(missingFor('chat', sonar, 'sk-secret')).toBe('model');
   });
 });
