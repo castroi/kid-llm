@@ -248,7 +248,7 @@ describe('missingFor', () => {
       expect(modelFor('search', settings)).toBe('perplexity/sonar');
     }
     expect(modelFor('search', { ...sonar, models: { ...sonar.models, search: 'openrouter/auto' } })).toBe('');
-    for (const router of ['autoclaw/balanced', ' AutoRouter/eco ', 'ppq/free', '~openrouter/auto', '~~openrouter/auto', 'openrouter/free:nitro', 'openrouter/auto\u200b']) {
+    for (const router of ['autoclaw/balanced', 'AutoRouter/eco', ' AutoRouter/eco ', 'ppq/free', '~openrouter/auto', '~~openrouter/auto', 'openrouter/free:nitro', 'openrouter/auto\u200b']) {
       expect(modelFor('chat', { ...sonar, models: { ...sonar.models, chat: router } })).toBe('');
     }
     // Not a model's call name (a space, a non-ASCII letter): never called, router or not.

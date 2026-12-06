@@ -441,6 +441,16 @@ describe('the settings', () => {
     expect(screen.getByLabelText('מודל לתמונות ולקבצים שהיא מצרפת')).toHaveAccessibleDescription(/היא לא יכולה לצרף קבצים עד שבוחרים מודל אחר/);
   });
 
+  it("warns under a field whose name isn't a model's call name, which the app never calls", async () => {
+    await openSettings();
+    await userEvent.type(screen.getByLabelText('מודל למצב "שיחה"'), 'model a');
+    expect(screen.getByLabelText('מודל למצב "שיחה"')).toHaveAccessibleDescription(/זה לא שם של מודל.*המצב הזה לא זמין לה/);
+    await userEvent.type(screen.getByLabelText('מודל למצב "חשבון"'), 'מודל');
+    expect(screen.getByLabelText('מודל למצב "חשבון"')).toHaveAccessibleDescription(/זה לא שם של מודל/);
+    await userEvent.type(screen.getByLabelText('מודל למצב "חיפוש"'), 'model-a');
+    expect(screen.getByLabelText('מודל למצב "חיפוש"')).not.toHaveAccessibleDescription(/זה לא שם של מודל/);
+  });
+
   it("says PayPerQ's receipt is shown in a parent's own use, and is PayPerQ's word", async () => {
     await openSettings();
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
