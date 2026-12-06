@@ -299,12 +299,26 @@ describe('PayPerQ: what the review asked for', () => {
   const entry = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'chat', name: id, architecture: { input_modalities: ['text'] }, ...extra });
 
   it('leaves out routers, which pick another model per call, even when they look like a model', () => {
-    const models = sanitizePpqModels({ data: [entry('auto'), entry('openrouter/auto'), entry('Auto'), entry('openai/gpt-auto-pilot'), entry('ok/model')] });
+    const models = sanitizePpqModels({ data: [entry('auto'), entry('openrouter/auto'), entry('Auto'), entry('autoclaw/balanced'), entry('autorouter/eco'), entry('ppq/free'), entry('~openrouter/auto'), entry('openai/gpt-auto-pilot'), entry('ok/model')] });
     expect(models.map((m) => m.id)).toEqual(['openai/gpt-auto-pilot', 'ok/model']);
     expect(isRouterModel('auto')).toBe(true);
     expect(isRouterModel('openrouter/auto')).toBe(true);
     expect(isRouterModel('auto:free')).toBe(true);
     expect(isRouterModel('autopilot')).toBe(false);
+    expect(isRouterModel('autoclaw/balanced')).toBe(true);
+    expect(isRouterModel('autorouter/eco')).toBe(true);
+    expect(isRouterModel('AutoRouter/Premium')).toBe(true);
+    expect(isRouterModel('autoclawd/model')).toBe(false);
+    expect(isRouterModel('vendor/autoclaw')).toBe(false);
+    expect(isRouterModel('ppq/free')).toBe(true);
+    expect(isRouterModel('OpenRouter/Free')).toBe(true);
+    expect(isRouterModel('~openrouter/auto')).toBe(true);
+    expect(isRouterModel('~autorouter/eco')).toBe(true);
+    expect(isRouterModel('meta-llama/llama-3.3-70b:free')).toBe(false);
+    expect(isRouterModel('openrouter/free-model')).toBe(false);
+    expect(isRouterModel('~~openrouter/auto')).toBe(true);
+    expect(isRouterModel('~ openrouter/auto')).toBe(true);
+    expect(isRouterModel('openrouter/free:nitro')).toBe(true);
   });
 
   it('marks as uncensored the names of models that rarely refuse', () => {

@@ -105,9 +105,22 @@ export function alwaysSearches(model: string): boolean {
   return /perplexity|sonar|:online(?![a-z0-9])/i.test(model);
 }
 
-/** A router (`auto`, `openrouter/auto`) that picks another model for each call: nothing about the model that answers can be checked. */
+/**
+ * A router that picks another model for each call: nothing about the model that answers can be
+ * checked. `auto`, `openrouter/auto`, PayPerQ's smart routers `autoclaw/*` and `autorouter/*`
+ * (ppq-enclave-proxy, smartRouting.mjs `isSmartRoutingModel`, eligibility.mjs `isRouterModel`),
+ * and the free aliases `ppq/free` and `openrouter/free` (eligibility.mjs `isFree`), which also
+ * pick the model per call, also with a `:variant` suffix. Judged without OpenRouter's `~` alias
+ * prefix, as PayPerQ judges ids (upstreamBinding.mjs `bindingModelId`), so `~openrouter/auto` is
+ * a router too; every leading `~` and the spaces around it go, so `~~` or `~ ` can't hide one.
+ */
 export function isRouterModel(model: string): boolean {
-  return /^(?:[^/]*\/)?auto(?::[a-z0-9-]+)?$/i.test(model);
+  const id = model.trim().replace(/^~+/, '').trim();
+  return (
+    /^(?:[^/]*\/)?auto(?::[a-z0-9-]+)?$/i.test(id) ||
+    /^auto(?:claw|router)\//i.test(id) ||
+    /^(?:ppq|openrouter)\/free(?::[a-z0-9-]+)?$/i.test(id)
+  );
 }
 
 /**

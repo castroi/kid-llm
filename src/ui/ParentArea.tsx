@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
 import { AI_PROVIDERS, canCheckKey, canDraw, modelsNeedKey, type AiProviderId } from '../ai/catalog';
-import { alwaysSearches, isRouterModel, looksUncensored, type ModelInfo } from '../ai/models';
+import { alwaysSearches, isModelId, isRouterModel, looksUncensored, type ModelInfo } from '../ai/models';
 import { AiError } from '../ai/providers';
 import type { ParentServices } from '../app/parentServices';
 import { isReady, MODES } from '../core/modes';
@@ -221,10 +221,14 @@ function listFailure(err: unknown): ModelList {
  * why, in one sentence for its case, and what it means for that field. Model names stay left to right.
  */
 function RefusedHere({ id, model, field }: { id: string; model: string; field: 'mode' | 'files' }) {
-  const result = field === 'files' ? 'היא לא יכולה לצרף קבצים עד שבוחרים מודל אחר.' : 'המצב הזה לא זמין לה עד שבוחרים מודל אחר.';
+  const badName = !isModelId(model.trim());
+  const until = badName ? 'עד שמתקנים את השם או בוחרים מודל אחר' : 'עד שבוחרים מודל אחר';
+  const result = field === 'files' ? `היא לא יכולה לצרף קבצים ${until}.` : `המצב הזה לא זמין לה ${until}.`;
   return (
     <p id={id} className="hint warning">
-      {isRouterModel(model.trim()) ? (
+      {badName ? (
+        <>זה לא שם של מודל: יש בו רווח, תו שאינו באנגלית או תו נסתר, ולכן האפליקציה לא שולחת אליו הודעות.</>
+      ) : isRouterModel(model.trim()) ? (
         <>
           <bdi dir="ltr">{model.trim()}</bdi> בוחר בכל פעם מודל אחר, ולכן האפליקציה לא שולחת אליו הודעות.
         </>
@@ -330,17 +334,20 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
   /** Typed for a child's phone, and the loaded list doesn't know it: whether it is uncensored can't be checked. */
   const unchecked = (model: string | undefined): boolean => {
     const name = (model ?? '').trim();
-    return !parentUse && models !== null && name !== '' && !blocked(name) && listed(name) === undefined;
+    return !parentUse && models !== null && name !== '' && isModelId(name) && !blocked(name) && listed(name) === undefined;
   };
 
   /** The list can be asked for: with the saved key, or with none when the provider's list takes none. */
   function canList(id: AiProviderId): boolean {
     return parent.hasApiKey(id) || !modelsNeedKey(id);
   }
-  /** A name this field never calls: a router (`auto`), or a model that always searches outside search mode. */
+  /**
+   * A name this field never calls: not a model's call name (a space, a letter that isn't Latin, a
+   * hidden character), a router (`auto`), or a model that always searches outside search mode.
+   */
   const refusedHere = (model: string, forSearch: boolean): boolean => {
     const name = model.trim();
-    return name !== '' && (isRouterModel(name) || (!forSearch && alwaysSearches(name)));
+    return name !== '' && (!isModelId(name) || isRouterModel(name) || (!forSearch && alwaysSearches(name)));
   };
 
   const askForList = (typedKey: string) => {
@@ -690,7 +697,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               {...pickerProps(`model-${m.id}`)}
             >
               {refusedHere(draft.models[m.id], m.id === 'search') && <RefusedHere id={`model-${m.id}-refused`} model={draft.models[m.id]} field="mode" />}
-              {m.id === 'tools' && draft.models.tools.trim() !== '' && !callsTools(draft.models.tools.trim()) && (
+              {m.id === 'tools' && isModelId(draft.models.tools.trim()) && !callsTools(draft.models.tools.trim()) && (
                 <p className="hint warning">הספק לא מסמן את המודל הזה כיודע להפעיל כלים (function calling), ולכן מצב "כלים" לא יהיה זמין לה. כדאי לטעון את רשימת המודלים ולבחור ממנה.</p>
               )}
             </ModelField>
