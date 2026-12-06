@@ -372,7 +372,7 @@ describe('the settings', () => {
   });
 
   it('loads PayPerQ\'s list with no key, and offers no connection check, which it has not', async () => {
-    const ppqModels: ModelInfo[] = [{ id: 'openai/gpt-x', name: 'GPT X', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: true, vision: false, functionCalling: false, maxImages: 1, price: null }];
+    const ppqModels: ModelInfo[] = [{ id: 'openai/gpt-x', name: 'GPT X', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, zdr: false, webSearch: true, vision: false, functionCalling: false, maxImages: 1, price: null }];
     const { phone } = await openSettings({ models: ppqModels });
     expect(phone.listedWith).toEqual([]);
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
@@ -412,7 +412,7 @@ describe('the settings', () => {
   });
 
   it('never shows the list of the provider it switched away from', async () => {
-    const veniceModels: ModelInfo[] = [{ id: 'venice-only', name: 'Venice Only', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null }];
+    const veniceModels: ModelInfo[] = [{ id: 'venice-only', name: 'Venice Only', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, zdr: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null }];
     let finish: (models: ModelInfo[]) => void = () => undefined;
     const venicePending = new Promise<ModelInfo[]>((resolve) => (finish = resolve));
     const { parent } = fakeParent({ pin: '2468', apiKey: KEY });
@@ -815,7 +815,7 @@ describe('the version line', () => {
 
 describe('the model picker', () => {
   function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
-    return { id, name: id, kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null, ...extra };
+    return { id, name: id, kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, zdr: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null, ...extra };
   }
   const MODELS: ModelInfo[] = [
     model('deepseek-v4-1-flash', { name: 'DeepSeek V4.1 Flash', privacy: 'anonymized', tee: true, e2ee: true, price: { min: 0.03, max: 1.25 } }),

@@ -29,6 +29,12 @@ export interface ModelInfo {
   tee: boolean;
   /** Supports end-to-end encryption (`supportsE2EE`): saved with the choice, and the app then encrypts its chat calls (src/ai/e2ee.ts). */
   e2ee: boolean;
+  /**
+   * PayPerQ's `privacyLevel` is `zdr`: saved with the choice, and its chat calls then ask for
+   * zero data retention (`provider: { zdr: true }`), so PayPerQ refuses the call rather than
+   * route it to an endpoint that keeps data. Always false for Venice.
+   */
+  zdr: boolean;
   /** Can search the web: what search mode needs. */
   webSearch: boolean;
   /** Can read pictures: what a model for attached files needs. */
@@ -168,6 +174,7 @@ export function sanitizeModels(raw: unknown, kind: ModelKind): ModelInfo[] {
       uncensored: spec.uncensored === true || looksUncensored(id),
       tee: capabilities.supportsTeeAttestation === true,
       e2ee: capabilities.supportsE2EE === true,
+      zdr: false,
       webSearch: capabilities.supportsWebSearch === true,
       vision: capabilities.supportsVision === true,
       functionCalling: capabilities.supportsFunctionCalling === true,
@@ -227,6 +234,7 @@ export function sanitizePpqModels(raw: unknown): ModelInfo[] {
       uncensored: looksUncensored(`${id} ${name} ${maker}`) || LOW_REFUSAL.test(`${id} ${name} ${maker}`),
       tee: level === 'e2e',
       e2ee: false,
+      zdr: level === 'zdr',
       webSearch: true,
       vision: inputs.includes('image'),
       functionCalling: parameters.includes('tools'),

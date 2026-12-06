@@ -132,6 +132,11 @@ export interface ChatRequest {
    */
   e2ee?: boolean;
   /**
+   * PayPerQ's list tagged the model `zdr` (saved with the choice): every request of the answer
+   * asks for zero data retention, search, file and tool calls too.
+   */
+  zdr?: boolean;
+  /**
    * The tools mode: the tools the parent turned on, each with its server (src/ai/tools.ts).
    * Sent with every request of the answer; never with a search call or a call with a file,
    * and a call with tools is never end-to-end encrypted.
@@ -204,6 +209,7 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
         ...(req.webSearch === 'auto' ? { webSearchAuto: true } : {}),
         // The phone reads and calls tools itself, so a call with tools is never encrypted.
         e2ee: req.e2ee === true && !searching && !withFile && !withTools,
+        ...(req.zdr === true ? { zdr: true } : {}),
         ...(withTools ? { tools: tools.map((tool) => tool.spec) } : {}),
         signal,
         fetch: fetchFn,
