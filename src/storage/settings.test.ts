@@ -45,7 +45,7 @@ describe("callFor: a parent's pick of model", () => {
       expect(callFor(mode, parents, parentChat)).toMatchObject({ provider: 'payperq', model: 'private/deepseek', picked: true });
     }
     // Her use: the stored pick is never read, whatever the chat says.
-    expect(callFor('chat', settings, parentChat)).toEqual({ provider: 'venice', model: 'chat-model', fileModel: 'files-model', pictureLimit: 3, search: 'off', e2ee: true, picked: false });
+    expect(callFor('chat', settings, parentChat)).toEqual({ provider: 'venice', model: 'chat-model', fileModel: 'files-model', pictureLimit: 3, search: 'off', e2ee: true, zdr: false, picked: false });
     // One of her chats, opened in a parent's own use.
     expect(callFor('chat', parents, { pick })).toMatchObject({ provider: 'venice', model: 'chat-model', picked: false });
     expect(callFor('chat', parents, { parentUse: undefined, pick })).toMatchObject({ picked: false });
@@ -53,7 +53,7 @@ describe("callFor: a parent's pick of model", () => {
     expect(callFor('draw', parents, parentChat)).toMatchObject({ provider: 'venice', model: 'draw-model', picked: false });
     expect(callFor('tools', parents, parentChat)).toMatchObject({ provider: 'venice', model: 'tools-model', picked: false });
     // No pick: as before.
-    expect(callFor('search', parents, { parentUse: true })).toEqual({ provider: 'venice', model: 'search-model', fileModel: 'files-model', pictureLimit: 3, search: 'on', e2ee: false, picked: false });
+    expect(callFor('search', parents, { parentUse: true })).toEqual({ provider: 'venice', model: 'search-model', fileModel: 'files-model', pictureLimit: 3, search: 'on', e2ee: false, zdr: false, picked: false });
   });
 
   it('caps pictures at 5, sends files to the picked model only when it reads pictures, and keeps E2EE to Venice', () => {
@@ -61,6 +61,16 @@ describe("callFor: a parent's pick of model", () => {
     expect(callFor('chat', parents, { parentUse: true, pick: { ...pick, vision: undefined, maxImages: undefined } })).toMatchObject({ fileModel: '', pictureLimit: 1 });
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'venice', model: 'glm', search: 'off', e2ee: true } }).e2ee).toBe(true);
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'glm', search: 'off', e2ee: true } }).e2ee).toBe(false);
+  });
+
+  it('asks for zero data retention for a picked PayPerQ model tagged zdr, and for a tagged model of the parent area', () => {
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'glm', search: 'off', zdr: true } }).zdr).toBe(true);
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'glm', search: 'off' } }).zdr).toBe(false);
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'venice', model: 'glm', search: 'off', zdr: true } }).zdr).toBe(false);
+    // A pick that can't be used (a router) has no model, so nothing to ask for.
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'openrouter/auto', search: 'off', zdr: true } }).zdr).toBe(false);
+    // No pick: the tag saved with the parent area's choice.
+    expect(callFor('chat', { ...parents, zdr: ['chat-model'] }, { parentUse: true }).zdr).toBe(true);
   });
 
   it('searches as the pick says, as far as its provider can; the search mode always searches', () => {

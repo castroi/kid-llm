@@ -333,6 +333,8 @@ export interface Call {
   search: SearchChoice;
   /** The provider's list tagged the model as E2EE (Venice only): its chat calls are encrypted when nothing else rules it out. */
   e2ee: boolean;
+  /** PayPerQ's list tagged the model `zdr`: its calls ask for zero data retention. */
+  zdr: boolean;
   /** The model came from the chat's pick, not from the parent area's mode mapping. */
   picked: boolean;
 }
@@ -362,6 +364,7 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
       pictureLimit: pictureLimitFor(settings),
       search: mode === 'search' ? 'on' : 'off',
       e2ee: isE2ee(model, settings),
+      zdr: isZdr(model, settings),
       picked: false,
     };
   }
@@ -379,6 +382,7 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
     pictureLimit: Math.min(MAX_PICTURES, pick.maxImages ?? 1),
     search,
     e2ee: model !== '' && pick.e2ee === true && pick.provider === 'venice',
+    zdr: model !== '' && pick.zdr === true && pick.provider === 'payperq',
     picked: true,
   };
 }

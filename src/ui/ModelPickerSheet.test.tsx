@@ -105,6 +105,9 @@ describe('ModelPickerSheet', () => {
     expect(searchFor('venice', 'glm-flash', 'auto')).toBe('auto');
     expect(pickOf('venice', model('m', { e2ee: true }), 'off').e2ee).toBe(true);
     expect(pickOf('payperq', model('m', { e2ee: true }), 'off')).not.toHaveProperty('e2ee');
+    expect(pickOf('payperq', model('m', { privacy: 'zdr' }), 'off').zdr).toBe(true);
+    expect(pickOf('payperq', model('m', { privacy: 'private' }), 'off')).not.toHaveProperty('zdr');
+    expect(pickOf('venice', model('m', { privacy: 'zdr' }), 'off')).not.toHaveProperty('zdr');
   });
 
   it('picks another model of the same provider with the search the radios show', async () => {

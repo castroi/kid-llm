@@ -52,6 +52,7 @@ export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchC
     search: searchFor(provider, model.id, search),
     ...(model.uncensored ? { uncensored: true as const } : {}),
     ...(model.e2ee && provider === 'venice' ? { e2ee: true as const } : {}),
+    ...(model.privacy === 'zdr' && provider === 'payperq' ? { zdr: true as const } : {}),
     ...(model.functionCalling ? { functionCalling: true as const } : {}),
     ...(model.vision ? { vision: true as const, maxImages: model.maxImages } : {}),
   };

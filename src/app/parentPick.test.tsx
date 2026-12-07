@@ -109,6 +109,18 @@ describe("a parent's pick of model, in the chat", () => {
     expect(hook.result.current.chat.messages[1]).toMatchObject({ role: 'assistant', model: 'private/deepseek', provider: 'payperq' });
   });
 
+  it("asks for zero data retention when the picked PayPerQ model is tagged zdr, and only then", async () => {
+    const { hook, calls } = setUp(true);
+    setPick(hook, { ...PICK, model: 'meta-llama/llama-3.3-70b', zdr: true });
+    const tagged = await send(hook, calls, 'one');
+    expect(tagged.request).toMatchObject({ provider: 'payperq', model: 'meta-llama/llama-3.3-70b', zdr: true });
+    await finish(hook, tagged);
+    setPick(hook, { ...PICK, model: 'meta-llama/llama-3.3-70b' });
+    const plain = await send(hook, calls, 'two');
+    expect(plain.request.zdr).toBeUndefined();
+    await finish(hook, plain);
+  });
+
   it("lets the model decide on Venice ('auto'), and never searches when the pick says off", async () => {
     const { hook, calls } = setUp(true);
     setPick(hook, { provider: 'venice', model: 'glm-flash', search: 'auto' });

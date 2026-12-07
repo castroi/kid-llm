@@ -285,8 +285,8 @@ export function useChat(services: Services): ChatController {
             ...(forMode === 'tools' ? { tools: toolsFor(model, settings) } : {}),
             // By the provider's tag saved with the choice (or with the pick); send.ts leaves it off for a search or a file.
             ...((call.picked ? call.e2ee : isE2ee(model, settings)) ? { e2ee: true } : {}),
-            // By PayPerQ's `zdr` tag saved with the choice: the call asks for zero data retention.
-            ...(!call.picked && isZdr(model, settings) ? { zdr: true } : {}),
+            // By PayPerQ's `zdr` tag saved with the choice (or with the pick): the call asks for zero data retention.
+            ...((call.picked ? call.zdr : isZdr(model, settings)) ? { zdr: true } : {}),
             signal: controller.signal,
             onEncrypted: (kind) => {
               if (kind === 'venice-e2ee') e2ee = true;
