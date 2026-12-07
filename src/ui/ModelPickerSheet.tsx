@@ -1,0 +1,262 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
+import { alwaysSearches, filterModels, type ModelInfo } from '../ai/models';
+import { canSearchAuto, type ParentPick, type SearchChoice } from '../core/chat';
+import { CheckIcon, CloseIcon } from './icons';
+import { MAX_SHOWN_MODELS, ModelTags } from './ModelField';
+
+const PROVIDERS: readonly AiProviderId[] = ['venice', 'payperq'];
+
+/** How each search choice is called. "auto" is offered only where the provider can let the model decide. */
+const SEARCH_LABELS: Record<SearchChoice, string> = { off: 'כבוי', auto: 'המודל מחליט', on: 'תמיד' };
+
+/** One provider's list, while it loads and after. Kept only while the sheet is open: never stored. */
+type ListState = { state: 'loading' } | { state: 'ready'; models: readonly ModelInfo[] } | { state: 'failed' };
+
+export interface ModelPickerSheetProps {
+  /** The chat's pick, if it has one. */
+  pick: ParentPick | undefined;
+  /** The provider the chat's calls go to now: the pick's, or the parent area's. */
+  provider: AiProviderId;
+  /** The model the chat's calls go to now, shown as chosen when there is no pick. */
+  model: string;
+  /** Which providers have a saved key: a pick needs one to send. The key itself is never handed here. */
+  hasKey: Readonly<Record<AiProviderId, boolean>>;
+  /** The chat already has messages: picking another provider sends them there with the next one. */
+  hasMessages: boolean;
+  listModels: (provider: AiProviderId) => Promise<ModelInfo[]>;
+  /** A new pick, or null to go back to the parent area's models. */
+  onPick: (pick: ParentPick | null) => void;
+  onClose: () => void;
+}
+
+/** The pick a model of the list makes, with the provider's tags as the list gave them. */
+export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchChoice): ParentPick {
+  // A model that searches on every call is never used with search off: picking it turns search on.
+  const wanted: SearchChoice = alwaysSearches(model.id) && search === 'off' ? 'on' : search;
+  return {
+    provider,
+    model: model.id,
+    search: wanted === 'auto' && !canSearchAuto(provider) ? 'off' : wanted,
+    ...(model.uncensored ? { uncensored: true as const } : {}),
+    ...(model.e2ee && provider === 'venice' ? { e2ee: true as const } : {}),
+    ...(model.functionCalling ? { functionCalling: true as const } : {}),
+    ...(model.vision ? { vision: true as const, maxImages: model.maxImages } : {}),
+  };
+}
+
+/**
+ * A parent's own chat only: which provider, model and web search the chat's calls go with.
+ * Two tabs, one for each provider; each shows its list of models, narrowed by typing part of a
+ * name or a whole tag. Names, tags and prices are the provider's, shown left to right.
+ */
+export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, listModels, onPick, onClose }: ModelPickerSheetProps) {
+  const sheet = useRef<HTMLElement>(null);
+  const ids = useId();
+  const [tab, setTab] = useState<AiProviderId>(provider);
+  const [typed, setTyped] = useState('');
+  const [search, setSearch] = useState<SearchChoice>(pick?.search ?? 'off');
+  const [lists, setLists] = useState<Partial<Record<AiProviderId, ListState>>>({});
+  const tabs = useRef<Partial<Record<AiProviderId, HTMLButtonElement | null>>>({});
+
+  // Focus goes into the sheet when it opens (to the chosen model once the list is there) and back where it was when it closes.
+  useEffect(() => {
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    sheet.current?.focus();
+    return () => before?.focus();
+  }, []);
+
+  // Each tab's list is asked for once, when the tab is first shown; until it comes, the tab says it is loading.
+  // A list that needs a key isn't asked for without one.
+  const needsKey = (id: AiProviderId) => AI_PROVIDERS[id].modelsNeedKey && !hasKey[id];
+  const asked = useRef(new Set<AiProviderId>());
+  const keyless = needsKey(tab);
+  useEffect(() => {
+    if (asked.current.has(tab) || keyless) return;
+    asked.current.add(tab);
+    let live = true;
+    let came = false;
+    const keep = (state: ListState) => {
+      came = true;
+      if (live) setLists((before) => ({ ...before, [tab]: state }));
+    };
+    listModels(tab).then(
+      (models) => keep({ state: 'ready', models }),
+      () => keep({ state: 'failed' }),
+    );
+    return () => {
+      live = false;
+      // A list that didn't come before the tab changed is asked for again when the tab is shown again.
+      if (!came) asked.current.delete(tab);
+    };
+  }, [tab, keyless, listModels]);
+
+  const list: ListState = lists[tab] ?? { state: 'loading' };
+  const text = list.state === 'ready' ? list.models.filter((m) => m.kind === 'text') : [];
+  const matching = filterModels(text, typed);
+  const chosen = pick ? (pick.provider === tab ? pick.model : '') : provider === tab ? model : '';
+  // What search will be on this tab: "auto" is Venice's only, and reads as off elsewhere.
+  const searchHere: SearchChoice = search === 'auto' && !canSearchAuto(tab) ? 'off' : search;
+  const choices: readonly SearchChoice[] = canSearchAuto(tab) ? ['off', 'auto', 'on'] : ['off', 'on'];
+  const otherProvider = tab !== provider;
+  const name = AI_PROVIDERS[tab].name;
+
+  const chooseSearch = (next: SearchChoice) => {
+    setSearch(next);
+    // With a pick on this tab, the new choice applies at once; otherwise it goes with the model picked next.
+    if (pick && pick.provider === tab) onPick({ ...pick, search: alwaysSearches(pick.model) && next === 'off' ? 'on' : next });
+  };
+
+  const moveTab = (from: AiProviderId, step: number) => {
+    const next = PROVIDERS[(PROVIDERS.indexOf(from) + step + PROVIDERS.length) % PROVIDERS.length];
+    setTab(next);
+    setTyped('');
+    tabs.current[next]?.focus();
+  };
+
+  return (
+    <div
+      className="sheet-layer"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onClose();
+      }}
+    >
+      <button type="button" className="scrim" aria-label="סגירה" onClick={onClose} />
+      <section ref={sheet} className="sheet tall" role="dialog" aria-modal="true" aria-labelledby={`${ids}-title`} tabIndex={-1}>
+        <div className="sheet-head">
+          <h2 id={`${ids}-title`} className="sheet-title">
+            מודל לשיחה הזאת
+          </h2>
+          <button type="button" className="icon-button" aria-label="סגירה" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </div>
+
+        <div className="picker-tabs" role="tablist" aria-label="ספק">
+          {PROVIDERS.map((id) => (
+            <button
+              key={id}
+              ref={(el) => {
+                tabs.current[id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${ids}-tab-${id}`}
+              className="picker-tab"
+              aria-selected={tab === id}
+              aria-controls={`${ids}-panel`}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => {
+                setTab(id);
+                setTyped('');
+              }}
+              onKeyDown={(event) => {
+                // In a right-to-left list the next tab is to the left.
+                if (event.key === 'ArrowLeft') moveTab(id, 1);
+                if (event.key === 'ArrowRight') moveTab(id, -1);
+              }}
+            >
+              {AI_PROVIDERS[id].name}
+            </button>
+          ))}
+        </div>
+
+        <div id={`${ids}-panel`} className="picker-panel" role="tabpanel" aria-labelledby={`${ids}-tab-${tab}`}>
+          {/* Said before a model of the other provider is picked, not after. */}
+          {otherProvider && hasMessages && <p className="hint warning">בחירת מודל של {name} תשלח אליו את כל ההודעות הקודמות בשיחה הזאת, גם תשובות שהגיעו מוצפנות.</p>}
+          {!hasKey[tab] && <p id={`${ids}-no-key`} className="hint warning">אין מפתח של {name}. מוסיפים אותו באזור ההורים; עד אז אי אפשר לשלוח אליו.</p>}
+
+          <fieldset className="search-choice">
+            <legend>חיפוש ברשת</legend>
+            <div className="search-options">
+              {choices.map((choice) => (
+                <label key={choice} className="search-option">
+                  <input type="radio" name={`${ids}-search`} value={choice} checked={searchHere === choice} onChange={() => chooseSearch(choice)} aria-describedby={`${ids}-search-note`} />
+                  <span>{SEARCH_LABELS[choice]}</span>
+                </label>
+              ))}
+            </div>
+            <p id={`${ids}-search-note`} className="hint">
+              כשהחיפוש לא כבוי, כל השיחה עשויה להגיע למנוע חיפוש, ובלי הצפנה. הודעה שנשלחים איתה קבצים יוצאת בלי חיפוש, וכך גם ההודעות שאחריה כל עוד הקבצים נשלחים שוב.
+              {tab === 'payperq' && ' כל חיפוש של PayPerQ עולה כ-USD 0.02.'}
+            </p>
+          </fieldset>
+
+          {keyless ? null : list.state === 'failed' ? (
+            <p className="hint warning">לא הצלחנו לטעון את רשימת המודלים של {name}.</p>
+          ) : list.state !== 'ready' ? (
+            <p className="hint" role="status">
+              טוענים את רשימת המודלים…
+            </p>
+          ) : (
+            <div className="model-picker">
+              <input
+                className="input"
+                type="text"
+                autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                dir="ltr"
+                maxLength={100}
+                aria-label="סינון לפי שם או תג"
+                placeholder="סינון לפי שם או תג"
+                value={typed}
+                onChange={(event) => setTyped(event.target.value)}
+              />
+              <p className="hint" role="status">
+                {matching.length === 0 ? 'אין מודל מתאים.' : matching.length > MAX_SHOWN_MODELS ? `מוצגים ${MAX_SHOWN_MODELS} מתוך ${matching.length}. הקלדה מצמצמת את הרשימה.` : `${matching.length} מודלים.`}
+              </p>
+              {matching.length > 0 && (
+                <ul className="model-list">
+                  {matching.slice(0, MAX_SHOWN_MODELS).map((m) => (
+                    <li key={m.id}>
+                      <button
+                        type="button"
+                        className="model-option"
+                        dir="ltr"
+                        aria-pressed={m.id === chosen}
+                        // Still reachable and read with the reason, but picks nothing without a key.
+                        aria-disabled={!hasKey[tab] || undefined}
+                        aria-describedby={hasKey[tab] ? undefined : `${ids}-no-key`}
+                        onClick={() => {
+                          if (!hasKey[tab]) return;
+                          onPick(pickOf(tab, m, searchHere));
+                          onClose();
+                        }}
+                      >
+                        <span className="model-name">
+                          {m.id === chosen && (
+                            <span className="sheet-check inline">
+                              <CheckIcon />
+                            </span>
+                          )}
+                          {m.name}
+                        </span>
+                        <span className="model-id">{m.id}</span>
+                        <ModelTags model={m} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+
+        {pick && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              onPick(null);
+              onClose();
+            }}
+          >
+            לחזור למודלים של אזור ההורים
+          </button>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -73,6 +73,7 @@ interface Options {
   /** The phone refuses to write the daily count. */
   countFails?: boolean;
   checkEnclave?: Services['checkEnclave'];
+  listModels?: Services['listModels'];
 }
 
 function open(options: Options = {}) {
@@ -104,6 +105,7 @@ function open(options: Options = {}) {
     copyText,
     noteSendProblem: (problem) => problems.push(problem),
     ...(options.checkEnclave ? { checkEnclave: options.checkEnclave } : {}),
+    ...(options.listModels ? { listModels: options.listModels } : {}),
   };
   render(<App services={services} parent={fakeParent().parent} />);
   return { requests, store, copyText, problems, sentNow: () => sent };
@@ -949,5 +951,45 @@ describe("PayPerQ's receipt under an answer", () => {
     await say('שלום');
     await screen.findByText('היי לך!');
     expect(button()).not.toBeInTheDocument();
+  });
+});
+
+describe("the model picker of a parent's own chat", () => {
+  const list = async () => [
+    { id: 'glm-flash', name: 'GLM Flash', kind: 'text' as const, privacy: 'private' as const, uncensored: false, tee: true, e2ee: true, webSearch: true, vision: false, functionCalling: false, maxImages: 1, price: null },
+  ];
+
+  it("is offered only in a parent's own use, from the model's name next to the mode button", () => {
+    open({ listModels: list });
+    // Her use: the model's name is only shown.
+    expect(screen.queryByRole('button', { name: /מודל:/ })).not.toBeInTheDocument();
+    expect(screen.getByText('model-chat')).toBeInTheDocument();
+  });
+
+  it('opens from the model button, and the chat then goes with the picked model, search and provider', async () => {
+    const { requests } = open({ settings: { parentUse: true }, listModels: list });
+    const button = screen.getByRole('button', { name: /מודל: model-chat, בלי חיפוש ברשת/ });
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    await userEvent.click(button);
+    const sheet = screen.getByRole('dialog', { name: 'מודל לשיחה הזאת' });
+    await userEvent.click(within(sheet).getByRole('radio', { name: 'המודל מחליט' }));
+    await userEvent.click(await within(sheet).findByRole('button', { name: /glm-flash/ }));
+    expect(screen.queryByRole('dialog', { name: 'מודל לשיחה הזאת' })).not.toBeInTheDocument();
+    // Focus goes back to the button, which now names the pick.
+    const picked = screen.getByRole('button', { name: /מודל: glm-flash, חיפוש ברשת: המודל מחליט/ });
+    await waitFor(() => expect(picked).toHaveFocus());
+    await say('מה חדש?');
+    await screen.findByText('היי לך!');
+    expect(requests[0]).toMatchObject({ provider: 'venice', model: 'glm-flash', webSearch: 'auto' });
+    // Searching, so not encrypted: no enclave check is offered for it.
+    expect(screen.queryByRole('button', { name: /בדיקת ההצפנה/ })).not.toBeInTheDocument();
+  });
+
+  it('is not offered in drawing, which keeps the parent area\'s model', async () => {
+    open({ settings: { parentUse: true }, listModels: list });
+    // The drawing card of the opening screen.
+    await userEvent.click(screen.getByRole('button', { name: /^ציור/ }));
+    expect(screen.queryByRole('button', { name: /מודל:/ })).not.toBeInTheDocument();
+    expect(screen.getByText('model-draw')).toBeInTheDocument();
   });
 });
