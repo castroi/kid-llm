@@ -477,6 +477,16 @@ describe("a parent's pick of model", () => {
     expect(sanitizePick({ ...pick, apiKey: 'sk-secret' })).not.toHaveProperty('apiKey');
   });
 
+  it("keeps a search answer's sources in any text mode of a parent's own chat, and only in search mode of hers", () => {
+    const sources = [{ url: 'https://example.com/' }];
+    const answer = message('assistant', 'found', { mode: 'chat', sources });
+    expect(sanitizeChat({ ...parents, messages: [answer] })?.messages[0].sources).toEqual(sources);
+    expect(sanitizeChat({ ...parents, messages: [{ ...answer, mode: 'math' }] })?.messages[0].sources).toEqual(sources);
+    expect(sanitizeChat({ ...parents, messages: [{ ...answer, mode: 'tools' }] })?.messages[0]).not.toHaveProperty('sources');
+    expect(sanitizeChat({ ...newChat('chat', 1, 'c1'), messages: [answer] })?.messages[0]).not.toHaveProperty('sources');
+    expect(sanitizeChat({ ...newChat('chat', 1, 'c1'), messages: [{ ...answer, mode: 'search' }] })?.messages[0].sources).toEqual(sources);
+  });
+
   it("keeps the provider of an answer only in a parent's own chat, and only a known one", () => {
     const answer = message('assistant', 'hi', { model: 'glm-5-flash', provider: 'venice' });
     expect(sanitizeChat({ ...parents, messages: [answer] })?.messages[0].provider).toBe('venice');

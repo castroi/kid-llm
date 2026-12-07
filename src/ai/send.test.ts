@@ -264,6 +264,23 @@ describe('sendChat', () => {
     expect(JSON.parse(plain.calls[0].init.body as string).venice_parameters).toEqual({ include_venice_system_prompt: false });
   });
 
+  it("lets the model decide when to search when asked ('auto'), and treats the call as a search call in every way", async () => {
+    const auto = fetchStream([piece('מצאתי'), DONE]);
+    // Tagged E2EE, yet sent as an ordinary call: what goes may reach a search engine.
+    await sendChat(request(auto.fetch, { webSearch: 'auto', e2ee: true }));
+    expect(auto.calls).toHaveLength(1);
+    expect(auto.calls[0].url).toBe(AI_PROVIDERS.venice.endpoints.chat);
+    const body = JSON.parse(auto.calls[0].init.body as string);
+    expect(body.venice_parameters).toEqual({ include_venice_system_prompt: false, enable_web_search: 'auto', enable_web_scraping: true });
+    expect(body.messages[0].content).toContain(SEARCH_BASELINE);
+  });
+
+  it("refuses 'auto' for a provider that can't let the model decide, and sends nothing", async () => {
+    const { fetch, calls } = fetchStream([piece('היי'), DONE]);
+    await expect(sendChat(request(fetch, { provider: 'payperq', webSearch: 'auto' }))).rejects.toMatchObject({ reason: 'bad-request' });
+    expect(calls).toHaveLength(0);
+  });
+
   it('returns the sites a search answer came from: addresses only, from whichever chunk carries them', async () => {
     const citations = [
       { title: 'כותרת של דף', url: 'https://he.wikipedia.org/wiki/Telephone', content: 'טקסט של דף', date: '2026-01-01T00:00:00Z' },
