@@ -117,9 +117,11 @@ export function alwaysSearches(model: string): boolean {
 export function isRouterModel(model: string): boolean {
   const id = model.trim().replace(/^~+/, '').trim();
   return (
-    /^(?:[^/]*\/)?auto(?::[a-z0-9-]+)?$/i.test(id) ||
-    /^auto(?:claw|router)\//i.test(id) ||
-    /^(?:ppq|openrouter)\/free(?::[a-z0-9-]+)?$/i.test(id)
+    // Any suffix after ':' (even an empty one), and the smart routers alone or with anything after
+    // '/': a router check fails closed, since a name it lets through is called.
+    /^(?:[^/]*\/)?auto(?::[^/]*)?$/i.test(id) ||
+    /^auto(?:claw|router)(?:\/|$)/i.test(id) ||
+    /^(?:ppq|openrouter)\/free(?::[^/]*)?$/i.test(id)
   );
 }
 

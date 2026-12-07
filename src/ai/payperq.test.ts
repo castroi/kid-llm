@@ -319,6 +319,16 @@ describe('PayPerQ: what the review asked for', () => {
     expect(isRouterModel('~~openrouter/auto')).toBe(true);
     expect(isRouterModel('~ openrouter/auto')).toBe(true);
     expect(isRouterModel('openrouter/free:nitro')).toBe(true);
+    // Fails closed: any suffix after ':', even an empty one, and the smart routers on their own.
+    expect(isRouterModel('openrouter/free:')).toBe(true);
+    expect(isRouterModel('openrouter/free:a.b')).toBe(true);
+    expect(isRouterModel('auto:x.y')).toBe(true);
+    expect(isRouterModel('autoclaw')).toBe(true);
+    expect(isRouterModel('AutoRouter')).toBe(true);
+    // Real models that only look alike are still called.
+    expect(isRouterModel('autocoder/x')).toBe(false);
+    expect(isRouterModel('vendor/auto-mini')).toBe(false);
+    expect(isRouterModel('openrouter/free/x')).toBe(false);
   });
 
   it('marks as uncensored the names of models that rarely refuse', () => {

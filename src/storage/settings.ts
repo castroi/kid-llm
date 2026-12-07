@@ -354,7 +354,8 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
   // The search mode searches, whatever the pick says; elsewhere the pick decides, as far as its provider can.
   const chosen: SearchChoice = mode === 'search' ? 'on' : pick.search;
   const search: SearchChoice = chosen === 'auto' && !canSearchAuto(pick.provider) ? 'off' : chosen;
-  const usable = !isRouterModel(pick.model) && (search !== 'off' || !alwaysSearches(pick.model));
+  // Checked again here, not only where a pick is stored (`sanitizePick`): this is the gate every call goes through.
+  const usable = isModelId(pick.model) && !isRouterModel(pick.model) && (search !== 'off' || !alwaysSearches(pick.model));
   const model = usable ? pick.model : '';
   return {
     provider: pick.provider,
