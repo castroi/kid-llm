@@ -77,7 +77,9 @@ export function ModelField({ id, label, field, value, maxLength, onChange, model
       />
       {chosen && (
         <p className="model-chosen" dir="ltr">
-          <span className="model-name">{chosen.name}</span>
+          <span className="model-name" lang="en">
+            {chosen.name}
+          </span>
           <ModelTags model={chosen} />
         </p>
       )}
@@ -129,8 +131,12 @@ export function ModelField({ id, label, field, value, maxLength, onChange, model
                           listToggle.current?.focus();
                         }}
                       >
-                        <span className="model-name">{model.name}</span>
-                        <span className="model-id">{model.id}</span>
+                        <span className="model-name" lang="en">
+                          {model.name}
+                        </span>
+                        <span className="model-id" lang="en">
+                          {model.id}
+                        </span>
                         <ModelTags model={model} />
                       </button>
                     </li>

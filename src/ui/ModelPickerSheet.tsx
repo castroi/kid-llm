@@ -146,6 +146,9 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   const zdrDroppedHere = (m: ModelInfo): boolean =>
     tab === 'payperq' && m.privacy === 'zdr' && mayBeOpus48(m.id) && ((pickHere ? pickHere.search : draft[tab]) !== 'off' || alwaysSearches(m.id));
 
+  // The pick on this tab as it is now can't go: ZDR with search, for a model that may be Claude Opus 4.8.
+  const pickNotSent = tab === 'payperq' && pickHere !== undefined && pickHere.zdr === true && mayBeOpus48(pickHere.model) && (pickHere.search !== 'off' || alwaysSearches(pickHere.model));
+
   const chooseSearch = (next: SearchChoice) => {
     setDraft((before) => ({ ...before, [tab]: next }));
     // With a pick on this tab, the new choice applies at once; otherwise it goes with the model picked next.
@@ -230,6 +233,11 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
               ))}
             </div>
             {searchesAlways && <p id={`${ids}-always`} className="hint warning">המודל הזה מחפש ברשת בכל הודעה, ולכן אי אפשר לכבות את החיפוש איתו.</p>}
+            {pickNotSent && (
+              <p className="hint warning" role="status">
+                <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מקיימת <bdi dir="ltr" lang="en">ZDR</bdi> למודל הזה כשהוא מחפש ברשת, ולכן ההודעות בשיחה לא יישלחו עד שמכבים את החיפוש או בוחרים מודל אחר.
+              </p>
+            )}
             <p id={`${ids}-search-note`} className="hint">
               כשהחיפוש לא כבוי, כל השיחה עשויה להגיע למנוע חיפוש, ובלי הצפנה. הודעה שנשלחים איתה קבצים יוצאת בלי חיפוש, וכך גם ההודעות שאחריה כל עוד הקבצים נשלחים שוב.
               {tab === 'payperq' && ' כל חיפוש של PayPerQ עולה כ-USD 0.02.'}
@@ -300,8 +308,8 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                         )}
                         {/* Said before it is picked: with search, PayPerQ drops ZDR for it, so the app won't send. */}
                         {zdrDroppedHere(m) && (
-                          <span className="tag alert" lang="en">
-                            No ZDR with web search: not sent
+                          <span className="tag alert" dir="rtl" lang="he">
+                            בחיפוש לא נשלח (אין <bdi dir="ltr" lang="en">ZDR</bdi>)
                           </span>
                         )}
                       </button>

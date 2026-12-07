@@ -242,7 +242,7 @@ function RefusedHere({ id, model, field, zdrOpus = false }: { id: string; model:
         </>
       ) : zdrOpus ? (
         <>
-          <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מקיימת <bdi dir="ltr" lang="en">ZDR</bdi> עבור <bdi dir="ltr" lang="en">Claude Opus 4.8</bdi> כשהוא מחפש ברשת, ולכן האפליקציה לא שולחת אליו הודעות חיפוש.
+          <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מקיימת <bdi dir="ltr" lang="en">ZDR</bdi> עבור <bdi dir="ltr" lang="en">Claude Opus 4.8</bdi> (או שם שעשוי להוביל אליו) כשהוא מחפש ברשת, ולכן האפליקציה לא שולחת אליו הודעות חיפוש.
         </>
       ) : (
         <>המודל הזה מחפש ברשת בכל הודעה, ולכן הוא נשלח רק במצב "חיפוש".</>
@@ -386,6 +386,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
   function canList(id: AiProviderId): boolean {
     return parent.hasApiKey(id) || !modelsNeedKey(id);
   }
+  /** Search with a PayPerQ ZDR model that may be Claude Opus 4.8: PayPerQ would drop ZDR, so the app never sends it (`allowed`). */
+  const zdrOpusSearch = (name: string, forSearch: boolean): boolean => forSearch && provider === 'payperq' && zdr(name) && mayBeOpus48(name);
   /**
    * A name this field never calls: not a model's call name (a space, a letter that isn't Latin, a
    * hidden character), a router (`auto`), or a model that always searches outside search mode.
@@ -394,19 +396,19 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     const name = model.trim();
     return name !== '' && (!isModelId(name) || isRouterModel(name) || (!forSearch && alwaysSearches(name)) || zdrOpusSearch(name, forSearch));
   };
-  /** Search with a PayPerQ ZDR model that may be Claude Opus 4.8: PayPerQ would drop ZDR, so the app never sends it (`allowed`). */
-  const zdrOpusSearch = (name: string, forSearch: boolean): boolean => forSearch && provider === 'payperq' && zdr(name) && mayBeOpus48(name);
   /**
-   * A model already saved for PayPerQ that the loaded list tags ZDR, without the tag saved with it
-   * (chosen before there was one): its calls go without the flag until the parent saves again.
+   * Models already saved for PayPerQ that the loaded list tags ZDR, without the tag saved with
+   * them (chosen before there was one): their calls go without the flag until the parent saves again.
    */
-  const zdrNotSaved = ((): boolean => {
-    if (provider !== 'payperq' || models === null) return false;
+  const zdrNotSaved = ((): string[] => {
+    if (provider !== 'payperq' || models === null) return [];
     const saved = parent.loadSettings();
-    if (saved.provider !== 'payperq') return false;
+    if (saved.provider !== 'payperq') return [];
     const names = [...Object.values(saved.models), saved.fileModel ?? ''].map((name) => name.trim()).filter((name) => name !== '');
-    return names.some((name) => listed(name)?.privacy === 'zdr' && !(saved.zdr ?? []).includes(name));
+    return [...new Set(names.filter((name) => listed(name)?.privacy === 'zdr' && !(saved.zdr ?? []).includes(name)))];
   })();
+  /** The hint's id, for a field whose saved model is one of them. */
+  const zdrNotSavedFor = (model: string | undefined): string | false => zdrNotSaved.includes((model ?? '').trim()) && 'zdr-not-saved';
 
   const askForList = (typedKey: string) => {
     listRequest.current += 1;
@@ -718,7 +720,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
           {list.state === 'idle' && <p className="hint">עם מפתח אפשר לטעון את רשימת המודלים של הספק ולבחור ממנה. בלי הרשימה מקלידים את שם המודל.</p>}
           <div className="status" role="status">
             {list.state === 'loading' && <p className="hint">טוען את רשימת המודלים...</p>}
-            {list.state === 'ready' && <p className="hint">נטענו {list.models.length} מודלים מהספק. אפשר לבחור מהרשימה או להקליד שם מודל. לכל שדה מוצגים רק המודלים שמתאימים לו.</p>}
+            {list.state === 'ready' && <p className="hint">נטענו {list.models.length} מודלים מהספק. אפשר לבחור מהרשימה או להקליד שם מודל. לכל שדה מוצגים רק המודלים שמתאימים לו.{zdrNotSaved.length > 0 && ' יש מודל שצריך לשמור שוב, ראו למטה.'}</p>}
             {list.state === 'failed' && (
               <>
                 <p className="hint">רשימת המודלים לא נטענה: {list.text} אפשר להקליד את שם המודל.</p>
@@ -736,7 +738,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               {provider === 'payperq' ? (
                 <>
                   <p className="hint">
-                    התגיות הן של <bdi dir="ltr" lang="en">PayPerQ</bdi>. <bdi dir="ltr" lang="en">ZDR</bdi>: הספק של המודל קורא את הטקסט, אבל התחייב בחוזה לא לשמור ממנו דבר; האפליקציה מבקשת זאת בכל הודעה למודל כזה, ו-PayPerQ דוחה את ההודעה אם אין ספק שמתחייב לא לשמור. מודל PayPerQ שנבחר לפני שהיה התיוג הזה מקבל אותו בפעם הבאה שלוחצים על "שמירה" אחרי שרשימת המודלים נטענה. <bdi dir="ltr" lang="en">Private</bdi>: לפי PayPerQ, הספק של המודל לא רואה את הטקסט (ראו <bdi dir="ltr" lang="en">TEE</bdi>). <bdi dir="ltr" lang="en">Anonymized</bdi>: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. <bdi dir="ltr" lang="en">TEE</bdi>: מודל <bdi dir="ltr">private/*</bdi> שרץ בסביבה מוגנת בחומרה של Tinfoil. סימון <bdi dir="ltr" lang="en">Uncensored</bdi> נקבע רק לפי שם המודל, כי PayPerQ לא מסמנת מודלים כאלה. המחיר הוא בדולרים (USD) למיליון טוקנים.
+                    התגיות הן של <bdi dir="ltr" lang="en">PayPerQ</bdi>. <bdi dir="ltr" lang="en">ZDR</bdi>: הספק של המודל קורא את הטקסט, אבל התחייב בחוזה לא לשמור ממנו דבר; האפליקציה מבקשת זאת בכל הודעה למודל כזה, ו-<bdi dir="ltr" lang="en">PayPerQ</bdi> דוחה את ההודעה אם אין ספק שמתחייב לא לשמור. מודל <bdi dir="ltr" lang="en">PayPerQ</bdi> שנבחר לפני שהיה התיוג הזה מקבל אותו בפעם הבאה שלוחצים על "שמירה" אחרי שרשימת המודלים נטענה. <bdi dir="ltr" lang="en">Private</bdi>: לפי <bdi dir="ltr" lang="en">PayPerQ</bdi>, הספק של המודל לא רואה את הטקסט (ראו <bdi dir="ltr" lang="en">TEE</bdi>). <bdi dir="ltr" lang="en">Anonymized</bdi>: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. <bdi dir="ltr" lang="en">TEE</bdi>: מודל <bdi dir="ltr">private/*</bdi> שרץ בסביבה מוגנת בחומרה של <bdi dir="ltr" lang="en">Tinfoil</bdi>. סימון <bdi dir="ltr" lang="en">Uncensored</bdi> נקבע רק לפי שם המודל, כי <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מסמנת מודלים כאלה. המחיר הוא בדולרים (<bdi dir="ltr" lang="en">USD</bdi>) למיליון טוקנים.
                   </p>
                   <p className="hint warning">
                     לפני כל הודעה ל-PayPerQ האפליקציה בודקת בטלפון את הסביבה המוגנת של PayPerQ (AWS Nitro): ש-AWS חתמה על הדוח שלה, שהוא נעשה עכשיו, ושטביעת האצבע של הקוד שלה נמצאת ברשימה ש-PayPerQ מפרסמת. ההודעה נשלחת מוצפנת למפתח שבדוח, כך שלפי התכנון של PayPerQ רק הסביבה הזאת יכולה לפתוח אותה ולא השרתים האחרים של PayPerQ, והתשובה חוזרת מוצפנת; תשובה שנקטעה בדרך לא נחשבת שלמה: מה שהגיע ממנה נשמר ומסומן "התשובה נקטעה". המפתח של ההורים עובר בכותרת של הבקשה ולא מוצפן בדרך הזו. אם הבדיקה לא עוברת, ההודעה לא נשלחת בכלל. בתוך הסביבה ההודעה נפתחת ועוברת לספק של המודל, שרואה אותה; רק במודלים <bdi dir="ltr">private/*</bdi> היא ממשיכה מוצפנת לסביבה מוגנת של Tinfoil, ולפי PayPerQ הסביבה שלה בודקת את Tinfoil לפני כן. הרשימה של טביעות האצבע היא של PayPerQ, והאפליקציה לא בודקת מי בנה אותה. תשובה שהגיעה כך מסומנת "מוצפן עד PayPerQ", ולא "מוצפן" כמו ב-E2EE של Venice, כי הספק של המודל קורא אותה. עם כל תשובה PayPerQ שולחת קבלה שאומרת לאן ההודעה נשלחה; במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה. עם כל הודעה נשלח מזהה אקראי (שלא אומר עליה כלום). קבלה שמגיעה בתוך התשובה המוצפנת ומחזירה אותו נכתבה, לפי הקוד של PayPerQ, בתוך הסביבה שהאפליקציה בדקה ודווקא לבקשה הזו; בלי המזהה אין לדעת מי כתב אותה, כי הסביבה מעבירה בתוך התשובה גם שורות מהספק של המודל. החלון אומר מה מהשניים. את החתימה על הקבלה האפליקציה לא בודקת. הקבלה לא נכנסת לגיבוי.
@@ -744,15 +746,22 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
                 </>
               ) : (
                 <p className="hint">
-                  התגיות הן של הספק. Private: הספק לא שומר דבר. Anonymized: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא. E2EE: בשיחה ובחשבון ההודעות מוצפנות באייפון למפתח שסביבה מוגנת בחומרה של Intel אישרה. לפני כל הודעה האפליקציה בודקת בעצמה את האימות (attestation) של הסביבה: שחומרה של Intel חתמה עליו, ושהמפתח שאליו מצפינים רשום בתוכו. אם הבדיקה נכשלת דבר לא נשלח. האפליקציה עוד לא בודקת איזו תוכנה רצה בסביבה המוגנת, וגם לא שהחומרה מעודכנת, ולכן ההגנה עדיין תלויה בכך ש-Venice מריצה שם את התוכנה הנכונה. גם התשובות הקודמות בשיחה נשלחות שוב מוצפנות. תשובה שהגיעה כך מסומנת מתחתיה במנעול ובמילה "מוצפן"; זה אומר שהבדיקה עברה כשהתשובה נכתבה, ולא שהיא נבדקת שוב עכשיו. תשובה בלי הסימון לא הוצפנה, נשמרה לפני שהיה סימון, או הגיעה מגיבוי (גיבוי לא מוכיח הצפנה). במצב הורים, בשיחה או בחשבון עם מודל כזה, הכפתור "בדיקת ההצפנה" מעל תיבת הכתיבה מריץ את אותה בדיקה עכשיו ומראה מה עבר, מה לא נבדק, ואת הערכים שהבדיקה קראה. הבדיקה שולחת רק את המפתח, את שם המודל ומספר חד־פעמי, ולא נשמרת. אם אחר כך באותה שיחה יוצאת הודעה לא מוצפנת (קובץ מצורף, או מודל אחר לאותו מצב), גם ההודעות והתשובות הקודמות בשיחה יוצאות איתה בלי הצפנה, והסימון שלהן נשאר. חיפוש וקבצים מצורפים לא נשלחים מוצפנים גם במודל E2EE. המחיר הוא
+                  התגיות הן של הספק. <bdi dir="ltr" lang="en">Private</bdi>: הספק לא שומר דבר. <bdi dir="ltr" lang="en">Anonymized</bdi>: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו. <bdi dir="ltr" lang="en">TEE</bdi>: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא. <bdi dir="ltr" lang="en">E2EE</bdi>: בשיחה ובחשבון ההודעות מוצפנות באייפון למפתח שסביבה מוגנת בחומרה של Intel אישרה. לפני כל הודעה האפליקציה בודקת בעצמה את האימות (attestation) של הסביבה: שחומרה של Intel חתמה עליו, ושהמפתח שאליו מצפינים רשום בתוכו. אם הבדיקה נכשלת דבר לא נשלח. האפליקציה עוד לא בודקת איזו תוכנה רצה בסביבה המוגנת, וגם לא שהחומרה מעודכנת, ולכן ההגנה עדיין תלויה בכך ש-Venice מריצה שם את התוכנה הנכונה. גם התשובות הקודמות בשיחה נשלחות שוב מוצפנות. תשובה שהגיעה כך מסומנת מתחתיה במנעול ובמילה "מוצפן"; זה אומר שהבדיקה עברה כשהתשובה נכתבה, ולא שהיא נבדקת שוב עכשיו. תשובה בלי הסימון לא הוצפנה, נשמרה לפני שהיה סימון, או הגיעה מגיבוי (גיבוי לא מוכיח הצפנה). במצב הורים, בשיחה או בחשבון עם מודל כזה, הכפתור "בדיקת ההצפנה" מעל תיבת הכתיבה מריץ את אותה בדיקה עכשיו ומראה מה עבר, מה לא נבדק, ואת הערכים שהבדיקה קראה. הבדיקה שולחת רק את המפתח, את שם המודל ומספר חד־פעמי, ולא נשמרת. אם אחר כך באותה שיחה יוצאת הודעה לא מוצפנת (קובץ מצורף, או מודל אחר לאותו מצב), גם ההודעות והתשובות הקודמות בשיחה יוצאות איתה בלי הצפנה, והסימון שלהן נשאר. חיפוש וקבצים מצורפים לא נשלחים מוצפנים גם במודל E2EE. המחיר הוא
                   בדולרים (USD) למיליון טוקנים, מהזול (קלט שמור במטמון) עד היקר (פלט). מודלים עם התגית Uncensored מוצגים רק כשהתיבה "האפליקציה בשימוש של ילדה" לא מסומנת.
                 </p>
               )}
             </details>
           )}
-          {zdrNotSaved && (
-            <p className="hint warning">
-              ברשימה של <bdi dir="ltr" lang="en">PayPerQ</bdi> יש תיוג <bdi dir="ltr" lang="en">ZDR</bdi> למודל ששמור כאן, אבל התיוג עוד לא נשמר איתו: עד שלוחצים על "שמירה", ההודעות אליו נשלחות בלי הבקשה שהספק לא ישמור דבר.
+          {zdrNotSaved.length > 0 && (
+            <p id="zdr-not-saved" className="hint warning">
+              ברשימה של <bdi dir="ltr" lang="en">PayPerQ</bdi> יש תיוג <bdi dir="ltr" lang="en">ZDR</bdi> ל-
+              {zdrNotSaved.map((name, i) => (
+                <span key={name}>
+                  {i > 0 && ', '}
+                  <bdi dir="ltr" lang="en">{name}</bdi>
+                </span>
+              ))}
+              , אבל התיוג עוד לא נשמר: עד שלוחצים על "שמירה", ההודעות אליו נשלחות בלי הבקשה שהספק לא ישמור דבר.
             </p>
           )}
           {MODES.filter((m) => isReady(m.id) && (m.id !== 'draw' || canDraw(provider))).map((m) => (
@@ -768,7 +777,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               parentUse={parentUse}
               blocked={blocked(draft.models[m.id])}
               unchecked={unchecked(draft.models[m.id])}
-              describedBy={describedBy(refusedHere(draft.models[m.id], m.id === 'search') && `model-${m.id}-refused`)}
+              describedBy={describedBy(refusedHere(draft.models[m.id], m.id === 'search') && `model-${m.id}-refused`, zdrNotSavedFor(draft.models[m.id]))}
               {...pickerProps(`model-${m.id}`)}
             >
               {refusedHere(draft.models[m.id], m.id === 'search') && (
@@ -790,7 +799,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
             parentUse={parentUse}
             blocked={blocked(draft.fileModel)}
             unchecked={unchecked(draft.fileModel)}
-            describedBy={describedBy(refusedHere(draft.fileModel ?? '', false) && 'model-files-refused')}
+            describedBy={describedBy(refusedHere(draft.fileModel ?? '', false) && 'model-files-refused', zdrNotSavedFor(draft.fileModel))}
             {...pickerProps('model-files')}
           >
             {refusedHere(draft.fileModel ?? '', false) && <RefusedHere id="model-files-refused" model={draft.fileModel ?? ''} field="files" />}

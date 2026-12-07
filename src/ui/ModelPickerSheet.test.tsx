@@ -225,8 +225,17 @@ describe('ZDR in the picker', () => {
     const zdr = await screen.findByRole('button', { name: /meta-llama\/llama-3\.3-70b/ });
     expect(zdr).toHaveAccessibleName(/ZDR/);
     expect(zdr.querySelector('.model-tags')).toHaveAttribute('lang', 'en');
-    expect(screen.getByRole('button', { name: /claude-opus-4\.8/ })).toHaveAccessibleName(/No ZDR with web search: not sent/);
-    expect(zdr).not.toHaveAccessibleName(/No ZDR with web search/);
+    expect(screen.getByRole('button', { name: /claude-opus-4\.8/ })).toHaveAccessibleName(/בחיפוש לא נשלח \(אין ZDR\)/);
+    expect(zdr).not.toHaveAccessibleName(/בחיפוש לא נשלח/);
+  });
+
+  it('says so when the pick on its tab is a ZDR model that may be Claude Opus 4.8 with search on, and not with search off', async () => {
+    open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'on', zdr: true } });
+    expect(await screen.findByText(/לא מקיימת/, { selector: '[role="status"]' })).toHaveTextContent(/לא מקיימת ZDR למודל הזה כשהוא מחפש ברשת/);
+    cleanup();
+    open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'off', zdr: true } });
+    await screen.findByRole('button', { name: /claude-opus-4\.8/ });
+    expect(screen.queryByText(/לא מקיימת ZDR למודל הזה/)).toBeNull();
   });
 
   it("adds ZDR to a pick made before the tag was saved with picks, once the list says so, and never takes it away", async () => {

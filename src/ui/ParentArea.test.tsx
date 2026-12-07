@@ -1057,10 +1057,16 @@ describe('the model picker', () => {
     const tagged = model('ppq-zdr', { privacy: 'zdr' });
     const settings = { provider: 'payperq' as const, models: { chat: 'ppq-zdr', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null };
     const { phone } = await openWithList({ settings, models: [...MODELS, tagged] });
-    expect(screen.getByText(/יש תיוג ZDR למודל ששמור כאן, אבל התיוג עוד לא נשמר איתו/)).toBeInTheDocument();
+    // The hint names the model, its field points to it, and the list's status line says to look.
+    const hint = screen.getByText(/התיוג עוד לא נשמר/);
+    expect(hint).toHaveTextContent(/יש תיוג ZDR ל-\s*ppq-zdr/);
+    expect(screen.getByLabelText(CHAT)).toHaveAccessibleDescription(/התיוג עוד לא נשמר/);
+    expect(screen.getByLabelText('מודל למצב "חיפוש"')).not.toHaveAccessibleDescription(/התיוג עוד לא נשמר/);
+    expect(screen.getByText(/נטענו 6 מודלים/)).toHaveTextContent(/יש מודל שצריך לשמור שוב/);
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.zdr).toEqual(['ppq-zdr']);
-    expect(screen.queryByText(/התיוג עוד לא נשמר איתו/)).toBeNull();
+    expect(screen.queryByText(/התיוג עוד לא נשמר/)).toBeNull();
+    expect(screen.getByText(/נטענו 6 מודלים/)).not.toHaveTextContent(/יש מודל שצריך לשמור שוב/);
   });
 
   it('never marks a model ZDR by its name, keeps a saved mark the list does not know, and drops one the list does not tag', async () => {
