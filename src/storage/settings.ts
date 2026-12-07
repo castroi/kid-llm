@@ -331,8 +331,8 @@ export interface Call {
  * to her never sends with a pick.
  *
  * A picked model still goes through the rules that don't depend on who is using the app: a router
- * is never called, and a model that searches on every call is used only while search is on (so a
- * parent's "off" means off). An uncensored model may answer, since only a parent's own use gets here.
+ * is never called, and a model that searches on every call is used only while search is on or
+ * left to the model (so a parent's "off" means off). An uncensored model may answer, since only a parent's own use gets here.
  */
 export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'parentUse' | 'pick'>): Call {
   const pick = chat.pick;
