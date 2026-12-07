@@ -43,8 +43,9 @@ function readSetup(services: Services) {
     // How many pictures one message can carry: what the model for files reads, at most 5.
     pictureLimit: pictureLimitFor(settings),
     parentUse: settings.parentUse === true,
-    // For a parent's own chat with a pick (`callFor`): the settings, and which providers have a key, never the key itself.
-    settings,
+    // For a parent's own chat with a pick (`callFor`): the settings without the tool servers' tokens,
+    // which the screen has no use for, and which providers have a key, never the key itself.
+    settings: { ...settings, toolServers: [] },
     hasKey: Object.fromEntries(Object.keys(AI_PROVIDERS).map((id) => [id, services.loadApiKey(id as AiProviderId) !== ''])) as Record<AiProviderId, boolean>,
   };
 }
@@ -117,7 +118,10 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // The model picker: a parent's own use, a parent's own chat, a text mode, and a list to pick from.
   const listModels = services.listModels;
   const canPickModel = setup.parentUse && chat.parentUse === true && listModels !== undefined && PICKED_MODES.includes(mode);
-  if (!canPickModel && pickingModel) setPickingModel(false);
+  // Closed while an answer is being written too (the re-ask of a cut answer can start with it open):
+  // a pick can't change then, and the sheet must not look as if it did.
+  if ((!canPickModel || writing) && pickingModel) setPickingModel(false);
+  const modelButton = useRef<HTMLButtonElement>(null);
   // Offered only in a parent's own use: she never opens it, and never sees the bar.
   const checkEnclave = services.checkEnclave;
   const enclaveModel = call.model;
@@ -245,7 +249,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
         blocked={blocked}
         attach={(call.picked ? setup.hasKey[call.provider] && call.fileModel !== '' : setup.filesReady) && !blocked && canAttachIn(mode) ? services.prepareAttachment : null}
         pictureLimit={call.pictureLimit}
-        modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true) } : undefined}
+        modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true), buttonRef: modelButton } : undefined}
         onSend={send}
         onStop={stop}
         onPickMode={() => setPickingMode(true)}
@@ -268,6 +272,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
           listModels={listModels}
           onPick={setPick}
           onClose={() => setPickingModel(false)}
+          returnTo={modelButton}
         />
       )}
       {inHistory && (

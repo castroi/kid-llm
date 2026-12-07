@@ -1607,7 +1607,9 @@ textarea.input {
 }
 
 .model-option[aria-pressed='true'] {
-  border: 2px solid var(--accent);
+  border-color: var(--accent);
+  /* A second line inside the border, so the chosen row doesn't grow and move the list. */
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .model-option[aria-disabled='true'] {
@@ -1627,7 +1629,8 @@ textarea.input {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-width: 0;
+  /* On a narrow phone the name gives way, the button stays a full touch target. */
+  min-width: 48px;
   min-height: 48px;
   padding: 0 8px;
   color: var(--muted);
