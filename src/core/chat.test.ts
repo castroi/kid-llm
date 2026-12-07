@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_DOCUMENTS, MAX_PICTURES } from './attachment';
-import { MAX_CONTEXT_CHARS, newChat, sanitizeChat, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
+import { canSearchAuto, MAX_CONTEXT_CHARS, newChat, sanitizeChat, sanitizePick, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
 import type { ModeId } from './modes';
 
 let counter = 0;
@@ -410,5 +410,78 @@ describe('sources of a search answer', () => {
   it('are never sent to a model', () => {
     const talk = [message('user', 'מי המציא את הטלפון?', { mode: 'search' }), message('assistant', 'בל', { mode: 'search', sources: [{ url: 'https://example.com/' }] }), message('user', 'ומתי?', { mode: 'search' })];
     expect(JSON.stringify(toProviderMessages(talk))).not.toContain('example.com');
+  });
+});
+
+describe("a parent's pick of model", () => {
+  const pick = { provider: 'venice', model: 'glm-5-flash', search: 'auto', e2ee: true, vision: true, maxImages: 4 } as const;
+  const parents = { ...newChat('chat', 1, 'p1', true), pick };
+
+  it("is kept on a parent's own chat, with its tags", () => {
+    expect(sanitizeChat(parents)?.pick).toEqual(pick);
+    expect(sanitizeChat({ ...parents, pick: { provider: 'payperq', model: 'private/deepseek', search: 'on', uncensored: true, functionCalling: true } })?.pick).toEqual({
+      provider: 'payperq',
+      model: 'private/deepseek',
+      search: 'on',
+      uncensored: true,
+      functionCalling: true,
+    });
+  });
+
+  it('is never kept on one of her chats, whatever was stored', () => {
+    expect(sanitizeChat({ ...newChat('chat', 1, 'c1'), pick })).not.toHaveProperty('pick');
+    expect(sanitizeChat({ ...newChat('chat', 1, 'c1'), parentUse: 'true', pick })).not.toHaveProperty('pick');
+  });
+
+  it('is dropped when its provider or model is unknown, or the model is a router', () => {
+    for (const bad of [
+      null,
+      'glm',
+      { ...pick, provider: 'openai' },
+      { ...pick, provider: undefined },
+      { ...pick, provider: '__proto__' },
+      { ...pick, provider: 'toString' },
+      { ...pick, provider: 'constructor' },
+      { ...pick, model: '' },
+      { ...pick, model: 'has space' },
+      { ...pick, model: 42 },
+      { ...pick, provider: 'payperq', model: 'auto' },
+      { ...pick, provider: 'payperq', model: 'openrouter/auto' },
+    ]) {
+      expect(sanitizePick(bad)).toBeNull();
+      expect(sanitizeChat({ ...parents, pick: bad })).not.toHaveProperty('pick');
+    }
+  });
+
+  it('reads a search choice the provider cannot do, or an unknown one, as off', () => {
+    expect(canSearchAuto('venice')).toBe(true);
+    expect(canSearchAuto('payperq')).toBe(false);
+    expect(sanitizePick({ ...pick, provider: 'payperq' })?.search).toBe('off');
+    for (const search of ['yes', true, 1, undefined, 'ON']) expect(sanitizePick({ ...pick, search })?.search).toBe('off');
+    expect(sanitizePick({ ...pick, search: 'on' })?.search).toBe('on');
+    expect(sanitizePick({ ...pick, search: 'off' })?.search).toBe('off');
+  });
+
+  it("keeps the E2EE tag only for Venice: PayPerQ refuses a call marked so", () => {
+    expect(sanitizePick({ ...pick, provider: 'payperq', search: 'off' })).not.toHaveProperty('e2ee');
+    expect(sanitizePick(pick)?.e2ee).toBe(true);
+  });
+
+  it('keeps tags only as the exact marks, and a picture count only with vision', () => {
+    const loose = sanitizePick({ provider: 'venice', model: 'm', search: 'off', e2ee: 'true', uncensored: 1, functionCalling: {}, vision: 'yes', maxImages: 3 });
+    expect(loose).toEqual({ provider: 'venice', model: 'm', search: 'off' });
+    expect(sanitizePick({ ...pick, maxImages: 0 })).not.toHaveProperty('maxImages');
+    expect(sanitizePick({ ...pick, maxImages: 2.5 })).not.toHaveProperty('maxImages');
+    expect(sanitizePick({ ...pick, maxImages: 100_000 })?.maxImages).toBe(100);
+    // Unknown fields don't ride along.
+    expect(sanitizePick({ ...pick, apiKey: 'sk-secret' })).not.toHaveProperty('apiKey');
+  });
+
+  it("keeps the provider of an answer only in a parent's own chat, and only a known one", () => {
+    const answer = message('assistant', 'hi', { model: 'glm-5-flash', provider: 'venice' });
+    expect(sanitizeChat({ ...parents, messages: [answer] })?.messages[0].provider).toBe('venice');
+    expect(sanitizeChat({ ...newChat('chat', 1, 'c1'), messages: [answer] })?.messages[0]).not.toHaveProperty('provider');
+    expect(sanitizeChat({ ...parents, messages: [{ ...answer, provider: 'openai' }] })?.messages[0]).not.toHaveProperty('provider');
+    expect(sanitizeChat({ ...parents, messages: [message('user', 'q', { provider: 'venice' })] })?.messages[0]).not.toHaveProperty('provider');
   });
 });
