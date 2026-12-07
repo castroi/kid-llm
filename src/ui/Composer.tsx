@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type RefObject } from 'react';
 import { AttachmentError, limitFor, MAX_DOCUMENTS, withinLimits, type Attachment, type AttachmentProblem, type LimitProblem } from '../core/attachment';
 import { MAX_MESSAGE_CHARS, type SearchChoice } from '../core/chat';
 import { limitMessage, NO_MORE_FILES_MESSAGE, PREPARING_FILES_MESSAGE, pickMessage } from '../core/kidMessages';
@@ -43,7 +43,7 @@ export interface ComposerProps {
    * A parent's own chat only: the model's name becomes a button that opens the model picker, and
    * shows whether the chat searches the web. Absent in her use and on her chats.
    */
-  modelPicker?: { search: SearchChoice; onOpen: () => void };
+  modelPicker?: { search: SearchChoice; onOpen: () => void; buttonRef?: RefObject<HTMLButtonElement | null> };
 }
 
 const SEARCH_STATE: Record<SearchChoice, string> = { off: 'בלי חיפוש ברשת', auto: 'חיפוש ברשת: המודל מחליט', on: 'חיפוש ברשת: תמיד' };
@@ -243,8 +243,9 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
           {/* Outside the mode button, so the button is still named by its mode alone. */}
           {modelPicker ? (
             // Not while an answer is being written: the pick it started with is the one it is saved with.
-            <button type="button" className="model-chip" aria-haspopup="dialog" disabled={writing} onClick={modelPicker.onOpen}>
-              <span className="visually-hidden">מודל: </span>
+            <button ref={modelPicker.buttonRef} type="button" className="model-chip" aria-haspopup="dialog" disabled={writing} onClick={modelPicker.onOpen}>
+              {/* The space is a text of its own: a screen reader drops one at the end of a hidden label, and would read "מודל:model". */}
+              <span className="visually-hidden">מודל:</span>{' '}
               {model ? (
                 <bdi dir="ltr" lang="en" className="composer-model">
                   {model}

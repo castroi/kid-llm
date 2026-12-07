@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiError, ENCLAVE_STEPS, type ChatResult, type EnclaveReport } from '../ai/providers';
+import type { AiProviderId } from '../ai/catalog';
 import type { ChatRequest } from '../ai/send';
 import { MAX_MESSAGE_CHARS, type Chat } from '../core/chat';
 import { LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE } from '../core/kidMessages';
@@ -74,6 +75,8 @@ interface Options {
   countFails?: boolean;
   checkEnclave?: Services['checkEnclave'];
   listModels?: Services['listModels'];
+  /** A key for each provider, where a test needs them apart; otherwise `apiKey` for every provider. */
+  apiKeys?: Partial<Record<AiProviderId, string>>;
 }
 
 function open(options: Options = {}) {
@@ -87,7 +90,7 @@ function open(options: Options = {}) {
   const services: Services = {
     store,
     loadSettings: () => ({ ...SETTINGS, ...options.settings }),
-    loadApiKey: () => options.apiKey ?? 'sk-test',
+    loadApiKey: (provider) => options.apiKeys?.[provider] ?? options.apiKey ?? 'sk-test',
     sendChat: (request) => {
       requests.push(request);
       return send(request);
@@ -968,7 +971,7 @@ describe("the model picker of a parent's own chat", () => {
 
   it('opens from the model button, and the chat then goes with the picked model, search and provider', async () => {
     const { requests } = open({ settings: { parentUse: true }, listModels: list });
-    const button = screen.getByRole('button', { name: /מודל: model-chat, בלי חיפוש ברשת/ });
+    const button = screen.getByRole('button', { name: 'מודל: model-chat, בלי חיפוש ברשת' });
     expect(button).toHaveAttribute('aria-haspopup', 'dialog');
     await userEvent.click(button);
     const sheet = screen.getByRole('dialog', { name: 'מודל לשיחה הזאת' });
@@ -976,13 +979,33 @@ describe("the model picker of a parent's own chat", () => {
     await userEvent.click(await within(sheet).findByRole('button', { name: /glm-flash/ }));
     expect(screen.queryByRole('dialog', { name: 'מודל לשיחה הזאת' })).not.toBeInTheDocument();
     // Focus goes back to the button, which now names the pick.
-    const picked = screen.getByRole('button', { name: /מודל: glm-flash, חיפוש ברשת: המודל מחליט/ });
+    const picked = screen.getByRole('button', { name: 'מודל: glm-flash, חיפוש ברשת: המודל מחליט' });
     await waitFor(() => expect(picked).toHaveFocus());
     await say('מה חדש?');
     await screen.findByText('היי לך!');
     expect(requests[0]).toMatchObject({ provider: 'venice', model: 'glm-flash', webSearch: 'auto' });
     // Searching, so not encrypted: no enclave check is offered for it.
     expect(screen.queryByRole('button', { name: /בדיקת ההצפנה/ })).not.toBeInTheDocument();
+  });
+
+  it("follows the pick's provider for its key and for files: no PayPerQ key means not set up", async () => {
+    const ppq = async () => [
+      { id: 'private/vision', name: 'Vision', kind: 'text' as const, privacy: 'private' as const, uncensored: false, tee: false, e2ee: false, webSearch: true, vision: true, functionCalling: false, maxImages: 3, price: null },
+    ];
+    open({ settings: { parentUse: true }, listModels: async (provider) => (provider === 'payperq' ? ppq() : list()), apiKeys: { venice: 'sk-venice', payperq: '' } });
+    // The parent area's chat model has no model for files: nothing to attach.
+    expect(screen.queryByRole('button', { name: 'צירוף קובץ' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    await userEvent.click(screen.getByRole('tab', { name: 'PayPerQ' }));
+    // No key: the list is shown, but nothing in it can be picked.
+    expect(await screen.findByRole('button', { name: /private\/vision/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it("can't be opened while an answer is being written, when a pick can't change", async () => {
+    open({ settings: { parentUse: true }, listModels: list, send: hangsAfter('חצי') });
+    await say('שלום');
+    await screen.findByText('חצי');
+    expect(screen.getByRole('button', { name: /^מודל:/ })).toBeDisabled();
   });
 
   it('is not offered in drawing, which keeps the parent area\'s model', async () => {
