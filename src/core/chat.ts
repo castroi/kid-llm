@@ -93,7 +93,7 @@ export interface ParentPick {
   search: SearchChoice;
   /** The provider marks it as uncensored. */
   uncensored?: true;
-  /** Tagged `supportsE2EE`: chat calls without search are encrypted (src/ai/e2ee.ts). */
+  /** Tagged `supportsE2EE`: chat calls without search are encrypted (src/ai/e2ee.ts). Venice only. */
   e2ee?: true;
   /** Tagged `supportsFunctionCalling`. */
   functionCalling?: true;
@@ -440,7 +440,8 @@ export function sanitizePick(raw: unknown): ParentPick | null {
     // A choice this provider can't do is read as off: nothing reaches a search engine by mistake.
     search: search === 'auto' && !canSearchAuto(provider) ? 'off' : search,
     ...(value.uncensored === true ? { uncensored: true as const } : {}),
-    ...(value.e2ee === true ? { e2ee: true as const } : {}),
+    // E2EE is Venice's (src/ai/e2ee.ts); PayPerQ refuses any call marked so, and its sealing is a different thing.
+    ...(value.e2ee === true && provider === 'venice' ? { e2ee: true as const } : {}),
     ...(value.functionCalling === true ? { functionCalling: true as const } : {}),
     ...(vision ? { vision: true as const } : {}),
     ...(vision && typeof images === 'number' && Number.isInteger(images) && images >= 1 ? { maxImages: Math.min(images, MAX_LISTED_IMAGES) } : {}),

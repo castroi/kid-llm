@@ -459,6 +459,11 @@ describe("a parent's pick of model", () => {
     expect(sanitizePick({ ...pick, search: 'off' })?.search).toBe('off');
   });
 
+  it("keeps the E2EE tag only for Venice: PayPerQ refuses a call marked so", () => {
+    expect(sanitizePick({ ...pick, provider: 'payperq', search: 'off' })).not.toHaveProperty('e2ee');
+    expect(sanitizePick(pick)?.e2ee).toBe(true);
+  });
+
   it('keeps tags only as the exact marks, and a picture count only with vision', () => {
     const loose = sanitizePick({ provider: 'venice', model: 'm', search: 'off', e2ee: 'true', uncensored: 1, functionCalling: {}, vision: 'yes', maxImages: 3 });
     expect(loose).toEqual({ provider: 'venice', model: 'm', search: 'off' });
