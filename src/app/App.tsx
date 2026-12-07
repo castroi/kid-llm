@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { canAttachIn } from '../core/attachment';
 import { kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
 import type { StoredMessage } from '../core/chat';
-import { isReady, MODES, type ModeId } from '../core/modes';
+import { isReady, MODES, modesFor, PARENT_CHAT_MODES, type ModeId } from '../core/modes';
 import { callFor, fileModelFor, isE2ee, missingFor, modelFor, pictureLimitFor, PICKED_MODES } from '../storage/settings';
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
 import { Composer } from '../ui/Composer';
@@ -109,6 +109,13 @@ export function App({ services, parent, updates }: { services: Services; parent:
     window.scrollTo(0, 0);
   }, [inParentArea]);
 
+  // A parent's own chat in a parent's own use: the model picker sets model and search, so the
+  // text modes are one (chat), and search and maths are not offered apart (`modesFor`).
+  const parentChat = setup.parentUse && chat.parentUse === true;
+  const shownModes = modesFor(parentChat);
+  // A mode that isn't offered here (a parent's chat saved in search or maths) becomes chat.
+  // Set while rendering, as React allows for state that follows other state.
+  if (parentChat && !PARENT_CHAT_MODES.includes(mode)) setMode('chat');
   // The call a message here would make (`callFor`): in a parent's own chat with a pick, the pick's
   // provider and model; everywhere else exactly the parent area's, as `setup` says.
   const call = callFor(mode, setup.settings, chat);
@@ -202,7 +209,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
               <p className="muted">אפשר לבחור מצב, או פשוט להתחיל לכתוב.</p>
             </div>
             <div className="mode-grid" role="group" aria-label="מצב">
-              {MODES.map((m) => (
+              {shownModes.map((m) => (
                 <button key={m.id} type="button" className="mode-card" aria-pressed={m.id === mode} disabled={!isReady(m.id)} onClick={() => setMode(m.id)}>
                   <span className="mode-icon">
                     <ModeIcon mode={m.id} />
@@ -262,7 +269,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
         <EnclavePanel key={enclaveModel} model={enclaveModel} check={runEnclaveCheck} copyText={services.copyText} now={services.now} onClose={() => setCheckingEnclave(false)} />
       )}
       {setup.parentUse && receiptOf?.ppqReceipt && <ReceiptPanel receipt={receiptOf.ppqReceipt} sentModel={receiptOf.model} sealed={receiptOf.ppqSealed === true} manyRequests={receiptOf.mode === 'tools' || (receiptOf.toolTurns?.length ?? 0) > 0} onClose={() => setReceiptOf(null)} />}
-      {pickingMode && <ModeSheet mode={mode} models={models} onPick={setMode} onClose={() => setPickingMode(false)} />}
+      {pickingMode && <ModeSheet mode={mode} models={models} modes={shownModes} onPick={setMode} onClose={() => setPickingMode(false)} />}
       {canPickModel && pickingModel && listModels && (
         <ModelPickerSheet
           pick={chat.pick}

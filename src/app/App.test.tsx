@@ -879,10 +879,7 @@ describe("the parent's encryption check", () => {
     open({ checkEnclave, settings: { parentUse: true } });
     expect(bar()).not.toBeInTheDocument();
     cleanup();
-    // Search goes plain even to an E2EE model.
-    open({ checkEnclave, settings: { parentUse: true, e2ee: ['model-search'] } });
-    await userEvent.click(within(screen.getByRole('group', { name: 'מצב' })).getByRole('button', { name: /^חיפוש/ }));
-    expect(bar()).not.toBeInTheDocument();
+    // Search goes plain even to an E2EE model (a parent's chat that searches: see the model picker's tests).
     cleanup();
     open({ checkEnclave, settings: { parentUse: true, provider: 'payperq', e2ee: ['model-chat'] } });
     expect(bar()).not.toBeInTheDocument();
@@ -966,6 +963,20 @@ describe("the model picker of a parent's own chat", () => {
   const list = async () => [
     { id: 'glm-flash', name: 'GLM Flash', kind: 'text' as const, privacy: 'private' as const, uncensored: false, tee: true, e2ee: true, webSearch: true, vision: false, functionCalling: false, maxImages: 1, price: null },
   ];
+
+  it('offers only chat, drawing and tools in a parent\'s own chat: the picker sets model and search for text', async () => {
+    open({ settings: { parentUse: true }, listModels: list });
+    const modes = within(screen.getByRole('group', { name: 'מצב' })).getAllByRole('button');
+    expect(modes.map((m) => m.textContent)).toEqual(['שיחהלדבר על כל דבר', 'ציורליצור תמונה', 'כליםנסיעות ועוד']);
+    await userEvent.click(screen.getByRole('button', { name: 'שיחה' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'במה להשתמש עכשיו?' }));
+    expect(sheet.getAllByRole('button').map((b) => b.querySelector('.mode-name')?.textContent)).toEqual(['שיחה', 'ציור', 'כלים']);
+  });
+
+  it("keeps every mode in her use", () => {
+    open({ listModels: list });
+    expect(within(screen.getByRole('group', { name: 'מצב' })).getAllByRole('button')).toHaveLength(5);
+  });
 
   it("is offered only in a parent's own use, from the model's name next to the mode button", () => {
     open({ listModels: list });

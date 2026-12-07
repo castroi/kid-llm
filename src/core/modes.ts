@@ -20,6 +20,18 @@ export const MODES: readonly Mode[] = [
   { id: 'tools', name: 'כלים', description: 'נסיעות ועוד' },
 ];
 
+/**
+ * The modes offered in a parent's own chat: the model picker sets the model and web search
+ * there, so chat stands for every text mode, and search and maths are not offered apart.
+ * Her use, and her chats opened in a parent's own use, keep every mode.
+ */
+export const PARENT_CHAT_MODES: readonly ModeId[] = ['chat', 'draw', 'tools'];
+
+/** The modes to offer: all of them, or in a parent's own chat only those of `PARENT_CHAT_MODES`. */
+export function modesFor(parentChat: boolean): readonly Mode[] {
+  return parentChat ? MODES.filter((m) => PARENT_CHAT_MODES.includes(m.id)) : MODES;
+}
+
 /** She never has to choose before typing. */
 export const DEFAULT_MODE: ModeId = 'chat';
 
