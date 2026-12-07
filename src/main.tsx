@@ -97,7 +97,7 @@ function browserServices(store: ChatStore | null): Services {
     newId: () => crypto.randomUUID(),
     copyText: (text) => navigator.clipboard.writeText(text),
     // The model picker of a parent's own chat: the saved key goes from storage straight to the call.
-    listModels: (provider) => listModels(provider, loadApiKey(provider)),
+    listModels: (provider, signal) => listModels(provider, loadApiKey(provider), { signal }),
     // The small copy of an old picture is drawn the same way as any picture she attaches: only what is seen.
     ...(store
       ? {

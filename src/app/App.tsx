@@ -14,6 +14,7 @@ import { LockIcon, MenuIcon, ModeIcon, MoonIcon, PlusIcon, RetryIcon, SunIcon } 
 import { ModeSheet } from '../ui/ModeSheet';
 import { ModelPickerSheet } from '../ui/ModelPickerSheet';
 import { ParentArea } from '../ui/ParentArea';
+import { createModelListCache } from './modelLists';
 import type { ParentServices } from './parentServices';
 import { useChat, type Services } from './useChat';
 import { usePageAtTop } from './usePageAtTop';
@@ -73,6 +74,10 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const [setup, setSetup] = useState(() => readSetup(services));
   // Whose hands the app is in, as the screen last knew it.
   const parentUse = useRef(setup.parentUse);
+  // The model picker's lists, kept in memory so it opens without loading again (src/app/modelLists.ts).
+  // Filled only when the picker opens, which only a parent's own use offers.
+  const listModels = services.listModels;
+  const [modelLists] = useState(() => (listModels ? createModelListCache(listModels) : null));
   const refreshSetup = useCallback(() => {
     const next = readSetup(services);
     // The app changed hands (her use, or a parent's own): the chat on the screen is not carried
@@ -80,15 +85,19 @@ export function App({ services, parent, updates }: { services: Services; parent:
     if (next.parentUse !== parentUse.current) {
       parentUse.current = next.parentUse;
       startNewChat();
+      // Nothing of a parent's model lists stays once the phone is hers again.
+      modelLists?.clear();
       // The parent's encryption panel closes, and doesn't come back by itself.
       setCheckingEnclave(false);
     }
     setSetup(next);
-  }, [services, startNewChat]);
+  }, [services, startNewChat, modelLists]);
   const closeParentArea = useCallback(() => {
+    // The key or the provider may have changed there: the lists are asked for again.
+    modelLists?.clear();
     refreshSetup();
     setInParentArea(false);
-  }, [refreshSetup]);
+  }, [refreshSetup, modelLists]);
   // The settings can also change outside this screen (another tab of the site): read them again
   // when that happens and whenever the app comes back to the screen, so the notice never goes stale.
   useEffect(() => {
@@ -123,8 +132,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // The model behind each mode, as the mode picker shows it.
   const models = Object.fromEntries(MODES.map((m) => [m.id, callFor(m.id, setup.settings, chat).model])) as Record<ModeId, string>;
   // The model picker: a parent's own use, a parent's own chat, a text mode, and a list to pick from.
-  const listModels = services.listModels;
-  const canPickModel = setup.parentUse && chat.parentUse === true && listModels !== undefined && PICKED_MODES.includes(mode);
+  const canPickModel = setup.parentUse && chat.parentUse === true && modelLists !== null && PICKED_MODES.includes(mode);
   // Closed while an answer is being written too (the re-ask of a cut answer can start with it open):
   // a pick can't change then, and the sheet must not look as if it did.
   if ((!canPickModel || writing) && pickingModel) setPickingModel(false);
@@ -270,14 +278,14 @@ export function App({ services, parent, updates }: { services: Services; parent:
       )}
       {setup.parentUse && receiptOf?.ppqReceipt && <ReceiptPanel receipt={receiptOf.ppqReceipt} sentModel={receiptOf.model} sealed={receiptOf.ppqSealed === true} manyRequests={receiptOf.mode === 'tools' || (receiptOf.toolTurns?.length ?? 0) > 0} onClose={() => setReceiptOf(null)} />}
       {pickingMode && <ModeSheet mode={mode} models={models} modes={shownModes} onPick={setMode} onClose={() => setPickingMode(false)} />}
-      {canPickModel && pickingModel && listModels && (
+      {canPickModel && pickingModel && modelLists && (
         <ModelPickerSheet
           pick={chat.pick}
           provider={call.provider}
           model={call.model}
           hasKey={setup.hasKey}
           hasMessages={chat.messages.length > 0}
-          listModels={listModels}
+          lists={modelLists}
           onPick={setPick}
           onClose={() => setPickingModel(false)}
           returnTo={modelButton}

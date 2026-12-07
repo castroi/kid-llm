@@ -1049,6 +1049,30 @@ describe("the model picker of a parent's own chat", () => {
     expect(await screen.findByRole('button', { name: /private\/vision/ })).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('opens again with the list it had, and keeps none once the app has changed hands', async () => {
+    const settings: Partial<Settings> = { parentUse: true };
+    let hang = false;
+    const listModels = vi.fn((provider: AiProviderId) => (hang ? new Promise<never>(() => undefined) : provider === 'payperq' ? ppqList() : list()));
+    open({ settings, listModels });
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    await screen.findByRole('button', { name: /glm-flash/ });
+    await userEvent.keyboard('{Escape}');
+    // From now on no list comes: only one kept in memory can be shown.
+    hang = true;
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    expect(screen.getByRole('button', { name: /glm-flash/ })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByText('טוענים את רשימת המודלים…')).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    // Her use, then a parent's own again: the lists were forgotten.
+    settings.parentUse = false;
+    act(() => void window.dispatchEvent(new Event('storage')));
+    settings.parentUse = true;
+    act(() => void window.dispatchEvent(new Event('storage')));
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    expect(screen.getByText('טוענים את רשימת המודלים…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /glm-flash/ })).not.toBeInTheDocument();
+  });
+
   it("can't be opened while an answer is being written, when a pick can't change", async () => {
     open({ settings: { parentUse: true }, listModels: list, send: hangsAfter('חצי') });
     await say('שלום');

@@ -1074,6 +1074,12 @@ textarea.input {
   gap: 8px;
 }
 
+/* Until the model picker's first list comes: about the room the list will take, so the sheet doesn't jump then. */
+.model-list-waiting {
+  min-height: 50vh;
+  margin: 0;
+}
+
 .model-list {
   display: flex;
   flex-direction: column;
