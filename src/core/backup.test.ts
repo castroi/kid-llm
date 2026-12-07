@@ -82,6 +82,22 @@ describe('a backup file', () => {
     expect(records[0]!.messages[1]).toEqual({ id: 'a1', role: 'assistant', text: '8', at: 6, mode: 'chat', model: 'test-model' });
   });
 
+  it("brings no parent's pick of model in: its tags could be written by anyone", async () => {
+    const own: Chat = {
+      ...newChat('chat', 5, 'p1', true),
+      pick: { provider: 'venice', model: 'glm-5-flash', search: 'off', e2ee: true },
+      messages: [
+        { id: 'q1', role: 'user', text: 'hi', at: 5, mode: 'chat' },
+        { id: 'a1', role: 'assistant', text: 'hello', at: 6, mode: 'chat', model: 'glm-5-flash', provider: 'venice' },
+      ],
+    };
+    const { records } = await readAll(backupOf(own));
+    expect(records[0]).not.toHaveProperty('pick');
+    expect(records[0]!.parentUse).toBe(true);
+    // Which provider wrote an answer is only shown, so it comes along.
+    expect(records[0]!.messages[1].provider).toBe('venice');
+  });
+
   it('writes pictures as they are, not as text, and only what a chat may hold', async () => {
     const withExtras = { ...full('c1'), apiKey: 'sk-secret', settings: { provider: 'venice' }, pin: '2468' } as Chat;
     const parts = encodeChat(withExtras);

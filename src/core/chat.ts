@@ -1,4 +1,5 @@
-import { isModelId } from '../ai/models';
+import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
+import { isModelId, isRouterModel, MAX_LISTED_IMAGES } from '../ai/models';
 import { sanitizeReceipt, type PpqReceipt } from '../ai/ppqReceipt';
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, TOOL_CALL_ID, type ChatMessage, type GeneratedImage, type ImageType, type ToolCall } from '../ai/providers';
 import { sanitizeSources, type Source } from '../ai/sources';
@@ -60,6 +61,46 @@ export interface StoredMessage {
    * In the tools mode, the newest receipt that came during the answer. Never in a backup.
    */
   ppqReceipt?: PpqReceipt;
+  /**
+   * The provider that wrote this answer, kept only on answers in a parent's own chat, where the
+   * parent picks the provider per chat (`pick` on the chat). Shown only, never sent. Absent on her
+   * chats, whose provider is the parent area's, and on answers kept before this was.
+   */
+  provider?: AiProviderId;
+}
+
+/**
+ * Web search in a parent's own chat: never, when the model decides (Venice only, its
+ * `enable_web_search: 'auto'`), or on every message.
+ */
+export type SearchChoice = 'off' | 'auto' | 'on';
+export const SEARCH_CHOICES: readonly SearchChoice[] = ['off', 'auto', 'on'];
+
+/** Whether a provider can let the model decide when to search: only Venice says so in its API. */
+export function canSearchAuto(provider: AiProviderId): boolean {
+  return provider === 'venice';
+}
+
+/**
+ * The provider, model and search a parent picked for one of their own chats, with the model's
+ * tags as the provider's list gave them when it was picked (never guessed from the name). Only
+ * on a chat marked `parentUse`, and read only while the app is in a parent's own use: her chats
+ * never carry one, and her mode-to-model mapping in the settings is never touched by it.
+ */
+export interface ParentPick {
+  provider: AiProviderId;
+  model: string;
+  search: SearchChoice;
+  /** The provider marks it as uncensored. */
+  uncensored?: true;
+  /** Tagged `supportsE2EE`: chat calls without search are encrypted (src/ai/e2ee.ts). */
+  e2ee?: true;
+  /** Tagged `supportsFunctionCalling`. */
+  functionCalling?: true;
+  /** Reads pictures: only then can files be attached. */
+  vision?: true;
+  /** The most pictures it reads in one message, as the list said; only with `vision`. */
+  maxImages?: number;
 }
 
 /** Modes whose answers can come end-to-end encrypted by Venice: search, drawing and tools never do. */
@@ -165,6 +206,8 @@ export interface Chat {
    * Such a chat is in the list and can be opened only while the app is in a parent's own use.
    */
   parentUse?: true;
+  /** A parent's own chat only: the provider, model and search picked for it (`ParentPick`). Absent = the parent area's model for the mode. */
+  pick?: ParentPick;
 }
 
 /**
@@ -320,6 +363,7 @@ function sanitizeImage(raw: unknown): GeneratedImage | null {
 
 const MODE_IDS: readonly string[] = MODES.map((m) => m.id);
 const isMode = (value: unknown): value is ModeId => typeof value === 'string' && MODE_IDS.includes(value);
+const isProvider = (value: unknown): value is AiProviderId => typeof value === 'string' && Object.hasOwn(AI_PROVIDERS, value);
 const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /**
@@ -332,6 +376,7 @@ export function sanitizeChat(raw: unknown): Chat | null {
   const value = raw as Record<string, unknown>;
   if (typeof value.id !== 'string' || !value.id || !isTime(value.createdAt)) return null;
   const mode = isMode(value.mode) ? value.mode : 'chat';
+  const pick = sanitizePick(value.pick);
   const messages: StoredMessage[] = [];
   for (const item of Array.isArray(value.messages) ? value.messages : []) {
     if (!item || typeof item !== 'object') continue;
@@ -357,6 +402,8 @@ export function sanitizeChat(raw: unknown): Chat | null {
     if (m.ppqSealed === true && m.role === 'assistant' && PPQ_SEALED_MODES.includes(message.mode)) message.ppqSealed = true;
     const receipt = m.role === 'assistant' ? sanitizeReceipt(m.ppqReceipt) : null;
     if (receipt) message.ppqReceipt = receipt;
+    // Only on an answer of a parent's own chat, and only a provider the app knows.
+    if (m.role === 'assistant' && value.parentUse === true && isProvider(m.provider)) message.provider = m.provider;
     messages.push(message);
   }
   return {
@@ -368,5 +415,34 @@ export function sanitizeChat(raw: unknown): Chat | null {
     messages,
     // Only the exact mark a parent's own chat is saved with; anything else is one of her chats.
     ...(value.parentUse === true ? { parentUse: true as const } : {}),
+    // A pick is a parent's: one of her chats never keeps one, whatever was stored.
+    ...(value.parentUse === true && pick ? { pick } : {}),
+  };
+}
+
+/**
+ * A stored pick as it may be used: a provider the app knows, a model name that looks like one
+ * and is not a router (the model that answers a router can't be known), a search choice the
+ * provider takes, and tags only as the exact marks. Otherwise null, and the chat falls back to
+ * the parent area's model. Never throws.
+ */
+export function sanitizePick(raw: unknown): ParentPick | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  if (!isProvider(value.provider) || !isModelId(value.model) || isRouterModel(value.model)) return null;
+  const provider = value.provider;
+  const search: SearchChoice = SEARCH_CHOICES.includes(value.search as SearchChoice) ? (value.search as SearchChoice) : 'off';
+  const images = value.maxImages;
+  const vision = value.vision === true;
+  return {
+    provider,
+    model: value.model,
+    // A choice this provider can't do is read as off: nothing reaches a search engine by mistake.
+    search: search === 'auto' && !canSearchAuto(provider) ? 'off' : search,
+    ...(value.uncensored === true ? { uncensored: true as const } : {}),
+    ...(value.e2ee === true ? { e2ee: true as const } : {}),
+    ...(value.functionCalling === true ? { functionCalling: true as const } : {}),
+    ...(vision ? { vision: true as const } : {}),
+    ...(vision && typeof images === 'number' && Number.isInteger(images) && images >= 1 ? { maxImages: Math.min(images, MAX_LISTED_IMAGES) } : {}),
   };
 }
