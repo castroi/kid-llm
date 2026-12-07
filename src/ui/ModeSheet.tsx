@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { isReady, MODES, type ModeId } from '../core/modes';
+import { isReady, MODES, type Mode, type ModeId } from '../core/modes';
 import { CheckIcon, ModeIcon } from './icons';
 
 export interface ModeSheetProps {
@@ -8,10 +8,12 @@ export interface ModeSheetProps {
   models: Readonly<Record<ModeId, string>>;
   onPick: (mode: ModeId) => void;
   onClose: () => void;
+  /** The modes to offer; all of them unless given (a parent's own chat offers fewer, `modesFor`). */
+  modes?: readonly Mode[];
 }
 
 /** The mode picker that slides up from the composer's chip. Each mode is shown with the model behind it. */
-export function ModeSheet({ mode, models, onPick, onClose }: ModeSheetProps) {
+export function ModeSheet({ mode, models, onPick, onClose, modes = MODES }: ModeSheetProps) {
   const sheet = useRef<HTMLElement>(null);
 
   // Focus goes into the sheet when it opens and back to where it was when it closes.
@@ -34,7 +36,7 @@ export function ModeSheet({ mode, models, onPick, onClose }: ModeSheetProps) {
           במה להשתמש עכשיו?
         </h2>
         <div className="sheet-list">
-          {MODES.map((m) => (
+          {modes.map((m) => (
             <button
               key={m.id}
               type="button"
