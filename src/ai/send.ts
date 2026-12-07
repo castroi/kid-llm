@@ -117,8 +117,13 @@ export interface ChatRequest {
   /** The whole conversation so far, oldest first, ending with her new message. A message may carry files she attached. */
   messages: ChatMessage[];
   apiKey: string;
-  /** Search mode: look the question up on the web first. What is sent in `messages` then also reaches a search engine, through the provider. */
-  webSearch?: boolean;
+  /**
+   * Search mode: look the question up on the web first. What is sent in `messages` then also
+   * reaches a search engine, through the provider. `auto` (a parent's own chat, Venice only): the
+   * model decides whether to search, so the call is treated as a search call in every way (no
+   * files, no tools, no E2EE, the search lines), since any of it may reach a search engine.
+   */
+  webSearch?: boolean | 'auto';
   /**
    * The provider's list tagged the model as supporting end-to-end encryption (saved with the
    * choice; never guessed from its name). The call is then encrypted (src/ai/e2ee.ts), except
@@ -169,11 +174,14 @@ export interface ChatAnswer extends ChatResult {
  */
 export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   const apiKey = usableKey(req.apiKey);
+  // Only Venice lets the model decide; anywhere else such a call is refused, never sent as something else.
+  if (req.webSearch === 'auto' && req.provider !== 'venice') throw new AiError('bad-request', 'only Venice lets the model decide when to search');
+  const searching = req.webSearch === true || req.webSearch === 'auto';
   // A search call never carries a file or a tool's answer: what goes into a search also reaches a search engine.
-  const asGiven: ChatMessage[] = req.webSearch === true ? req.messages.filter((m) => m.role !== 'tool').map(({ role, content }) => ({ role, content })) : req.messages;
+  const asGiven: ChatMessage[] = searching ? req.messages.filter((m) => m.role !== 'tool').map(({ role, content }) => ({ role, content })) : req.messages;
   // Only her messages carry files (an answer's are never sent), so only hers bring the lines about files.
   const withFile = asGiven.some((message) => message.role === 'user' && (message.files ?? []).length > 0);
-  const tools = req.webSearch === true || withFile ? [] : (req.tools ?? []);
+  const tools = searching || withFile ? [] : (req.tools ?? []);
   const withTools = tools.length > 0;
   // Earlier tool turns go only with a call that offers tools, and so with the lines about tool
   // results: elsewhere a tool's text would reach the model without them. Their text before the
@@ -183,7 +191,7 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   // what was written for a parent, and a parent's can't carry what was written for her.
   const kidUse = req.kidUse !== false;
   const written = kidUse ? req.systemPrompt : (req.parentSystemPrompt ?? '');
-  const systemPrompt = systemPromptFor(written, req.webSearch === true, withFile, kidUse, req.now ?? new Date(), withTools);
+  const systemPrompt = systemPromptFor(written, searching, withFile, kidUse, req.now ?? new Date(), withTools);
   const fetchFn = req.fetch ?? defaultFetch;
   const ask = (conversation: ChatMessage[]) => {
     const work = (signal: AbortSignal, alive: () => void, progress: () => void) =>
@@ -192,9 +200,10 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
         systemPrompt,
         messages: conversation,
         apiKey,
-        webSearch: req.webSearch === true,
+        webSearch: searching,
+        ...(req.webSearch === 'auto' ? { webSearchAuto: true } : {}),
         // The phone reads and calls tools itself, so a call with tools is never encrypted.
-        e2ee: req.e2ee === true && req.webSearch !== true && !withFile && !withTools,
+        e2ee: req.e2ee === true && !searching && !withFile && !withTools,
         ...(withTools ? { tools: tools.map((tool) => tool.spec) } : {}),
         signal,
         fetch: fetchFn,

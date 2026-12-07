@@ -393,9 +393,11 @@ export function sanitizeChat(raw: unknown): Chat | null {
     if (m.role === 'assistant' && isModelId(m.model)) message.model = m.model;
     const image = sanitizeImage(m.image);
     if (image && m.role === 'assistant') message.image = image;
-    // Checked again like anything stored: only https addresses, and only on a search answer.
+    // Checked again like anything stored: only https addresses, and only on a search answer (in a
+    // parent's own chat, any text mode, since the parent's pick can search there too).
     const sources = sanitizeSources(m.sources);
-    if (sources.length > 0 && m.role === 'assistant' && message.mode === 'search') message.sources = sources;
+    const searchable = message.mode === 'search' || (value.parentUse === true && (message.mode === 'chat' || message.mode === 'math'));
+    if (sources.length > 0 && m.role === 'assistant' && searchable) message.sources = sources;
     // Checked again like anything stored, and only on an answer in the tools mode.
     const toolTurns = m.role === 'assistant' && message.mode === 'tools' ? sanitizeToolTurns(m.toolTurns) : [];
     if (toolTurns.length > 0) message.toolTurns = toolTurns;
