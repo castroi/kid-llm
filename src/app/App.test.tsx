@@ -988,16 +988,36 @@ describe("the model picker of a parent's own chat", () => {
     expect(screen.queryByRole('button', { name: /בדיקת ההצפנה/ })).not.toBeInTheDocument();
   });
 
-  it("follows the pick's provider for its key and for files: no PayPerQ key means not set up", async () => {
-    const ppq = async () => [
-      { id: 'private/vision', name: 'Vision', kind: 'text' as const, privacy: 'private' as const, uncensored: false, tee: false, e2ee: false, webSearch: true, vision: true, functionCalling: false, maxImages: 3, price: null },
-    ];
-    open({ settings: { parentUse: true }, listModels: async (provider) => (provider === 'payperq' ? ppq() : list()), apiKeys: { venice: 'sk-venice', payperq: '' } });
+  const ppqList = async () => [
+    { id: 'private/vision', name: 'Vision', kind: 'text' as const, privacy: 'private' as const, uncensored: false, tee: false, e2ee: false, webSearch: true, vision: true, functionCalling: false, maxImages: 3, price: null },
+  ];
+  const both: Services['listModels'] = async (provider) => (provider === 'payperq' ? ppqList() : list());
+
+  it("follows the pick: its provider's key, its model, files; and says not set up once that key is gone", async () => {
+    const apiKeys = { venice: 'sk-venice', payperq: 'sk-ppq' };
+    const { requests } = open({ settings: { parentUse: true }, listModels: both, apiKeys });
     // The parent area's chat model has no model for files: nothing to attach.
     expect(screen.queryByRole('button', { name: 'צירוף קובץ' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
     await userEvent.click(screen.getByRole('tab', { name: 'PayPerQ' }));
-    // No key: the list is shown, but nothing in it can be picked.
+    await userEvent.click(await screen.findByRole('button', { name: /private\/vision/ }));
+    // The picked model reads pictures: files can be attached now.
+    expect(screen.getByRole('button', { name: 'מודל: private/vision, בלי חיפוש ברשת' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'צירוף קובץ' })).toBeInTheDocument();
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    expect(requests[0]).toMatchObject({ provider: 'payperq', model: 'private/vision', apiKey: 'sk-ppq' });
+    // The PayPerQ key is taken away (another tab of the site): the chat can't send, and says so.
+    apiKeys.payperq = '';
+    act(() => void window.dispatchEvent(new Event('storage')));
+    expect(await screen.findByText(SETUP_MESSAGE)).toBeInTheDocument();
+    expect(sendButton()).toBeDisabled();
+  });
+
+  it('lets nothing be picked from a provider without a key', async () => {
+    open({ settings: { parentUse: true }, listModels: both, apiKeys: { venice: 'sk-venice', payperq: '' } });
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    await userEvent.click(screen.getByRole('tab', { name: 'PayPerQ' }));
     expect(await screen.findByRole('button', { name: /private\/vision/ })).toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -1006,6 +1026,35 @@ describe("the model picker of a parent's own chat", () => {
     await say('שלום');
     await screen.findByText('חצי');
     expect(screen.getByRole('button', { name: /^מודל:/ })).toBeDisabled();
+  });
+
+  it('closes when an answer starts while it is open (the re-ask of a cut answer), with focus on the stop button', async () => {
+    const cut: { fail?: () => void } = {};
+    let calls = 0;
+    const send: Send = (request) => {
+      calls += 1;
+      if (calls === 1) return new Promise((_, reject) => (cut.fail = () => reject(new AiError('network'))));
+      // The re-ask: written until the test ends.
+      return hangsAfter('שוב')(request);
+    };
+    open({ settings: { parentUse: true }, listModels: list, send });
+    await say('שלום');
+    // The app leaves the screen and the phone cuts the call; the re-ask waits for the app to be back.
+    const visibility = (state: 'hidden' | 'visible') => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    visibility('hidden');
+    await act(async () => cut.fail?.());
+    await waitFor(() => expect(screen.getByRole('button', { name: /^מודל:/ })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    expect(screen.getByRole('dialog', { name: 'מודל לשיחה הזאת' })).toBeInTheDocument();
+    visibility('visible');
+    await screen.findByText('שוב');
+    expect(screen.queryByRole('dialog', { name: 'מודל לשיחה הזאת' })).not.toBeInTheDocument();
+    // The model button is disabled now, so focus goes to the stop button, not to the page.
+    expect(screen.getByRole('button', { name: 'עצירה' })).toHaveFocus();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
   });
 
   it('is not offered in drawing, which keeps the parent area\'s model', async () => {
