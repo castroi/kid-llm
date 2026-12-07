@@ -958,6 +958,11 @@ describe("PayPerQ's receipt under an answer", () => {
 });
 
 describe("the model picker of a parent's own chat", () => {
+  // A test that changes whether the page is shown never leaves it hidden for the next, even when it fails.
+  afterEach(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  });
+
   const list = async () => [
     { id: 'glm-flash', name: 'GLM Flash', kind: 'text' as const, privacy: 'private' as const, uncensored: false, tee: true, e2ee: true, webSearch: true, vision: false, functionCalling: false, maxImages: 1, price: null },
   ];
@@ -1054,7 +1059,6 @@ describe("the model picker of a parent's own chat", () => {
     expect(screen.queryByRole('dialog', { name: 'מודל לשיחה הזאת' })).not.toBeInTheDocument();
     // The model button is disabled now, so focus goes to the stop button, not to the page.
     expect(screen.getByRole('button', { name: 'עצירה' })).toHaveFocus();
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
   });
 
   it('is not offered in drawing, which keeps the parent area\'s model', async () => {

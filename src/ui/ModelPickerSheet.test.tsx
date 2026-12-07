@@ -107,6 +107,14 @@ describe('ModelPickerSheet', () => {
     expect(pickOf('payperq', model('m', { e2ee: true }), 'off')).not.toHaveProperty('e2ee');
   });
 
+  it('picks another model of the same provider with the search the radios show', async () => {
+    const user = userEvent.setup();
+    const { onPick } = open({ pick: { provider: 'venice', model: 'glm-flash', search: 'auto' } });
+    expect(screen.getByRole('radio', { name: 'המודל מחליט' })).toBeChecked();
+    await user.click(await screen.findByRole('button', { name: /venice-uncensored/ }));
+    expect(onPick).toHaveBeenCalledWith({ provider: 'venice', model: 'venice-uncensored', search: 'auto', uncensored: true });
+  });
+
   it("shows each tab's own search: a choice on the other tab doesn't change the pick's", async () => {
     const user = userEvent.setup();
     const { onPick } = open({ pick: { provider: 'venice', model: 'glm-flash', search: 'auto' } });
@@ -147,12 +155,16 @@ describe('ModelPickerSheet', () => {
     opener.remove();
   });
 
-  it('sends focus to the composer instead when the button that opened it is disabled', () => {
+  it.each([
+    ['the stop button, while an answer is written', '<button type="button" class="round-button">stop</button>', 1],
+    ['the mode button, when the send button is disabled too', '<button type="button" class="round-button" disabled>send</button><button type="button" class="mode-chip">mode</button>', 2],
+  ])('sends focus to %s, when the button that opened it is disabled', (_, rest, at) => {
     const form = document.createElement('form');
     form.className = 'composer';
-    form.innerHTML = '<button type="button" disabled>m</button><button type="button" class="round-button">stop</button>';
+    form.innerHTML = `<button type="button" disabled>m</button>${rest}`;
     document.body.append(form);
-    const [opener, stop] = Array.from(form.querySelectorAll('button'));
+    const buttons = Array.from(form.querySelectorAll('button'));
+    const [opener, stop] = [buttons[0], buttons[at]];
     const { unmount } = render(
       <ModelPickerSheet pick={undefined} provider="venice" model="m" hasKey={{ venice: true, payperq: true }} hasMessages={false} listModels={async () => []} onPick={vi.fn()} onClose={vi.fn()} returnTo={{ current: opener }} />,
     );

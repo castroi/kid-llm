@@ -81,8 +81,13 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
     sheet.current?.focus();
     return () => {
       // The button may be gone (another mode) or disabled (the sheet closed because an answer
-      // started): focus would then fall to the page, so it goes to the composer's send or stop button.
-      const usable = back?.isConnected && !back.matches(':disabled') ? back : document.querySelector<HTMLElement>('.composer .round-button');
+      // started): focus would then fall to the page. It goes to the composer's stop or send button
+      // if that can take it, else to the mode button, which is always there; never to the message
+      // box, which would bring up the iPhone's keyboard.
+      const usable =
+        back?.isConnected && !back.matches(':disabled')
+          ? back
+          : (document.querySelector<HTMLElement>('.composer .round-button:not(:disabled)') ?? document.querySelector<HTMLElement>('.composer .mode-chip'));
       usable?.focus();
     };
     // Read once, when the sheet opens.
