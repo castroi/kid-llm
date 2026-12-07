@@ -848,8 +848,10 @@ describe('the model picker', () => {
     await loaded(5);
     // '' = the saved key, which the screen never holds.
     expect(new Set(phone.listedWith)).toEqual(new Set(['']));
-    expect(screen.getByText(/Private: הספק לא שומר דבר\. Anonymized: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו/)).toBeInTheDocument();
-    expect(screen.getByText(/TEE: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא/)).toBeInTheDocument();
+    // The tag names sit in their own <bdi>, so the paragraph is found by its Hebrew and checked whole.
+    const tags = screen.getByText(/הספק לא שומר דבר\./);
+    expect(tags).toHaveTextContent(/Private: הספק לא שומר דבר\. Anonymized: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו/);
+    expect(tags).toHaveTextContent(/TEE: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא/);
   });
 
   it('asks for nothing without a key: the name is typed by hand, as before', async () => {
@@ -1097,7 +1099,8 @@ describe('the model picker', () => {
 
   it('tells the parent what E2EE covers and what it does not', async () => {
     await openWithList();
-    const note = screen.getByText(/E2EE: בשיחה ובחשבון ההודעות מוצפנות באייפון/);
+    const note = screen.getByText(/בשיחה ובחשבון ההודעות מוצפנות באייפון/);
+    expect(note).toHaveTextContent(/E2EE: בשיחה ובחשבון ההודעות מוצפנות באייפון/);
     expect(note).toHaveTextContent('אם הבדיקה נכשלת דבר לא נשלח');
     // The key is one that Intel hardware vouched for; the note doesn't say whose it is.
     expect(note).toHaveTextContent('מוצפנות באייפון למפתח שסביבה מוגנת בחומרה של Intel אישרה');
@@ -1194,7 +1197,8 @@ describe('the model picker', () => {
 
   it('keeps the long note about the tags folded until it is opened', async () => {
     await openWithList();
-    const note = screen.getByText(/TEE: המודל רץ בסביבה מוגנת בחומרה/);
+    const note = screen.getByText(/המודל רץ בסביבה מוגנת בחומרה/);
+    expect(note).toHaveTextContent(/TEE: המודל רץ בסביבה מוגנת בחומרה/);
     const fold = note.closest('details');
     expect(fold).not.toBeNull();
     expect(fold).not.toHaveAttribute('open');
