@@ -18,11 +18,17 @@ function Mark({ shown = false }: { shown?: boolean }) {
   );
 }
 
-/** What a receipt never says, even once checked: PayPerQ's own list (ppq-enclave-proxy README, "What a receipt does not tell you"). */
+/**
+ * What a receipt never says, even once checked: PayPerQ's own list (ppq-enclave-proxy README,
+ * "What a receipt does not tell you"), and that zero data retention was kept: a receipt has no
+ * such field (receipt.mjs), so a call that asked for it (`provider: { zdr: true }`) can't be
+ * shown to have got it.
+ */
 export const RECEIPT_NEVER_SAYS = [
   'שהמובלעת מריצה את הקוד ש-PayPerQ פרסמה (זו בדיקה אחרת)',
   'מה הספק עשה עם הטקסט',
   'שום דבר על התוכן של התשובה',
+  'אם הבקשה שהספק לא ישמור דבר (ZDR) קוימה: אין בקבלה שדה כזה',
 ];
 
 /** The receipt's fields in PayPerQ's order, by PayPerQ's names. */

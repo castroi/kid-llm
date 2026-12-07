@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
-import { alwaysSearches, filterModels, type ModelInfo } from '../ai/models';
+import { alwaysSearches, filterModels, mayBeOpus48, type ModelInfo } from '../ai/models';
 import { canSearchAuto, type ParentPick, type SearchChoice } from '../core/chat';
 import { CheckIcon, CloseIcon } from './icons';
 import { MAX_SHOWN_MODELS, ModelTags } from './ModelField';
@@ -52,6 +52,7 @@ export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchC
     search: searchFor(provider, model.id, search),
     ...(model.uncensored ? { uncensored: true as const } : {}),
     ...(model.e2ee && provider === 'venice' ? { e2ee: true as const } : {}),
+    ...(model.privacy === 'zdr' && provider === 'payperq' ? { zdr: true as const } : {}),
     ...(model.functionCalling ? { functionCalling: true as const } : {}),
     ...(model.vision ? { vision: true as const, maxImages: model.maxImages } : {}),
   };
@@ -134,6 +135,20 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   const otherProvider = tab !== provider;
   const name = AI_PROVIDERS[tab].name;
 
+  // A pick made before PayPerQ's ZDR tag was saved with picks gets it once the list says so: only
+  // ever added, never taken away, since a flag the provider can't honour only refuses the call.
+  const listedPick = pickHere ? text.find((m) => m.id === pickHere.model) : undefined;
+  const missesZdr = tab === 'payperq' && pickHere !== undefined && pickHere.zdr !== true && listedPick?.privacy === 'zdr';
+  useEffect(() => {
+    if (missesZdr && pickHere) onPick({ ...pickHere, zdr: true });
+  }, [missesZdr, pickHere, onPick]);
+  // With search on (or always searching), PayPerQ drops ZDR for Claude Opus 4.8, so the app refuses such a call.
+  const zdrDroppedHere = (m: ModelInfo): boolean =>
+    tab === 'payperq' && m.privacy === 'zdr' && mayBeOpus48(m.id) && ((pickHere ? pickHere.search : draft[tab]) !== 'off' || alwaysSearches(m.id));
+
+  // The pick on this tab as it is now can't go: ZDR with search, for a model that may be Claude Opus 4.8.
+  const pickNotSent = tab === 'payperq' && pickHere !== undefined && pickHere.zdr === true && mayBeOpus48(pickHere.model) && (pickHere.search !== 'off' || alwaysSearches(pickHere.model));
+
   const chooseSearch = (next: SearchChoice) => {
     setDraft((before) => ({ ...before, [tab]: next }));
     // With a pick on this tab, the new choice applies at once; otherwise it goes with the model picked next.
@@ -211,13 +226,22 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                     checked={searchHere === choice}
                     disabled={choice === 'off' && searchesAlways}
                     onChange={() => chooseSearch(choice)}
-                    aria-describedby={choice === 'off' && searchesAlways ? `${ids}-always ${ids}-search-note` : `${ids}-search-note`}
+                    aria-describedby={[choice === 'off' && searchesAlways && `${ids}-always`, choice !== 'off' && pickNotSent && `${ids}-not-sent`, `${ids}-search-note`].filter(Boolean).join(' ')}
                   />
                   <span>{SEARCH_LABELS[choice]}</span>
                 </label>
               ))}
             </div>
             {searchesAlways && <p id={`${ids}-always`} className="hint warning">המודל הזה מחפש ברשת בכל הודעה, ולכן אי אפשר לכבות את החיפוש איתו.</p>}
+            {/* Always there, so VoiceOver announces the warning when it appears inside it; `.status:empty` keeps it out of the layout until then. */}
+            <div className="status" role="status">
+              {pickNotSent && (
+                <p id={`${ids}-not-sent`} className="hint warning">
+                  <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מקיימת <bdi dir="ltr" lang="en">ZDR</bdi> למודל הזה כשהוא מחפש ברשת, ולכן ההודעות בשיחה לא יישלחו עד ש
+                  {searchesAlways ? 'בוחרים מודל אחר (הוא מחפש בכל הודעה).' : 'מכבים את החיפוש או בוחרים מודל אחר.'}
+                </p>
+              )}
+            </div>
             <p id={`${ids}-search-note`} className="hint">
               כשהחיפוש לא כבוי, כל השיחה עשויה להגיע למנוע חיפוש, ובלי הצפנה. הודעה שנשלחים איתה קבצים יוצאת בלי חיפוש, וכך גם ההודעות שאחריה כל עוד הקבצים נשלחים שוב.
               {tab === 'payperq' && ' כל חיפוש של PayPerQ עולה כ-USD 0.02.'}
@@ -284,6 +308,12 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                         {alwaysSearches(m.id) && (
                           <span className="tag alert" lang="en">
                             Always searches the web
+                          </span>
+                        )}
+                        {/* Said before it is picked: with search, PayPerQ drops ZDR for it, so the app won't send. */}
+                        {zdrDroppedHere(m) && (
+                          <span className="tag alert" dir="rtl" lang="he">
+                            בחיפוש לא נשלח (אין <bdi dir="ltr" lang="en">ZDR</bdi>)
                           </span>
                         )}
                       </button>

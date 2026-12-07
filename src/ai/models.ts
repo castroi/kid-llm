@@ -21,8 +21,14 @@ export interface ModelInfo {
   /** The name shown to the parent. */
   name: string;
   kind: ModelKind;
-  /** "private": the provider keeps nothing. "anonymized": the model's own company sees the text, not who sent it. */
-  privacy: 'private' | 'anonymized' | null;
+  /**
+   * "private": the provider keeps nothing. "anonymized": the model's own company sees the text,
+   * not who sent it. "zdr" (PayPerQ's `privacyLevel` `zdr`): the provider reads the text and
+   * promises by contract to keep none of it; saved with the choice, and its chat calls then ask
+   * for zero data retention (`provider: { zdr: true }`), so PayPerQ refuses the call rather than
+   * route it to an endpoint that keeps data. Venice never gives it.
+   */
+  privacy: 'private' | 'anonymized' | 'zdr' | null;
   /** The provider marks it as uncensored: offered only in a parent's own use. */
   uncensored: boolean;
   /** Runs in a trusted execution environment that can be attested. */
@@ -192,9 +198,11 @@ function ppqPriceOf(pricing: unknown): PriceRange | null {
  * Only chat models: the app doesn't draw with PayPerQ (src/ai/catalog.ts). A model with no
  * `architecture`, and a router (`auto`), are left out: a router picks some other model per
  * call, so nothing about the model that answers could be checked. Never throws.
- * - privacy: `zdr` (the model's provider keeps nothing) is shown as private, `e2e` (runs in a
- *   Tinfoil enclave) as private and TEE, `anon` as anonymized. The app does no encryption of
- *   its own with PayPerQ, so `e2ee` stays false: PayPerQ's own enclave seals the call.
+ * - privacy: `zdr` is its own value, shown as ZDR (its provider reads the text and promises by
+ *   contract to keep none of it; calls then ask for zero data retention), `e2e` (runs in a
+ *   Tinfoil enclave, by PayPerQ's word) as private and TEE, `anon` as anonymized. The app
+ *   does no encryption of its own with PayPerQ, so `e2ee` stays false: PayPerQ's own enclave
+ *   seals the call.
  * - web search: any PayPerQ model can search, through its `web` plugin.
  * - uncensored: by its name only (PayPerQ has no mark for it): its id, name or maker, also
  *   names of models that rarely refuse (`LOW_REFUSAL`).
@@ -223,7 +231,7 @@ export function sanitizePpqModels(raw: unknown): ModelInfo[] {
       id,
       name: name || id,
       kind: 'text',
-      privacy: level === 'zdr' || level === 'e2e' ? 'private' : level === 'anon' ? 'anonymized' : null,
+      privacy: level === 'zdr' ? 'zdr' : level === 'e2e' ? 'private' : level === 'anon' ? 'anonymized' : null,
       uncensored: looksUncensored(`${id} ${name} ${maker}`) || LOW_REFUSAL.test(`${id} ${name} ${maker}`),
       tee: level === 'e2e',
       e2ee: false,
@@ -253,6 +261,32 @@ export function modelsFor(field: ModelField, models: readonly ModelInfo[], withU
       (field !== 'tools' || model.functionCalling) &&
       (withUncensored || !model.uncensored),
   );
+}
+
+/**
+ * Could be Claude Opus 4.8, for which PayPerQ drops a caller's `zdr` when the call searches the web
+ * (ppq-enclave-proxy, routing.mjs `opus48Web`). PayPerQ resolves aliases on a server the phone
+ * can't see, so this errs wide: "opus" in the name, and either the version 4.8 (or 4-8) anywhere,
+ * any letter case and suffix (also `opus.4.8`, `04.8`, `4_8`), or an alias (`~` before it, or
+ * "latest" in it), or no version that rules 4.8 out: another full version (`4.5`, `4-5-2025…`),
+ * or a single-digit main version other than 4 next to "opus" (`claude-opus-5`, `claude-3-opus`).
+ * A run of digits (`opus-48`) rules nothing out, and a date (`20261201`, `2026-12-01`) is set
+ * aside before looking for a version, since it could stand for the newest model; so
+ * `claude-opus-4-20250514` counts too. 4.80 and 4.08 count as 4.8.
+ * `claude-opus-4` and a bare `opus` still count. A name caught wrongly is only refused with ZDR and
+ * search; it is never sent without ZDR. (No regex lookbehind: older iPhones lack it.)
+ */
+export function mayBeOpus48(model: string): boolean {
+  const name = model.trim().toLowerCase();
+  if (!name.includes('opus')) return false;
+  if (/(?:^|[^\d.]|(?:^|\D)\.)0?4[._-]?0?80*(?!\d)/.test(name)) return true;
+  if (name.startsWith('~') || name.includes('latest')) return true;
+  // A date says nothing about the version: set it aside, so its dashes aren't read as one.
+  const undated = name.replace(/(?:19|20)\d\d[-._]?\d\d[-._]?\d\d/g, '#');
+  if (/\d[.-]\d/.test(undated)) return false;
+  const main = /opus[-_ ]?(\d)(?!\d)/.exec(undated)?.[1] ?? /(?:^|\D)(\d)[-_ ]?opus/.exec(undated)?.[1];
+  if (main !== undefined) return main === '4';
+  return true;
 }
 
 /** The tags a model shows (src/ui/ModelField.tsx), in lower case, as words the filter can find. */

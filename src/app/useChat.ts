@@ -11,7 +11,7 @@ import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizePick, titleFrom,
 import { cut } from '../core/text';
 import { DEFAULT_MODE, isReady, type ModeId } from '../core/modes';
 import type { ChatStore } from '../storage/chatStore';
-import { callFor, instructionsFor, isE2ee, missingForCall, toolsFor, type Call, type Settings } from '../storage/settings';
+import { callFor, instructionsFor, isE2ee, isZdr, missingForCall, toolsFor, type Call, type Settings } from '../storage/settings';
 
 /** A chat with another pick of model (or none), and everything else as it was. */
 function withPick(chat: Chat, pick: ParentPick | undefined): Chat {
@@ -285,6 +285,8 @@ export function useChat(services: Services): ChatController {
             ...(forMode === 'tools' ? { tools: toolsFor(model, settings) } : {}),
             // By the provider's tag saved with the choice (or with the pick); send.ts leaves it off for a search or a file.
             ...((call.picked ? call.e2ee : isE2ee(model, settings)) ? { e2ee: true } : {}),
+            // By PayPerQ's `zdr` tag saved with the choice (or with the pick): the call asks for zero data retention.
+            ...((call.picked ? call.zdr : isZdr(model, settings)) ? { zdr: true } : {}),
             signal: controller.signal,
             onEncrypted: (kind) => {
               if (kind === 'venice-e2ee') e2ee = true;

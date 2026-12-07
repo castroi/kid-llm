@@ -4,10 +4,15 @@ import { filterModels, modelsFor, priceText, type ModelField as Field, type Mode
 /** A phone screen holds a short list; typing narrows it. */
 export const MAX_SHOWN_MODELS = 40;
 
-/** What the provider says about a model: privacy, uncensored, TEE, E2EE, and the price for a million tokens. */
+/**
+ * What the provider says about a model: privacy, uncensored, TEE, E2EE, and the price for a
+ * million tokens. A PayPerQ `zdr` model shows "ZDR", not "Private": the provider still reads
+ * the text and only promises by contract to keep none of it.
+ */
 export function ModelTags({ model }: { model: ModelInfo }) {
   return (
-    <span className="model-tags">
+    <span className="model-tags" lang="en">
+      {model.privacy === 'zdr' && <span className="tag">ZDR</span>}
       {model.privacy === 'private' && <span className="tag">Private</span>}
       {model.privacy === 'anonymized' && <span className="tag">Anonymized</span>}
       {model.uncensored && <span className="tag alert">Uncensored</span>}
@@ -72,7 +77,9 @@ export function ModelField({ id, label, field, value, maxLength, onChange, model
       />
       {chosen && (
         <p className="model-chosen" dir="ltr">
-          <span className="model-name">{chosen.name}</span>
+          <span className="model-name" lang="en">
+            {chosen.name}
+          </span>
           <ModelTags model={chosen} />
         </p>
       )}
@@ -124,8 +131,12 @@ export function ModelField({ id, label, field, value, maxLength, onChange, model
                           listToggle.current?.focus();
                         }}
                       >
-                        <span className="model-name">{model.name}</span>
-                        <span className="model-id">{model.id}</span>
+                        <span className="model-name" lang="en">
+                          {model.name}
+                        </span>
+                        <span className="model-id" lang="en">
+                          {model.id}
+                        </span>
                         <ModelTags model={model} />
                       </button>
                     </li>

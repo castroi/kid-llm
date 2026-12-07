@@ -346,7 +346,7 @@ describe('the settings', () => {
 
   it('offers PayPerQ, clears the model choices when the provider changes, and offers no drawing with it', async () => {
     const { phone } = await openSettings({
-      settings: { provider: 'venice', models: { chat: 'venice-chat', search: 'venice-search', math: 'venice-math', draw: 'venice-draw', tools: 'venice-tools' }, fileModel: 'venice-eyes', fileModelImages: 3, e2ee: ['venice-chat'], uncensored: ['venice-math'], functionCalling: ['venice-tools'], systemPrompt: '', childName: '', dailyLimit: null },
+      settings: { provider: 'venice', models: { chat: 'venice-chat', search: 'venice-search', math: 'venice-math', draw: 'venice-draw', tools: 'venice-tools' }, fileModel: 'venice-eyes', fileModelImages: 3, e2ee: ['venice-chat'], zdr: ['venice-chat'], uncensored: ['venice-math'], functionCalling: ['venice-tools'], systemPrompt: '', childName: '', dailyLimit: null },
     });
     expect(screen.getByRole('option', { name: 'PayPerQ' })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
@@ -367,6 +367,7 @@ describe('the settings', () => {
     expect(phone.settings.fileModelImages).toBeUndefined();
     // No tag Venice gave is carried over to another provider's model.
     expect(phone.settings.e2ee).toBeUndefined();
+    expect(phone.settings.zdr).toBeUndefined();
     expect(phone.settings.uncensored).toBeUndefined();
     expect(phone.settings.functionCalling).toBeUndefined();
   });
@@ -386,7 +387,7 @@ describe('the settings', () => {
 
   it('brings back the saved choices when the saved provider is picked again', async () => {
     const { phone } = await openSettings({
-      settings: { provider: 'venice', models: { chat: 'venice-chat', search: 'venice-search', math: '', draw: 'venice-draw', tools: '' }, fileModel: 'venice-eyes', e2ee: ['venice-chat'], systemPrompt: '', childName: '', dailyLimit: null },
+      settings: { provider: 'venice', models: { chat: 'venice-chat', search: 'venice-search', math: '', draw: 'venice-draw', tools: '' }, fileModel: 'venice-eyes', e2ee: ['venice-chat'], zdr: ['venice-chat'], systemPrompt: '', childName: '', dailyLimit: null },
     });
     await userEvent.selectOptions(screen.getByLabelText('ספק AI'), 'payperq');
     expect(screen.getByLabelText('מודל למצב "שיחה"')).toHaveValue('');
@@ -398,6 +399,7 @@ describe('the settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.models.draw).toBe('venice-draw');
     expect(phone.settings.e2ee).toEqual(['venice-chat']);
+    expect(phone.settings.zdr).toEqual(['venice-chat']);
   });
 
   it('shows no answer of a connection check once the provider was changed meanwhile', async () => {
@@ -846,8 +848,10 @@ describe('the model picker', () => {
     await loaded(5);
     // '' = the saved key, which the screen never holds.
     expect(new Set(phone.listedWith)).toEqual(new Set(['']));
-    expect(screen.getByText(/Private: הספק לא שומר דבר\. Anonymized: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו/)).toBeInTheDocument();
-    expect(screen.getByText(/TEE: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא/)).toBeInTheDocument();
+    // The tag names sit in their own <bdi>, so the paragraph is found by its Hebrew and checked whole.
+    const tags = screen.getByText(/הספק לא שומר דבר\./);
+    expect(tags).toHaveTextContent(/Private: הספק לא שומר דבר\. Anonymized: החברה של המודל רואה את הטקסט, אבל לא מי שלח אותו/);
+    expect(tags).toHaveTextContent(/TEE: המודל רץ בסביבה מוגנת בחומרה, אבל הטקסט מגיע לספק כמו שהוא/);
   });
 
   it('asks for nothing without a key: the name is typed by hand, as before', async () => {
@@ -1024,6 +1028,69 @@ describe('the model picker', () => {
     expect(phone.settings.e2ee).toEqual(['deepseek-v4-1-flash']);
   });
 
+  it("shows a zero data retention model as ZDR, never Private, and saves the provider's tag with it", async () => {
+    const zdrList = [...MODELS, model('ppq-zdr', { privacy: 'zdr' })];
+    const { phone } = await openWithList({ models: zdrList });
+    await userEvent.click(listButton(CHAT));
+    const tagged = screen.getByRole('button', { name: /ppq-zdr/ });
+    // What VoiceOver says: the tag is part of the option's name, in English.
+    expect(tagged).toHaveAccessibleName(/ppq-zdr.*ZDR/);
+    expect(tagged).not.toHaveAccessibleName(/Private/);
+    expect(tagged.querySelector('.model-tags')).toHaveAttribute('lang', 'en');
+    expect(screen.getByRole('button', { name: /llama-3\.3-70b/ })).not.toHaveTextContent('ZDR');
+    await userEvent.click(tagged);
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(phone.settings.models.chat).toBe('ppq-zdr');
+    expect(phone.settings.zdr).toEqual(['ppq-zdr']);
+  });
+
+  it("warns under PayPerQ's search field when a ZDR model may be Claude Opus 4.8, which the app never sends with search", async () => {
+    const opus = model('anthropic/claude-opus-4.8', { privacy: 'zdr', webSearch: true });
+    const settings = { provider: 'payperq' as const, models: { chat: '', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null };
+    await openWithList({ settings, models: [...MODELS, opus] });
+    await userEvent.type(screen.getByLabelText('מודל למצב "חיפוש"'), 'anthropic/claude-opus-4.8');
+    expect(screen.getByLabelText('מודל למצב "חיפוש"')).toHaveAccessibleDescription(/לא מקיימת ZDR עבור Claude Opus 4.8.*המצב הזה לא זמין לה/);
+    // In chat no search goes, so no warning.
+    await userEvent.type(screen.getByLabelText(CHAT), 'anthropic/claude-opus-4.8');
+    expect(screen.getByLabelText(CHAT)).not.toHaveAccessibleDescription(/לא מקיימת ZDR/);
+  });
+
+  it('warns while a saved PayPerQ model the list tags ZDR has no tag saved with it, until it is saved', async () => {
+    const tagged = model('ppq-zdr', { privacy: 'zdr' });
+    const settings = { provider: 'payperq' as const, models: { chat: 'ppq-zdr', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null };
+    const { phone } = await openWithList({ settings, models: [...MODELS, tagged] });
+    // The hint names the model, its field points to it, and the list's status line says to look.
+    const hint = screen.getByText(/התיוג עוד לא נשמר/);
+    expect(hint).toHaveTextContent(/יש תיוג ZDR ל-ppq-zdr, אבל.*ההודעות אליו נשלחות/);
+    expect(screen.getByLabelText(CHAT)).toHaveAccessibleDescription(/התיוג עוד לא נשמר/);
+    expect(screen.getByLabelText('מודל למצב "חיפוש"')).not.toHaveAccessibleDescription(/התיוג עוד לא נשמר/);
+    expect(screen.getByText(/נטענו 6 מודלים/)).toHaveTextContent(/יש מודל שצריך לשמור שוב/);
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(phone.settings.zdr).toEqual(['ppq-zdr']);
+    expect(screen.queryByText(/התיוג עוד לא נשמר/)).toBeNull();
+    expect(screen.getByText(/נטענו 6 מודלים/)).not.toHaveTextContent(/יש מודל שצריך לשמור שוב/);
+  });
+
+  it('names every saved model that lacks the ZDR tag, in the plural when there are several', async () => {
+    const settings = { provider: 'payperq' as const, models: { chat: 'ppq-zdr', search: '', math: 'ppq-zdr-2', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null };
+    await openWithList({ settings, models: [...MODELS, model('ppq-zdr', { privacy: 'zdr' }), model('ppq-zdr-2', { privacy: 'zdr' })] });
+    expect(screen.getByText(/התיוג עוד לא נשמר/)).toHaveTextContent(/ל-ppq-zdr, ppq-zdr-2, אבל.*ההודעות אליהם נשלחות/);
+    expect(screen.getByText(/נטענו 7 מודלים/)).toHaveTextContent(/יש מודלים שצריך לשמור שוב/);
+    expect(screen.getByLabelText('מודל למצב "חשבון"')).toHaveAccessibleDescription(/התיוג עוד לא נשמר/);
+  });
+
+  it('never marks a model ZDR by its name, keeps a saved mark the list does not know, and drops one the list does not tag', async () => {
+    const typed = await openWithList();
+    await userEvent.type(screen.getByLabelText(CHAT), 'zdr-not-on-the-list');
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(typed.phone.settings.zdr).toBeUndefined();
+    cleanup();
+    const saved = { provider: 'venice' as const, models: { chat: 'gone-model', search: '', math: 'llama-3.3-70b', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null, zdr: ['gone-model', 'llama-3.3-70b'] };
+    const { phone } = await openWithList({ settings: saved });
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(phone.settings.zdr).toEqual(['gone-model']);
+  });
+
   it('never marks a model end-to-end encrypted by its name', async () => {
     const { phone } = await openWithList();
     await userEvent.type(screen.getByLabelText(CHAT), 'e2ee-not-on-the-list');
@@ -1040,7 +1107,8 @@ describe('the model picker', () => {
 
   it('tells the parent what E2EE covers and what it does not', async () => {
     await openWithList();
-    const note = screen.getByText(/E2EE: בשיחה ובחשבון ההודעות מוצפנות באייפון/);
+    const note = screen.getByText(/בשיחה ובחשבון ההודעות מוצפנות באייפון/);
+    expect(note).toHaveTextContent(/E2EE: בשיחה ובחשבון ההודעות מוצפנות באייפון/);
     expect(note).toHaveTextContent('אם הבדיקה נכשלת דבר לא נשלח');
     // The key is one that Intel hardware vouched for; the note doesn't say whose it is.
     expect(note).toHaveTextContent('מוצפנות באייפון למפתח שסביבה מוגנת בחומרה של Intel אישרה');
@@ -1137,7 +1205,8 @@ describe('the model picker', () => {
 
   it('keeps the long note about the tags folded until it is opened', async () => {
     await openWithList();
-    const note = screen.getByText(/TEE: המודל רץ בסביבה מוגנת בחומרה/);
+    const note = screen.getByText(/המודל רץ בסביבה מוגנת בחומרה/);
+    expect(note).toHaveTextContent(/TEE: המודל רץ בסביבה מוגנת בחומרה/);
     const fold = note.closest('details');
     expect(fold).not.toBeNull();
     expect(fold).not.toHaveAttribute('open');

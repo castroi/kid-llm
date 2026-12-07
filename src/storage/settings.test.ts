@@ -10,6 +10,7 @@ import {
   MAX_SYSTEM_PROMPT_CHARS,
   fileModelFor,
   isE2ee,
+  isZdr,
   isUncensored,
   missingFor,
   modelFor,
@@ -44,7 +45,7 @@ describe("callFor: a parent's pick of model", () => {
       expect(callFor(mode, parents, parentChat)).toMatchObject({ provider: 'payperq', model: 'private/deepseek', picked: true });
     }
     // Her use: the stored pick is never read, whatever the chat says.
-    expect(callFor('chat', settings, parentChat)).toEqual({ provider: 'venice', model: 'chat-model', fileModel: 'files-model', pictureLimit: 3, search: 'off', e2ee: true, picked: false });
+    expect(callFor('chat', settings, parentChat)).toEqual({ provider: 'venice', model: 'chat-model', fileModel: 'files-model', pictureLimit: 3, search: 'off', e2ee: true, zdr: false, picked: false });
     // One of her chats, opened in a parent's own use.
     expect(callFor('chat', parents, { pick })).toMatchObject({ provider: 'venice', model: 'chat-model', picked: false });
     expect(callFor('chat', parents, { parentUse: undefined, pick })).toMatchObject({ picked: false });
@@ -52,7 +53,7 @@ describe("callFor: a parent's pick of model", () => {
     expect(callFor('draw', parents, parentChat)).toMatchObject({ provider: 'venice', model: 'draw-model', picked: false });
     expect(callFor('tools', parents, parentChat)).toMatchObject({ provider: 'venice', model: 'tools-model', picked: false });
     // No pick: as before.
-    expect(callFor('search', parents, { parentUse: true })).toEqual({ provider: 'venice', model: 'search-model', fileModel: 'files-model', pictureLimit: 3, search: 'on', e2ee: false, picked: false });
+    expect(callFor('search', parents, { parentUse: true })).toEqual({ provider: 'venice', model: 'search-model', fileModel: 'files-model', pictureLimit: 3, search: 'on', e2ee: false, zdr: false, picked: false });
   });
 
   it('caps pictures at 5, sends files to the picked model only when it reads pictures, and keeps E2EE to Venice', () => {
@@ -60,6 +61,24 @@ describe("callFor: a parent's pick of model", () => {
     expect(callFor('chat', parents, { parentUse: true, pick: { ...pick, vision: undefined, maxImages: undefined } })).toMatchObject({ fileModel: '', pictureLimit: 1 });
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'venice', model: 'glm', search: 'off', e2ee: true } }).e2ee).toBe(true);
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'glm', search: 'off', e2ee: true } }).e2ee).toBe(false);
+  });
+
+  it('asks for zero data retention for a picked PayPerQ model tagged zdr, and for a tagged model of the parent area', () => {
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'glm', search: 'off', zdr: true } }).zdr).toBe(true);
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'glm', search: 'off' } }).zdr).toBe(false);
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'venice', model: 'glm', search: 'off', zdr: true } }).zdr).toBe(false);
+    // A pick that can't be used (a router) has no model, so nothing to ask for.
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'openrouter/auto', search: 'off', zdr: true } }).zdr).toBe(false);
+    // No pick: the tag saved with the parent area's choice.
+    expect(callFor('chat', { ...parents, provider: 'payperq', zdr: ['chat-model'] }, { parentUse: true }).zdr).toBe(true);
+  });
+
+  it('counts a picked ZDR model that may be Claude Opus 4.8 as not set up while it searches', () => {
+    const opus = (search: ParentPick['search'], model = 'anthropic/claude-opus-4.8') => callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model, search, zdr: true } });
+    expect(opus('on').model).toBe('');
+    expect(opus('off')).toMatchObject({ model: 'anthropic/claude-opus-4.8', zdr: true });
+    expect(opus('on', 'anthropic/claude-opus-4.5').model).toBe('anthropic/claude-opus-4.5');
+    expect(callFor('search', parents, { parentUse: true, pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'off', zdr: true } }).model).toBe('');
   });
 
   it('searches as the pick says, as far as its provider can; the search mode always searches', () => {
@@ -406,6 +425,38 @@ describe('uncensored models', () => {
     expect(sanitizeSettings({ ...SET_UP, uncensored: 'model-a' })).not.toHaveProperty('uncensored');
     expect(sanitizeSettings({ ...SET_UP, uncensored: [7, null, {}] })).not.toHaveProperty('uncensored');
     expect(sanitizeSettings(SET_UP)).not.toHaveProperty('uncensored');
+  });
+});
+
+describe('zero data retention models', () => {
+  const TAGGED: Settings = { ...SET_UP, provider: 'payperq', models: { ...SET_UP.models, chat: 'ppq-zdr' }, zdr: ['ppq-zdr'] };
+
+  it('knows one only by the tag saved with it, never by its name', () => {
+    expect(isZdr('ppq-zdr', TAGGED)).toBe(true);
+    expect(isZdr('model-b', TAGGED)).toBe(false);
+    expect(isZdr('zdr-model', SET_UP)).toBe(false);
+    expect(isZdr('', TAGGED)).toBe(false);
+    // The tag is PayPerQ's: with Venice as the provider it counts for nothing.
+    expect(isZdr('ppq-zdr', { ...TAGGED, provider: 'venice' })).toBe(false);
+  });
+
+  it("never calls a ZDR model that may be Claude Opus 4.8 in search mode, where PayPerQ would drop ZDR", () => {
+    const opus: Settings = { ...TAGGED, models: { ...TAGGED.models, search: 'anthropic/claude-opus-4.8', chat: 'anthropic/claude-opus-4.8' }, zdr: ['anthropic/claude-opus-4.8'] };
+    expect(modelFor('search', opus)).toBe('');
+    // Without search it goes, with ZDR.
+    expect(modelFor('chat', opus)).toBe('anthropic/claude-opus-4.8');
+    // Untagged, it goes in search too: no ZDR is asked for, so none is dropped.
+    expect(modelFor('search', { ...opus, zdr: undefined })).toBe('anthropic/claude-opus-4.8');
+  });
+
+  it('keeps the tags through saving, only for models that are chosen, each once', () => {
+    const storage = memory();
+    saveSettings({ ...TAGGED, zdr: ['ppq-zdr', ' ppq-zdr ', 'not-chosen'] }, storage);
+    expect(loadSettings(storage).zdr).toEqual(['ppq-zdr']);
+    expect(sanitizeSettings({ ...SET_UP, zdr: ['not-chosen'] })).not.toHaveProperty('zdr');
+    expect(sanitizeSettings({ ...SET_UP, zdr: 'model-a' })).not.toHaveProperty('zdr');
+    expect(sanitizeSettings({ ...SET_UP, zdr: [7, null, {}] })).not.toHaveProperty('zdr');
+    expect(sanitizeSettings(SET_UP)).not.toHaveProperty('zdr');
   });
 });
 

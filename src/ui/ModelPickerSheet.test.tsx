@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AiProviderId } from '../ai/catalog';
@@ -15,7 +15,12 @@ const VENICE = [
   model('venice-uncensored', { privacy: 'anonymized', uncensored: true }),
   model('flux-image', { kind: 'image' }),
 ];
-const PPQ = [model('private/deepseek', { privacy: 'private', functionCalling: true }), model('perplexity/sonar')];
+const PPQ = [
+  model('private/deepseek', { privacy: 'private', functionCalling: true }),
+  model('perplexity/sonar'),
+  model('meta-llama/llama-3.3-70b', { privacy: 'zdr' }),
+  model('anthropic/claude-opus-4.8', { privacy: 'zdr' }),
+];
 const LISTS: Record<AiProviderId, ModelInfo[]> = { venice: VENICE, payperq: PPQ };
 
 function open(props: Partial<ModelPickerSheetProps> = {}) {
@@ -105,6 +110,9 @@ describe('ModelPickerSheet', () => {
     expect(searchFor('venice', 'glm-flash', 'auto')).toBe('auto');
     expect(pickOf('venice', model('m', { e2ee: true }), 'off').e2ee).toBe(true);
     expect(pickOf('payperq', model('m', { e2ee: true }), 'off')).not.toHaveProperty('e2ee');
+    expect(pickOf('payperq', model('m', { privacy: 'zdr' }), 'off').zdr).toBe(true);
+    expect(pickOf('payperq', model('m', { privacy: 'private' }), 'off')).not.toHaveProperty('zdr');
+    expect(pickOf('venice', model('m', { privacy: 'zdr' }), 'off')).not.toHaveProperty('zdr');
   });
 
   it('picks another model of the same provider with the search the radios show', async () => {
@@ -210,3 +218,64 @@ describe('ModelPickerSheet', () => {
     expect(option('glm-flash')).toHaveAttribute('aria-pressed', 'false');
   });
 });
+
+describe('ZDR in the picker', () => {
+  it('shows the ZDR tag in English, and marks a ZDR model that may be Claude Opus 4.8 while search is on', async () => {
+    open({ provider: 'payperq', pick: { provider: 'payperq', model: 'private/deepseek', search: 'on' } });
+    const zdr = await screen.findByRole('button', { name: /meta-llama\/llama-3\.3-70b/ });
+    expect(zdr).toHaveAccessibleName(/ZDR/);
+    expect(zdr.querySelector('.model-tags')).toHaveAttribute('lang', 'en');
+    expect(screen.getByRole('button', { name: /claude-opus-4\.8/ })).toHaveAccessibleName(/בחיפוש לא נשלח \(אין ZDR\)/);
+    expect(zdr).not.toHaveAccessibleName(/בחיפוש לא נשלח/);
+  });
+
+  it('says so when the pick on its tab is a ZDR model that may be Claude Opus 4.8 with search on, and not with search off', async () => {
+    open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'on', zdr: true } });
+    const warning = await screen.findByText(/לא מקיימת/);
+    expect(warning.closest('[role="status"]')).not.toBeNull();
+    expect(warning).toHaveTextContent(/לא מקיימת ZDR למודל הזה כשהוא מחפש ברשת, ולכן ההודעות בשיחה לא יישלחו עד שמכבים את החיפוש או בוחרים מודל אחר\./);
+    expect(screen.getByRole('radio', { name: 'תמיד', checked: true })).toHaveAccessibleDescription(/לא מקיימת ZDR/);
+    cleanup();
+    open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'off', zdr: true } });
+    await screen.findByRole('button', { name: /claude-opus-4\.8/ });
+    expect(screen.queryByText(/לא מקיימת ZDR למודל הזה/)).toBeNull();
+    cleanup();
+    // One that always searches can't have search turned off, so the advice is only another model.
+    open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8:online', search: 'on', zdr: true } });
+    const always = await screen.findByText(/לא מקיימת/);
+    expect(always).toHaveTextContent(/עד שבוחרים מודל אחר \(הוא מחפש בכל הודעה\)\./);
+    expect(always).not.toHaveTextContent(/מכבים את החיפוש/);
+  });
+
+  it("adds ZDR to a pick made before the tag was saved with picks, once the list says so, and never takes it away", async () => {
+    const older = open({ provider: 'payperq', pick: { provider: 'payperq', model: 'meta-llama/llama-3.3-70b', search: 'off' } });
+    await waitFor(() => expect(older.onPick).toHaveBeenCalledWith({ provider: 'payperq', model: 'meta-llama/llama-3.3-70b', search: 'off', zdr: true }));
+    cleanup();
+    const untagged = open({ provider: 'payperq', pick: { provider: 'payperq', model: 'private/deepseek', search: 'off', zdr: true } });
+    await screen.findByRole('button', { name: /private\/deepseek/ });
+    expect(untagged.onPick).not.toHaveBeenCalled();
+  });
+});
+
+describe('the status region for a pick that goes unsent', () => {
+  it('is there, empty, before the warning, and the warning appears inside that same region', () => {
+    const off: ParentPick = { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'off', zdr: true };
+    const base: ModelPickerSheetProps = {
+      pick: off,
+      provider: 'payperq',
+      model: 'chat-model',
+      hasKey: { venice: true, payperq: true },
+      hasMessages: false,
+      listModels: vi.fn(() => Promise.resolve(PPQ)),
+      onPick: vi.fn(),
+      onClose: vi.fn(),
+    };
+    const { rerender } = render(<ModelPickerSheet {...base} />);
+    const region = within(screen.getByRole('group', { name: 'חיפוש ברשת' })).getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+    rerender(<ModelPickerSheet {...base} pick={{ ...off, search: 'on' }} />);
+    expect(within(screen.getByRole('group', { name: 'חיפוש ברשת' })).getByRole('status')).toBe(region);
+    expect(region).toHaveTextContent(/עד שמכבים את החיפוש או בוחרים מודל אחר/);
+  });
+});
+

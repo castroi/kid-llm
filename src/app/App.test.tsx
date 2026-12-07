@@ -196,6 +196,18 @@ describe('chatting', () => {
     ]);
   });
 
+  it("asks for zero data retention only for a model the provider's list tagged ZDR", async () => {
+    const tagged = open({ settings: { provider: 'payperq', zdr: ['model-chat'] } });
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    expect(tagged.requests[0]).toMatchObject({ model: 'model-chat', zdr: true });
+    cleanup();
+    const plain = open();
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    expect(plain.requests[0].zdr).toBeUndefined();
+  });
+
   it("asks for end-to-end encryption for a model the provider's list tagged E2EE", async () => {
     const { requests } = open({ settings: { e2ee: ['model-chat'] } });
     await say('שלום');

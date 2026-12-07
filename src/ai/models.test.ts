@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { filterModels, isModelId, tagWords, looksUncensored, MAX_LISTED_IMAGES, MAX_MODEL_ID_CHARS, MAX_MODEL_NAME_CHARS, MAX_MODELS, modelsFor, priceText, sanitizeModels, type ModelInfo } from './models';
+import { filterModels, isModelId, mayBeOpus48, tagWords, looksUncensored, MAX_LISTED_IMAGES, MAX_MODEL_ID_CHARS, MAX_MODEL_NAME_CHARS, MAX_MODELS, modelsFor, priceText, sanitizeModels, type ModelInfo } from './models';
 
 /** One model as Venice's list gives it. */
 function entry(id: string, spec: Record<string, unknown> = {}, type = 'text') {
@@ -197,9 +197,23 @@ describe('filterModels', () => {
     expect(found('uncensored')).toEqual(['venice-uncensored']);
     expect(found('e2ee glm')).toEqual(['glm-flash']);
     expect(found('e2ee plain')).toEqual([]);
+    const withZdr = [...tagged, model('ppq-zdr', { privacy: 'zdr' })];
+    expect(filterModels(withZdr, 'ZDR').map((m) => m.id)).toEqual(['ppq-zdr']);
+    expect(filterModels(withZdr, 'private').map((m) => m.id)).toEqual(['glm-flash']);
     // A tag counts only whole: part of one finds nothing that its name doesn't hold.
     expect(found('e2e')).toEqual([]);
     expect(found('priv')).toEqual([]);
+  });
+});
+
+describe('mayBeOpus48', () => {
+  it('catches Opus 4.8 under any name, an Opus with no version and an alias, and nothing else', () => {
+    for (const name of ['anthropic/claude-opus-4.8', 'claude-opus-4-8', 'Anthropic/Claude-Opus-4.8', 'opus-4.8', 'claude-4.8-opus-20260101', 'anthropic/claude-opus-4.8:online', '~anthropic/claude-opus-latest', 'anthropic/claude-opus', 'claude-opus-4', 'claude-opus-48', 'opus48', 'anthropic/claude-opus-48:online', 'claude-opus-408', 'claude-opus-20261201', 'claude-opus-4_8', 'claude-opus.4.8', 'claude-opus-04.8', 'claude-opus-2026-12-01', 'anthropic/claude-opus-2026-12-01', 'claude-opus-4-20261201', 'claude-opus-4-2026-12-01', 'claude-opus-4.80', 'claude-opus-4.08', 'us.anthropic.claude-opus-4-8-v1:0', 'claude-opus-4-8@20261001', 'claude-opus-4-8-20261201']) {
+      expect(mayBeOpus48(name)).toBe(true);
+    }
+    for (const name of ['anthropic/claude-opus-4.81', 'claude-opus-4.5', 'claude-opus-4-5-20251101', 'anthropic/claude-sonnet-4.8', 'claude-opus-14.8', 'meta-llama/llama-3.3-70b', 'anthropic/claude-opus-5', 'claude-3-opus', 'claude-3-opus-20240229', 'claude-opus5', 'claude-opus_5', 'claude-5-opus', 'claude-opus-5-5', 'claude-opus-1.4.8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-opus-5-5-20260921', 'claude-opus-4-5-20251101', 'claude-3-opus-20240229']) {
+      expect(mayBeOpus48(name)).toBe(false);
+    }
   });
 });
 
@@ -207,6 +221,7 @@ describe('tagWords', () => {
   it('names the tags a model shows, and nothing for a model without any', () => {
     expect(tagWords(model('a', { privacy: 'private', uncensored: true, tee: true, e2ee: true }))).toEqual(['private', 'uncensored', 'tee', 'e2ee']);
     expect(tagWords(model('b', { privacy: null }))).toEqual([]);
+    expect(tagWords(model('z', { privacy: 'zdr' }))).toEqual(['zdr']);
   });
 });
 

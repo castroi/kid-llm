@@ -472,6 +472,12 @@ describe("a parent's pick of model", () => {
     expect(sanitizePick(pick)?.e2ee).toBe(true);
   });
 
+  it('keeps the ZDR tag only for PayPerQ, and only as the exact mark', () => {
+    expect(sanitizePick({ ...pick, provider: 'payperq', search: 'off', zdr: true })?.zdr).toBe(true);
+    expect(sanitizePick({ ...pick, zdr: true })).not.toHaveProperty('zdr');
+    expect(sanitizePick({ ...pick, provider: 'payperq', search: 'off', zdr: 'true' })).not.toHaveProperty('zdr');
+  });
+
   it('keeps tags only as the exact marks, and a picture count only with vision', () => {
     const loose = sanitizePick({ provider: 'venice', model: 'm', search: 'off', e2ee: 'true', uncensored: 1, functionCalling: {}, vision: 'yes', maxImages: 3 });
     expect(loose).toEqual({ provider: 'venice', model: 'm', search: 'off' });
