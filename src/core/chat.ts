@@ -64,7 +64,9 @@ export interface StoredMessage {
   /**
    * The provider that wrote this answer, kept only on answers in a parent's own chat, where the
    * parent picks the provider per chat (`pick` on the chat). Shown only, never sent. Absent on her
-   * chats, whose provider is the parent area's, and on answers kept before this was.
+   * chats, whose provider is the parent area's, and on answers kept before this was. A label only:
+   * an imported backup keeps it, so it never decides a call, a key, or whether an answer counts as
+   * encrypted or sealed (`e2ee`, `ppqSealed` and `ppqReceipt` are set by the call itself).
    */
   provider?: AiProviderId;
 }
