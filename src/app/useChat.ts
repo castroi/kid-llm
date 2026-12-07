@@ -206,7 +206,8 @@ export function useChat(services: Services): ChatController {
       const withFile = fileModel !== '' && talk.some((m) => m.role === 'user' && (m.files ?? []).length > 0);
       // The model this call goes to; its name is kept with the answer and shown under it.
       const model = withFile ? fileModel : call.model;
-      // A call with a file never searches: the file is what was asked about, and a search call sends no files.
+      // A call with files never searches: the files are what was asked about, and a search call sends no files.
+      // The newest files of a chat go again with later messages, so those go without search too.
       const webSearch = withFile || call.search === 'off' ? false : call.search === 'auto' ? ('auto' as const) : true;
       // In a parent's own chat the answer keeps which provider wrote it (a label only).
       const reply: StoredMessage = { id: services.newId(), role: 'assistant', text: '', at: services.now(), mode: forMode, ...(model ? { model } : {}), ...(base.parentUse === true ? { provider: call.provider } : {}) };
