@@ -5,7 +5,7 @@ import { filterModels, modelsFor, priceText, type ModelField as Field, type Mode
 export const MAX_SHOWN_MODELS = 40;
 
 /** What the provider says about a model: privacy, uncensored, TEE, E2EE, and the price for a million tokens. */
-function ModelTags({ model }: { model: ModelInfo }) {
+export function ModelTags({ model }: { model: ModelInfo }) {
   return (
     <span className="model-tags">
       {model.privacy === 'private' && <span className="tag">Private</span>}

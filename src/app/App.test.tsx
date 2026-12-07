@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiError, ENCLAVE_STEPS, type ChatResult, type EnclaveReport } from '../ai/providers';
+import type { AiProviderId } from '../ai/catalog';
 import type { ChatRequest } from '../ai/send';
 import { MAX_MESSAGE_CHARS, type Chat } from '../core/chat';
 import { LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE } from '../core/kidMessages';
@@ -73,6 +74,9 @@ interface Options {
   /** The phone refuses to write the daily count. */
   countFails?: boolean;
   checkEnclave?: Services['checkEnclave'];
+  listModels?: Services['listModels'];
+  /** A key for each provider, where a test needs them apart; otherwise `apiKey` for every provider. */
+  apiKeys?: Partial<Record<AiProviderId, string>>;
 }
 
 function open(options: Options = {}) {
@@ -86,7 +90,7 @@ function open(options: Options = {}) {
   const services: Services = {
     store,
     loadSettings: () => ({ ...SETTINGS, ...options.settings }),
-    loadApiKey: () => options.apiKey ?? 'sk-test',
+    loadApiKey: (provider) => options.apiKeys?.[provider] ?? options.apiKey ?? 'sk-test',
     sendChat: (request) => {
       requests.push(request);
       return send(request);
@@ -104,6 +108,7 @@ function open(options: Options = {}) {
     copyText,
     noteSendProblem: (problem) => problems.push(problem),
     ...(options.checkEnclave ? { checkEnclave: options.checkEnclave } : {}),
+    ...(options.listModels ? { listModels: options.listModels } : {}),
   };
   render(<App services={services} parent={fakeParent().parent} />);
   return { requests, store, copyText, problems, sentNow: () => sent };
@@ -949,5 +954,118 @@ describe("PayPerQ's receipt under an answer", () => {
     await say('שלום');
     await screen.findByText('היי לך!');
     expect(button()).not.toBeInTheDocument();
+  });
+});
+
+describe("the model picker of a parent's own chat", () => {
+  // A test that changes whether the page is shown never leaves it hidden for the next, even when it fails.
+  afterEach(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  });
+
+  const list = async () => [
+    { id: 'glm-flash', name: 'GLM Flash', kind: 'text' as const, privacy: 'private' as const, uncensored: false, tee: true, e2ee: true, webSearch: true, vision: false, functionCalling: false, maxImages: 1, price: null },
+  ];
+
+  it("is offered only in a parent's own use, from the model's name next to the mode button", () => {
+    open({ listModels: list });
+    // Her use: the model's name is only shown.
+    expect(screen.queryByRole('button', { name: /מודל:/ })).not.toBeInTheDocument();
+    expect(screen.getByText('model-chat')).toBeInTheDocument();
+  });
+
+  it('opens from the model button, and the chat then goes with the picked model, search and provider', async () => {
+    const { requests } = open({ settings: { parentUse: true }, listModels: list });
+    const button = screen.getByRole('button', { name: 'מודל: model-chat, בלי חיפוש ברשת' });
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    await userEvent.click(button);
+    const sheet = screen.getByRole('dialog', { name: 'מודל לשיחה הזאת' });
+    await userEvent.click(within(sheet).getByRole('radio', { name: 'המודל מחליט' }));
+    await userEvent.click(await within(sheet).findByRole('button', { name: /glm-flash/ }));
+    expect(screen.queryByRole('dialog', { name: 'מודל לשיחה הזאת' })).not.toBeInTheDocument();
+    // Focus goes back to the button, which now names the pick.
+    const picked = screen.getByRole('button', { name: 'מודל: glm-flash, חיפוש ברשת: המודל מחליט' });
+    await waitFor(() => expect(picked).toHaveFocus());
+    await say('מה חדש?');
+    await screen.findByText('היי לך!');
+    expect(requests[0]).toMatchObject({ provider: 'venice', model: 'glm-flash', webSearch: 'auto' });
+    // Searching, so not encrypted: no enclave check is offered for it.
+    expect(screen.queryByRole('button', { name: /בדיקת ההצפנה/ })).not.toBeInTheDocument();
+  });
+
+  const ppqList = async () => [
+    { id: 'private/vision', name: 'Vision', kind: 'text' as const, privacy: 'private' as const, uncensored: false, tee: false, e2ee: false, webSearch: true, vision: true, functionCalling: false, maxImages: 3, price: null },
+  ];
+  const both: Services['listModels'] = async (provider) => (provider === 'payperq' ? ppqList() : list());
+
+  it("follows the pick: its provider's key, its model, files; and says not set up once that key is gone", async () => {
+    const apiKeys = { venice: 'sk-venice', payperq: 'sk-ppq' };
+    const { requests } = open({ settings: { parentUse: true }, listModels: both, apiKeys });
+    // The parent area's chat model has no model for files: nothing to attach.
+    expect(screen.queryByRole('button', { name: 'צירוף קובץ' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    await userEvent.click(screen.getByRole('tab', { name: 'PayPerQ' }));
+    await userEvent.click(await screen.findByRole('button', { name: /private\/vision/ }));
+    // The picked model reads pictures: files can be attached now.
+    expect(screen.getByRole('button', { name: 'מודל: private/vision, בלי חיפוש ברשת' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'צירוף קובץ' })).toBeInTheDocument();
+    await say('שלום');
+    await screen.findByText('היי לך!');
+    expect(requests[0]).toMatchObject({ provider: 'payperq', model: 'private/vision', apiKey: 'sk-ppq' });
+    // The PayPerQ key is taken away (another tab of the site): the chat can't send, and says so.
+    apiKeys.payperq = '';
+    act(() => void window.dispatchEvent(new Event('storage')));
+    expect(await screen.findByText(SETUP_MESSAGE)).toBeInTheDocument();
+    expect(sendButton()).toBeDisabled();
+  });
+
+  it('lets nothing be picked from a provider without a key', async () => {
+    open({ settings: { parentUse: true }, listModels: both, apiKeys: { venice: 'sk-venice', payperq: '' } });
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    await userEvent.click(screen.getByRole('tab', { name: 'PayPerQ' }));
+    expect(await screen.findByRole('button', { name: /private\/vision/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it("can't be opened while an answer is being written, when a pick can't change", async () => {
+    open({ settings: { parentUse: true }, listModels: list, send: hangsAfter('חצי') });
+    await say('שלום');
+    await screen.findByText('חצי');
+    expect(screen.getByRole('button', { name: /^מודל:/ })).toBeDisabled();
+  });
+
+  it('closes when an answer starts while it is open (the re-ask of a cut answer), with focus on the stop button', async () => {
+    const cut: { fail?: () => void } = {};
+    let calls = 0;
+    const send: Send = (request) => {
+      calls += 1;
+      if (calls === 1) return new Promise((_, reject) => (cut.fail = () => reject(new AiError('network'))));
+      // The re-ask: written until the test ends.
+      return hangsAfter('שוב')(request);
+    };
+    open({ settings: { parentUse: true }, listModels: list, send });
+    await say('שלום');
+    // The app leaves the screen and the phone cuts the call; the re-ask waits for the app to be back.
+    const visibility = (state: 'hidden' | 'visible') => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    visibility('hidden');
+    await act(async () => cut.fail?.());
+    await waitFor(() => expect(screen.getByRole('button', { name: /^מודל:/ })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    expect(screen.getByRole('dialog', { name: 'מודל לשיחה הזאת' })).toBeInTheDocument();
+    visibility('visible');
+    await screen.findByText('שוב');
+    expect(screen.queryByRole('dialog', { name: 'מודל לשיחה הזאת' })).not.toBeInTheDocument();
+    // The model button is disabled now, so focus goes to the stop button, not to the page.
+    expect(screen.getByRole('button', { name: 'עצירה' })).toHaveFocus();
+  });
+
+  it('is not offered in drawing, which keeps the parent area\'s model', async () => {
+    open({ settings: { parentUse: true }, listModels: list });
+    // The drawing card of the opening screen.
+    await userEvent.click(screen.getByRole('button', { name: /^ציור/ }));
+    expect(screen.queryByRole('button', { name: /מודל:/ })).not.toBeInTheDocument();
+    expect(screen.getByText('model-draw')).toBeInTheDocument();
   });
 });

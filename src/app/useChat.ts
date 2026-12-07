@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiProviderId } from '../ai/catalog';
+import type { ModelInfo } from '../ai/models';
 import { receiptIsForCall, type PpqReceipt } from '../ai/ppqReceipt';
 import { AiError, type AiErrorReason, type EnclaveReport, type GeneratedImage } from '../ai/providers';
 import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
@@ -32,6 +33,12 @@ export interface Services {
    * there is no such check; then the panel is not offered.
    */
   checkEnclave?: (provider: AiProviderId, model: string, apiKey: string, signal: AbortSignal) => Promise<EnclaveReport>;
+  /**
+   * The provider's list of models, for the model picker of a parent's own chat (src/ai/send.ts,
+   * `listModels`): the call carries the saved key and nothing else (PayPerQ's, none). The list is
+   * cleaned there and never stored. Absent where there is no such list; then no picker is offered.
+   */
+  listModels?: (provider: AiProviderId) => Promise<ModelInfo[]>;
   /** Keeps why a message failed (reason and detail), for the parent area: in memory only (src/app/sendProblems.ts). */
   noteSendProblem?: (problem: string) => void;
   /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */
