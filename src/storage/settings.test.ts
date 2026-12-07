@@ -73,6 +73,9 @@ describe("callFor: a parent's pick of model", () => {
 
   it('never calls a router, nor a model that always searches while search is off', () => {
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'openrouter/auto', search: 'on' } }).model).toBe('');
+    for (const router of ['autoclaw/coding', 'autorouter/fast', 'ppq/free', 'openrouter/free:beta', '~openrouter/auto']) {
+      expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: router, search: 'off' } }).model).toBe('');
+    }
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'perplexity/sonar', search: 'off' } })).toMatchObject({ model: '', fileModel: '' });
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'perplexity/sonar', search: 'on' } }).model).toBe('perplexity/sonar');
     // An uncensored model may answer: only a parent's own use gets here.

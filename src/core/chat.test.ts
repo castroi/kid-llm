@@ -447,6 +447,11 @@ describe("a parent's pick of model", () => {
       { ...pick, model: 42 },
       { ...pick, provider: 'payperq', model: 'auto' },
       { ...pick, provider: 'payperq', model: 'openrouter/auto' },
+      // PayPerQ's smart routers and free aliases pick another model each call, like any router.
+      { ...pick, provider: 'payperq', model: 'autoclaw/coding' },
+      { ...pick, provider: 'payperq', model: 'autorouter/fast' },
+      { ...pick, provider: 'payperq', model: 'ppq/free' },
+      { ...pick, provider: 'payperq', model: '~openrouter/auto' },
     ]) {
       expect(sanitizePick(bad)).toBeNull();
       expect(sanitizeChat({ ...parents, pick: bad })).not.toHaveProperty('pick');
