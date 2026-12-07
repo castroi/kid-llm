@@ -226,18 +226,22 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                     checked={searchHere === choice}
                     disabled={choice === 'off' && searchesAlways}
                     onChange={() => chooseSearch(choice)}
-                    aria-describedby={choice === 'off' && searchesAlways ? `${ids}-always ${ids}-search-note` : `${ids}-search-note`}
+                    aria-describedby={[choice === 'off' && searchesAlways && `${ids}-always`, choice !== 'off' && pickNotSent && `${ids}-not-sent`, `${ids}-search-note`].filter(Boolean).join(' ')}
                   />
                   <span>{SEARCH_LABELS[choice]}</span>
                 </label>
               ))}
             </div>
             {searchesAlways && <p id={`${ids}-always`} className="hint warning">המודל הזה מחפש ברשת בכל הודעה, ולכן אי אפשר לכבות את החיפוש איתו.</p>}
-            {pickNotSent && (
-              <p className="hint warning" role="status">
-                <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מקיימת <bdi dir="ltr" lang="en">ZDR</bdi> למודל הזה כשהוא מחפש ברשת, ולכן ההודעות בשיחה לא יישלחו עד שמכבים את החיפוש או בוחרים מודל אחר.
-              </p>
-            )}
+            {/* Always there, so VoiceOver announces the warning when it appears inside it. */}
+            <div role="status">
+              {pickNotSent && (
+                <p id={`${ids}-not-sent`} className="hint warning">
+                  <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מקיימת <bdi dir="ltr" lang="en">ZDR</bdi> למודל הזה כשהוא מחפש ברשת, ולכן ההודעות בשיחה לא יישלחו עד ש
+                  {searchesAlways ? 'בוחרים מודל אחר (הוא מחפש בכל הודעה).' : 'מכבים את החיפוש או בוחרים מודל אחר.'}
+                </p>
+              )}
+            </div>
             <p id={`${ids}-search-note`} className="hint">
               כשהחיפוש לא כבוי, כל השיחה עשויה להגיע למנוע חיפוש, ובלי הצפנה. הודעה שנשלחים איתה קבצים יוצאת בלי חיפוש, וכך גם ההודעות שאחריה כל עוד הקבצים נשלחים שוב.
               {tab === 'payperq' && ' כל חיפוש של PayPerQ עולה כ-USD 0.02.'}

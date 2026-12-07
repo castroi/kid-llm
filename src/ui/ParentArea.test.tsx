@@ -1061,7 +1061,7 @@ describe('the model picker', () => {
     const { phone } = await openWithList({ settings, models: [...MODELS, tagged] });
     // The hint names the model, its field points to it, and the list's status line says to look.
     const hint = screen.getByText(/התיוג עוד לא נשמר/);
-    expect(hint).toHaveTextContent(/יש תיוג ZDR ל-\s*ppq-zdr/);
+    expect(hint).toHaveTextContent(/יש תיוג ZDR ל-ppq-zdr, אבל.*ההודעות אליו נשלחות/);
     expect(screen.getByLabelText(CHAT)).toHaveAccessibleDescription(/התיוג עוד לא נשמר/);
     expect(screen.getByLabelText('מודל למצב "חיפוש"')).not.toHaveAccessibleDescription(/התיוג עוד לא נשמר/);
     expect(screen.getByText(/נטענו 6 מודלים/)).toHaveTextContent(/יש מודל שצריך לשמור שוב/);
@@ -1069,6 +1069,14 @@ describe('the model picker', () => {
     expect(phone.settings.zdr).toEqual(['ppq-zdr']);
     expect(screen.queryByText(/התיוג עוד לא נשמר/)).toBeNull();
     expect(screen.getByText(/נטענו 6 מודלים/)).not.toHaveTextContent(/יש מודל שצריך לשמור שוב/);
+  });
+
+  it('names every saved model that lacks the ZDR tag, in the plural when there are several', async () => {
+    const settings = { provider: 'payperq' as const, models: { chat: 'ppq-zdr', search: '', math: 'ppq-zdr-2', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null };
+    await openWithList({ settings, models: [...MODELS, model('ppq-zdr', { privacy: 'zdr' }), model('ppq-zdr-2', { privacy: 'zdr' })] });
+    expect(screen.getByText(/התיוג עוד לא נשמר/)).toHaveTextContent(/ל-ppq-zdr, ppq-zdr-2, אבל.*ההודעות אליהם נשלחות/);
+    expect(screen.getByText(/נטענו 7 מודלים/)).toHaveTextContent(/יש מודלים שצריך לשמור שוב/);
+    expect(screen.getByLabelText('מודל למצב "חשבון"')).toHaveAccessibleDescription(/התיוג עוד לא נשמר/);
   });
 
   it('never marks a model ZDR by its name, keeps a saved mark the list does not know, and drops one the list does not tag', async () => {

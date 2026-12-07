@@ -231,11 +231,20 @@ describe('ZDR in the picker', () => {
 
   it('says so when the pick on its tab is a ZDR model that may be Claude Opus 4.8 with search on, and not with search off', async () => {
     open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'on', zdr: true } });
-    expect(await screen.findByText(/לא מקיימת/, { selector: '[role="status"]' })).toHaveTextContent(/לא מקיימת ZDR למודל הזה כשהוא מחפש ברשת/);
+    const warning = await screen.findByText(/לא מקיימת/);
+    expect(warning.closest('[role="status"]')).not.toBeNull();
+    expect(warning).toHaveTextContent(/לא מקיימת ZDR למודל הזה כשהוא מחפש ברשת.*מכבים את החיפוש או בוחרים מודל אחר/);
+    expect(screen.getByRole('radio', { name: 'תמיד', checked: true })).toHaveAccessibleDescription(/לא מקיימת ZDR/);
     cleanup();
     open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'off', zdr: true } });
     await screen.findByRole('button', { name: /claude-opus-4\.8/ });
     expect(screen.queryByText(/לא מקיימת ZDR למודל הזה/)).toBeNull();
+    cleanup();
+    // One that always searches can't have search turned off, so the advice is only another model.
+    open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8:online', search: 'on', zdr: true } });
+    const always = await screen.findByText(/לא מקיימת/);
+    expect(always).toHaveTextContent(/בוחרים מודל אחר \(הוא מחפש בכל הודעה\)/);
+    expect(always).not.toHaveTextContent(/מכבים את החיפוש/);
   });
 
   it("adds ZDR to a pick made before the tag was saved with picks, once the list says so, and never takes it away", async () => {

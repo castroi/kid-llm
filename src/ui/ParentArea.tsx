@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
 import { AI_PROVIDERS, canCheckKey, canDraw, modelsNeedKey, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, isModelId, isRouterModel, looksUncensored, mayBeOpus48, type ModelInfo } from '../ai/models';
@@ -276,6 +276,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
   const [limitText, setLimitText] = useState(() => (draft.dailyLimit === null ? '' : String(draft.dailyLimit)));
   // The settings as last saved from this screen (or as it opened), to compare the screen with.
   const [savedSnapshot, setSavedSnapshot] = useState(() => snapshot(draft, limitText));
+  // The settings as saved, read once and again after each save (for the ZDR hint, not on every keystroke).
+  const [savedSettings, setSavedSettings] = useState(() => parent.loadSettings());
   // The saved key is never read back: only whether there is one. What is typed here replaces it on save.
   const [keyText, setKeyText] = useState('');
   const [keySaved, setKeySaved] = useState(() => parent.hasApiKey(draft.provider));
@@ -400,13 +402,13 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
    * Models already saved for PayPerQ that the loaded list tags ZDR, without the tag saved with
    * them (chosen before there was one): their calls go without the flag until the parent saves again.
    */
-  const zdrNotSaved = ((): string[] => {
-    if (provider !== 'payperq' || models === null) return [];
-    const saved = parent.loadSettings();
-    if (saved.provider !== 'payperq') return [];
-    const names = [...Object.values(saved.models), saved.fileModel ?? ''].map((name) => name.trim()).filter((name) => name !== '');
-    return [...new Set(names.filter((name) => listed(name)?.privacy === 'zdr' && !(saved.zdr ?? []).includes(name)))];
-  })();
+  const zdrNotSaved = useMemo((): string[] => {
+    if (provider !== 'payperq' || models === null || savedSettings.provider !== 'payperq') return [];
+    const names = [...Object.values(savedSettings.models), savedSettings.fileModel ?? ''].map((name) => name.trim()).filter((name) => name !== '');
+    const tagged = (name: string) => models.find((entry) => entry.id.toLowerCase() === name.toLowerCase())?.privacy === 'zdr';
+    return [...new Set(names.filter((name) => tagged(name) && !(savedSettings.zdr ?? []).includes(name)))];
+  }, [provider, models, savedSettings]);
+  const zdrMany = zdrNotSaved.length > 1;
   /** The hint's id, for a field whose saved model is one of them. */
   const zdrNotSavedFor = (model: string | undefined): string | false => zdrNotSaved.includes((model ?? '').trim()) && 'zdr-not-saved';
 
@@ -514,6 +516,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     if (savedSettings) {
       setDraft(toSave);
       setSavedSnapshot(snapshot(toSave, limitText));
+      setSavedSettings(parent.loadSettings());
     }
     setKeySaved(parent.hasApiKey(provider));
     setSwitchStatus('');
@@ -720,7 +723,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
           {list.state === 'idle' && <p className="hint">עם מפתח אפשר לטעון את רשימת המודלים של הספק ולבחור ממנה. בלי הרשימה מקלידים את שם המודל.</p>}
           <div className="status" role="status">
             {list.state === 'loading' && <p className="hint">טוען את רשימת המודלים...</p>}
-            {list.state === 'ready' && <p className="hint">נטענו {list.models.length} מודלים מהספק. אפשר לבחור מהרשימה או להקליד שם מודל. לכל שדה מוצגים רק המודלים שמתאימים לו.{zdrNotSaved.length > 0 && ' יש מודל שצריך לשמור שוב, ראו למטה.'}</p>}
+            {list.state === 'ready' && <p className="hint">נטענו {list.models.length} מודלים מהספק. אפשר לבחור מהרשימה או להקליד שם מודל. לכל שדה מוצגים רק המודלים שמתאימים לו.{zdrNotSaved.length > 0 && (zdrMany ? ' יש מודלים שצריך לשמור שוב, ראו למטה.' : ' יש מודל שצריך לשמור שוב, ראו למטה.')}</p>}
             {list.state === 'failed' && (
               <>
                 <p className="hint">רשימת המודלים לא נטענה: {list.text} אפשר להקליד את שם המודל.</p>
@@ -761,7 +764,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
                   <bdi dir="ltr" lang="en">{name}</bdi>
                 </span>
               ))}
-              , אבל התיוג עוד לא נשמר: עד שלוחצים על "שמירה", ההודעות אליו נשלחות בלי הבקשה שהספק לא ישמור דבר.
+              , אבל התיוג עוד לא נשמר: עד שלוחצים על "שמירה", ההודעות {zdrMany ? 'אליהם' : 'אליו'} נשלחות בלי הבקשה שהספק לא ישמור דבר.
             </p>
           )}
           {MODES.filter((m) => isReady(m.id) && (m.id !== 'draw' || canDraw(provider))).map((m) => (
