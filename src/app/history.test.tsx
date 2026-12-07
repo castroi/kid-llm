@@ -160,7 +160,7 @@ describe('the list of chats', () => {
   it("opens a parent's own chat saved in maths in chat, since only chat, drawing and tools are offered there", async () => {
     openApp(memoryStore([{ ...savedChat('p', 'שברים להורה', NOW - HOUR, 'math'), parentUse: true }]), answersNow, { parentUse: true });
     const list = await openList();
-    await userEvent.click(await list.findByRole('button', { name: /שברים להורה/ }));
+    await userEvent.click(await list.findByRole('button', { name: /^שברים להורה/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(title()).toBe('שברים להורה');
     expect(screen.getByRole('button', { name: 'שיחה' })).toBeInTheDocument();
