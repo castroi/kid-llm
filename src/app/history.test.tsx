@@ -157,6 +157,16 @@ describe('the list of chats', () => {
     expect(screen.getByRole('button', { name: 'חשבון' })).toBeInTheDocument();
   });
 
+  it("opens a parent's own chat saved in maths in chat, since only chat, drawing and tools are offered there", async () => {
+    openApp(memoryStore([{ ...savedChat('p', 'שברים להורה', NOW - HOUR, 'math'), parentUse: true }]), answersNow, { parentUse: true });
+    const list = await openList();
+    await userEvent.click(await list.findByRole('button', { name: /שברים להורה/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(title()).toBe('שברים להורה');
+    expect(screen.getByRole('button', { name: 'שיחה' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'חשבון' })).not.toBeInTheDocument();
+  });
+
   it('lists the chat she is in and marks it', async () => {
     const store = memoryStore([savedChat('old', 'שיחה ישנה', NOW - DAY)]);
     openApp(store);
