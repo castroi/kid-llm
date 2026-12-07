@@ -208,10 +208,10 @@ describe('filterModels', () => {
 
 describe('mayBeOpus48', () => {
   it('catches Opus 4.8 under any name, an Opus with no version and an alias, and nothing else', () => {
-    for (const name of ['anthropic/claude-opus-4.8', 'claude-opus-4-8', 'Anthropic/Claude-Opus-4.8', 'opus-4.8', 'claude-4.8-opus-20260101', 'anthropic/claude-opus-4.8:online', '~anthropic/claude-opus-latest', 'anthropic/claude-opus', 'claude-opus-4', 'claude-opus-48', 'opus48', 'anthropic/claude-opus-48:online', 'claude-opus-408', 'claude-opus-20261201', 'claude-opus-4_8', 'claude-opus.4.8', 'claude-opus-04.8']) {
+    for (const name of ['anthropic/claude-opus-4.8', 'claude-opus-4-8', 'Anthropic/Claude-Opus-4.8', 'opus-4.8', 'claude-4.8-opus-20260101', 'anthropic/claude-opus-4.8:online', '~anthropic/claude-opus-latest', 'anthropic/claude-opus', 'claude-opus-4', 'claude-opus-48', 'opus48', 'anthropic/claude-opus-48:online', 'claude-opus-408', 'claude-opus-20261201', 'claude-opus-4_8', 'claude-opus.4.8', 'claude-opus-04.8', 'claude-opus-2026-12-01', 'anthropic/claude-opus-2026-12-01', 'claude-opus-4-20261201', 'claude-opus-4-2026-12-01', 'claude-opus-4.80', 'claude-opus-4.08', 'us.anthropic.claude-opus-4-8-v1:0', 'claude-opus-4-8@20261001', 'claude-opus-4-8-20261201']) {
       expect(mayBeOpus48(name)).toBe(true);
     }
-    for (const name of ['anthropic/claude-opus-4.81', 'claude-opus-4.5', 'claude-opus-4-5-20251101', 'anthropic/claude-sonnet-4.8', 'claude-opus-14.8', 'meta-llama/llama-3.3-70b', 'anthropic/claude-opus-5', 'claude-3-opus', 'claude-3-opus-20240229', 'claude-opus5', 'claude-opus_5', 'claude-5-opus', 'claude-opus-5-5', 'claude-opus-1.4.8']) {
+    for (const name of ['anthropic/claude-opus-4.81', 'claude-opus-4.5', 'claude-opus-4-5-20251101', 'anthropic/claude-sonnet-4.8', 'claude-opus-14.8', 'meta-llama/llama-3.3-70b', 'anthropic/claude-opus-5', 'claude-3-opus', 'claude-3-opus-20240229', 'claude-opus5', 'claude-opus_5', 'claude-5-opus', 'claude-opus-5-5', 'claude-opus-1.4.8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-opus-5-5-20260921', 'claude-opus-4-5-20251101', 'claude-3-opus-20240229']) {
       expect(mayBeOpus48(name)).toBe(false);
     }
   });

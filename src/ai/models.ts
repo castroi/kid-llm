@@ -270,17 +270,21 @@ export function modelsFor(field: ModelField, models: readonly ModelInfo[], withU
  * any letter case and suffix (also `opus.4.8`, `04.8`, `4_8`), or an alias (`~` before it, or
  * "latest" in it), or no version that rules 4.8 out: another full version (`4.5`, `4-5-2025…`),
  * or a single-digit main version other than 4 next to "opus" (`claude-opus-5`, `claude-3-opus`).
- * A run of digits (`opus-48`, `opus-20261201`) rules nothing out: it could be 4.8 or a date alias.
+ * A run of digits (`opus-48`) rules nothing out, and a date (`20261201`, `2026-12-01`) is set
+ * aside before looking for a version, since it could stand for the newest model; so
+ * `claude-opus-4-20250514` counts too. 4.80 and 4.08 count as 4.8.
  * `claude-opus-4` and a bare `opus` still count. A name caught wrongly is only refused with ZDR and
  * search; it is never sent without ZDR. (No regex lookbehind: older iPhones lack it.)
  */
 export function mayBeOpus48(model: string): boolean {
   const name = model.trim().toLowerCase();
   if (!name.includes('opus')) return false;
-  if (/(?:^|[^\d.]|(?:^|\D)\.)0?4[._-]?8(?!\d)/.test(name)) return true;
+  if (/(?:^|[^\d.]|(?:^|\D)\.)0?4[._-]?0?80*(?!\d)/.test(name)) return true;
   if (name.startsWith('~') || name.includes('latest')) return true;
-  if (/\d[.-]\d/.test(name)) return false;
-  const main = /opus[-_ ]?(\d)(?!\d)/.exec(name)?.[1] ?? /(?:^|\D)(\d)[-_ ]?opus/.exec(name)?.[1];
+  // A date says nothing about the version: set it aside, so its dashes aren't read as one.
+  const undated = name.replace(/(?:19|20)\d\d[-._]?\d\d[-._]?\d\d/g, '#');
+  if (/\d[.-]\d/.test(undated)) return false;
+  const main = /opus[-_ ]?(\d)(?!\d)/.exec(undated)?.[1] ?? /(?:^|\D)(\d)[-_ ]?opus/.exec(undated)?.[1];
   if (main !== undefined) return main === '4';
   return true;
 }

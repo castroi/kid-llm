@@ -508,12 +508,12 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
       functionCalling: calling.length > 0 ? calling : undefined,
       fileModelImages,
     };
-    const savedSettings = parent.saveSettings(toSave);
+    const stored = parent.saveSettings(toSave);
     const savedKey = keyText.trim() ? parent.saveApiKey(provider, keyText) : true;
     if (savedKey) setKeyText('');
     // The screen holds what was saved, with the marks worked out above, so going back to this
     // provider later (which brings back what is saved) is no change.
-    if (savedSettings) {
+    if (stored) {
       setDraft(toSave);
       setSavedSnapshot(snapshot(toSave, limitText));
       setSavedSettings(parent.loadSettings());
@@ -521,7 +521,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     setKeySaved(parent.hasApiKey(provider));
     setSwitchStatus('');
     const saved = !parentUse && marks.length > 0 ? 'נשמר. מודל לא מצונזר לא עונה כשהאפליקציה בשימוש של ילדה.' : 'נשמר.';
-    setSaveStatus(savedSettings && savedKey ? saved : 'לא נשמר. ייתכן שהאחסון בדפדפן חסום או מלא.');
+    setSaveStatus(stored && savedKey ? saved : 'לא נשמר. ייתכן שהאחסון בדפדפן חסום או מלא.');
   };
 
   /**

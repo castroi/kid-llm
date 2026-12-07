@@ -233,8 +233,8 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
               ))}
             </div>
             {searchesAlways && <p id={`${ids}-always`} className="hint warning">המודל הזה מחפש ברשת בכל הודעה, ולכן אי אפשר לכבות את החיפוש איתו.</p>}
-            {/* Always there, so VoiceOver announces the warning when it appears inside it. */}
-            <div role="status">
+            {/* Always there, so VoiceOver announces the warning when it appears inside it; `.status:empty` keeps it out of the layout until then. */}
+            <div className="status" role="status">
               {pickNotSent && (
                 <p id={`${ids}-not-sent`} className="hint warning">
                   <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מקיימת <bdi dir="ltr" lang="en">ZDR</bdi> למודל הזה כשהוא מחפש ברשת, ולכן ההודעות בשיחה לא יישלחו עד ש

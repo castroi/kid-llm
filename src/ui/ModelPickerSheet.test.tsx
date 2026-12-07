@@ -233,7 +233,7 @@ describe('ZDR in the picker', () => {
     open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'on', zdr: true } });
     const warning = await screen.findByText(/לא מקיימת/);
     expect(warning.closest('[role="status"]')).not.toBeNull();
-    expect(warning).toHaveTextContent(/לא מקיימת ZDR למודל הזה כשהוא מחפש ברשת.*מכבים את החיפוש או בוחרים מודל אחר/);
+    expect(warning).toHaveTextContent(/לא מקיימת ZDR למודל הזה כשהוא מחפש ברשת, ולכן ההודעות בשיחה לא יישלחו עד שמכבים את החיפוש או בוחרים מודל אחר\./);
     expect(screen.getByRole('radio', { name: 'תמיד', checked: true })).toHaveAccessibleDescription(/לא מקיימת ZDR/);
     cleanup();
     open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'off', zdr: true } });
@@ -243,7 +243,7 @@ describe('ZDR in the picker', () => {
     // One that always searches can't have search turned off, so the advice is only another model.
     open({ provider: 'payperq', pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8:online', search: 'on', zdr: true } });
     const always = await screen.findByText(/לא מקיימת/);
-    expect(always).toHaveTextContent(/בוחרים מודל אחר \(הוא מחפש בכל הודעה\)/);
+    expect(always).toHaveTextContent(/עד שבוחרים מודל אחר \(הוא מחפש בכל הודעה\)\./);
     expect(always).not.toHaveTextContent(/מכבים את החיפוש/);
   });
 
@@ -256,3 +256,26 @@ describe('ZDR in the picker', () => {
     expect(untagged.onPick).not.toHaveBeenCalled();
   });
 });
+
+describe('the status region for a pick that goes unsent', () => {
+  it('is there, empty, before the warning, and the warning appears inside that same region', () => {
+    const off: ParentPick = { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'off', zdr: true };
+    const base: ModelPickerSheetProps = {
+      pick: off,
+      provider: 'payperq',
+      model: 'chat-model',
+      hasKey: { venice: true, payperq: true },
+      hasMessages: false,
+      listModels: vi.fn(() => Promise.resolve(PPQ)),
+      onPick: vi.fn(),
+      onClose: vi.fn(),
+    };
+    const { rerender } = render(<ModelPickerSheet {...base} />);
+    const region = within(screen.getByRole('group', { name: 'חיפוש ברשת' })).getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+    rerender(<ModelPickerSheet {...base} pick={{ ...off, search: 'on' }} />);
+    expect(within(screen.getByRole('group', { name: 'חיפוש ברשת' })).getByRole('status')).toBe(region);
+    expect(region).toHaveTextContent(/עד שמכבים את החיפוש או בוחרים מודל אחר/);
+  });
+});
+
