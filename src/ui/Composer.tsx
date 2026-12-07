@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Ref } from 'react';
 import { AttachmentError, limitFor, MAX_DOCUMENTS, withinLimits, type Attachment, type AttachmentProblem, type LimitProblem } from '../core/attachment';
 import { MAX_MESSAGE_CHARS, type SearchChoice } from '../core/chat';
 import { limitMessage, NO_MORE_FILES_MESSAGE, PREPARING_FILES_MESSAGE, pickMessage } from '../core/kidMessages';
@@ -43,13 +43,15 @@ export interface ComposerProps {
    * A parent's own chat only: the model's name becomes a button that opens the model picker, and
    * shows whether the chat searches the web. Absent in her use and on her chats.
    */
-  modelPicker?: { search: SearchChoice; onOpen: () => void; buttonRef?: RefObject<HTMLButtonElement | null> };
+  modelPicker?: { search: SearchChoice; onOpen: () => void };
+  /** The model button, for the picker to send focus back to. Apart from `modelPicker`: a ref is not render data. */
+  modelButtonRef?: Ref<HTMLButtonElement>;
 }
 
 const SEARCH_STATE: Record<SearchChoice, string> = { off: 'בלי חיפוש ברשת', auto: 'חיפוש ברשת: המודל מחליט', on: 'חיפוש ברשת: תמיד' };
 
 /** Where she writes. Enter makes a new line, as on any phone keyboard; the button sends. */
-export function Composer({ mode, model, writing, blocked, attach, pictureLimit = 1, onSend, onStop, onPickMode, onDraftChange, modelPicker }: ComposerProps) {
+export function Composer({ mode, model, writing, blocked, attach, pictureLimit = 1, onSend, onStop, onPickMode, onDraftChange, modelPicker, modelButtonRef }: ComposerProps) {
   const [text, setText] = useState('');
   const [items, setItems] = useState<readonly Item[]>([]);
   const [problem, setProblem] = useState('');
@@ -243,7 +245,7 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
           {/* Outside the mode button, so the button is still named by its mode alone. */}
           {modelPicker ? (
             // Not while an answer is being written: the pick it started with is the one it is saved with.
-            <button ref={modelPicker.buttonRef} type="button" className="model-chip" aria-haspopup="dialog" disabled={writing} onClick={modelPicker.onOpen}>
+            <button ref={modelButtonRef} type="button" className="model-chip" aria-haspopup="dialog" disabled={writing} onClick={modelPicker.onOpen}>
               {/* The space is a text of its own: a screen reader drops one at the end of a hidden label, and would read "מודל:model". */}
               <span className="visually-hidden">מודל:</span>{' '}
               {model ? (

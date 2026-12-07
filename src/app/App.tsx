@@ -249,7 +249,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
         blocked={blocked}
         attach={(call.picked ? setup.hasKey[call.provider] && call.fileModel !== '' : setup.filesReady) && !blocked && canAttachIn(mode) ? services.prepareAttachment : null}
         pictureLimit={call.pictureLimit}
-        modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true), buttonRef: modelButton } : undefined}
+        modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true) } : undefined}
+        modelButtonRef={modelButton}
         onSend={send}
         onStop={stop}
         onPickMode={() => setPickingMode(true)}
