@@ -380,6 +380,16 @@ describe('a list kept from an earlier opening', () => {
     expect(option('glm-flash')).toHaveAccessibleDescription(/לא הצלחנו לעדכן/);
   });
 
+  it("doesn't ask again when the screen hands it the same keys in a new object (every return to the screen)", async () => {
+    const cache = controlled();
+    const shown = open({ lists: cache.lists });
+    expect(cache.listModels).toHaveBeenCalledTimes(2);
+    shown.view.rerender(
+      <ModelPickerSheet pick={undefined} provider="venice" model="chat-model" hasKey={{ venice: true, payperq: true }} hasMessages={false} lists={cache.lists} onPick={shown.onPick} onClose={shown.onClose} />,
+    );
+    expect(cache.listModels).toHaveBeenCalledTimes(2);
+  });
+
   it("doesn't count a list asked for by an earlier opening that was still on its way", async () => {
     const cache = controlled();
     const first = open({ lists: cache.lists });

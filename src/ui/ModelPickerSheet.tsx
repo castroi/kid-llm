@@ -112,7 +112,11 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   // kept from an earlier opening is shown meanwhile. A list that needs a key isn't asked for without one.
   const needsKey = (id: AiProviderId) => AI_PROVIDERS[id].modelsNeedKey && !hasKey[id];
   const keyless = needsKey(tab);
-  const askable = useMemo(() => PROVIDERS.filter((id) => !(AI_PROVIDERS[id].modelsNeedKey && !hasKey[id])), [hasKey]);
+  // By the two answers, not the object: the screen makes a new one each time it reads the settings
+  // (every return to the screen), and asking again then would stop a request on its way.
+  const veniceAskable = !needsKey('venice');
+  const ppqAskable = !needsKey('payperq');
+  const askable = useMemo(() => PROVIDERS.filter((id) => (id === 'venice' ? veniceAskable : ppqAskable)), [veniceAskable, ppqAskable]);
   const snapshot = useSyncExternalStore(lists.subscribe, lists.getSnapshot);
   // Asked again after the lists were forgotten while the sheet is open (another tab changed the settings).
   const cleared = snapshot.cleared;
@@ -308,7 +312,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
               {/* Seen, not announced: it follows the list, which may change in the background. */}
               <p className="hint model-count">{countText(matching.length)}</p>
               {/* Always there, hidden once the list came, so the list below doesn't move when it does. */}
-              <p id={`${ids}-updating`} className="hint model-updating" aria-hidden={fresh || refreshFailed || undefined}>
+              <p id={`${ids}-updating`} className="hint model-updating" aria-hidden={fresh || refreshFailed || !hasKey[tab] || undefined}>
                 הרשימה מתעדכנת; אפשר לבחור ממנה כשתתעדכן.
               </p>
               {matching.length > 0 && (

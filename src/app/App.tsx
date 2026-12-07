@@ -77,7 +77,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // The model picker's lists, kept in memory so it opens without loading again (src/app/modelLists.ts).
   // Filled only when the picker opens, which only a parent's own use offers.
   const listModels = services.listModels;
-  const [modelLists] = useState(() => (listModels ? createModelListCache(listModels) : null));
+  // Fails closed: a list is asked for or kept only while the saved settings say a parent's own use.
+  const [modelLists] = useState(() => (listModels ? createModelListCache(listModels, () => services.loadSettings().parentUse === true) : null));
   const refreshSetup = useCallback(() => {
     const next = readSetup(services);
     // The app changed hands (her use, or a parent's own): the chat on the screen is not carried

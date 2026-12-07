@@ -8,22 +8,22 @@ import { expect, test, type Page } from '@playwright/test';
  * and when the lists are forgotten, is covered by the unit tests.
  */
 
-const MODELS = {
-  data: [
-    { id: 'private/alpha', name: 'Alpha', type: 'chat', architecture: { input_modalities: ['text'] }, privacyLevel: 'e2e' },
-    { id: 'beta/model', name: 'Beta', type: 'chat', architecture: { input_modalities: ['text', 'image'] } },
-  ],
-};
+const ALPHA = { id: 'private/alpha', name: 'Alpha', type: 'chat', architecture: { input_modalities: ['text'] }, privacyLevel: 'e2e' };
+const BETA = { id: 'beta/model', name: 'Beta', type: 'chat', architecture: { input_modalities: ['text', 'image'] } };
 
-/** A parent's own use with PayPerQ, and PayPerQ's list answered at once the first time, then only when the test lets it. */
-async function openParentChat(page: Page) {
+/**
+ * A parent's own use with PayPerQ. Its list is answered at once the first time; later ones with
+ * `later`, only when the test lets them.
+ */
+async function openParentChat(page: Page, later: object[] = [ALPHA, BETA]) {
   let calls = 0;
   let release: () => void = () => undefined;
   const released = new Promise<void>((done) => (release = done));
   await page.route('https://api.ppq.ai/v1/models**', async (route) => {
     calls += 1;
-    if (calls > 1) await released;
-    await route.fulfill({ json: MODELS, headers: { 'Access-Control-Allow-Origin': '*' } });
+    const first = calls === 1;
+    if (!first) await released;
+    await route.fulfill({ json: { data: first ? [ALPHA, BETA] : later }, headers: { 'Access-Control-Allow-Origin': '*' } });
   });
   await page.addInitScript(() => {
     localStorage.setItem(
@@ -34,29 +34,29 @@ async function openParentChat(page: Page) {
   });
   await page.goto('/');
   await expect(page.getByLabel('הודעה')).toBeVisible();
-  return { release, calls: () => calls };
+
+  const modelButton = page.getByRole('button', { name: /^מודל:/ });
+  const sheet = page.getByRole('dialog', { name: 'מודל לשיחה הזאת' });
+  // The first opening loads the list; closed, then opened again while the new one is held back.
+  await modelButton.tap();
+  await expect(sheet.getByRole('button', { name: /private\/alpha/ })).not.toHaveAttribute('aria-disabled', 'true');
+  await sheet.getByRole('button', { name: 'סגירה' }).tap();
+  await expect(sheet).toBeHidden();
+  await modelButton.tap();
+  await expect.poll(() => calls).toBe(2);
+  return { sheet, release };
 }
 
 test('opened again, the model picker shows its list at once, and the list stays put with its focus when the new one comes', async ({ page }) => {
-  const { release, calls } = await openParentChat(page);
-  const modelButton = page.getByRole('button', { name: /^מודל:/ });
-  const sheet = page.getByRole('dialog', { name: 'מודל לשיחה הזאת' });
+  const { sheet, release } = await openParentChat(page);
   const alpha = sheet.getByRole('button', { name: /private\/alpha/ });
-
-  await modelButton.tap();
-  await expect(alpha).toBeVisible();
-  await expect(alpha).not.toHaveAttribute('aria-disabled', 'true');
-  await sheet.getByRole('button', { name: 'סגירה' }).tap();
-  await expect(sheet).toBeHidden();
-
-  await modelButton.tap();
   // The kept list, at once, while the new one is on its way: seen, not yet pickable.
   await expect(alpha).toBeVisible();
   await expect(sheet.getByText('טוענים את רשימת המודלים…')).toHaveCount(0);
   await expect(alpha).toHaveAttribute('aria-disabled', 'true');
-  expect(calls()).toBe(2);
-  const before = (await alpha.boundingBox())!;
+  // Measured after focusing: focus may scroll the sheet on a small screen.
   await alpha.focus();
+  const before = (await alpha.boundingBox())!;
 
   release();
   await expect(alpha).not.toHaveAttribute('aria-disabled', 'true');
@@ -66,4 +66,14 @@ test('opened again, the model picker shows its list at once, and the list stays 
   expect(after.height).toBeGreaterThanOrEqual(48);
   const filter = sheet.getByLabel('סינון לפי שם או תג');
   expect(await filter.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+});
+
+test('when the new list no longer has the focused model, focus goes to the sheet, not to the filter', async ({ page }) => {
+  const { sheet, release } = await openParentChat(page, [ALPHA]);
+  const beta = sheet.getByRole('button', { name: /beta\/model/ });
+  await beta.focus();
+  release();
+  await expect(beta).toHaveCount(0);
+  await expect(sheet).toBeFocused();
+  await expect(sheet.getByLabel('סינון לפי שם או תג')).not.toBeFocused();
 });

@@ -39,8 +39,12 @@ export interface ModelListCache {
 
 const EMPTY: ModelList = { models: null, loading: false, failed: false, from: 0 };
 
-/** Makes an empty cache. Each app (and each test) makes its own: nothing is shared between them. */
-export function createModelListCache(listModels: (provider: AiProviderId, signal: AbortSignal) => Promise<ModelInfo[]>): ModelListCache {
+/**
+ * Makes an empty cache. Each app (and each test) makes its own: nothing is shared between them.
+ * `allowed` is asked before every request and when one ends: only while it says yes (the saved
+ * settings say a parent's own use) is a list asked for or kept, whatever order the screen renders in.
+ */
+export function createModelListCache(listModels: (provider: AiProviderId, signal: AbortSignal) => Promise<ModelInfo[]>, allowed: () => boolean = () => true): ModelListCache {
   let lists: ModelLists = { venice: EMPTY, payperq: EMPTY, cleared: 0 };
   // Every request has a number, counted up and never reused, also across `clear`.
   let count = 0;
@@ -64,6 +68,7 @@ export function createModelListCache(listModels: (provider: AiProviderId, signal
     getSnapshot: () => lists,
     asked: () => count,
     refresh: (provider) => {
+      if (!allowed()) return;
       inFlight.get(provider)?.abort();
       const controller = new AbortController();
       inFlight.set(provider, controller);
@@ -74,6 +79,10 @@ export function createModelListCache(listModels: (provider: AiProviderId, signal
         // Only the newest request of this provider, and none made before a `clear`, brings anything in.
         if (inFlight.get(provider) !== controller) return;
         inFlight.delete(provider);
+        if (!allowed()) {
+          set(provider, EMPTY);
+          return;
+        }
         set(provider, { models: models ?? lists[provider].models, loading: false, failed: models === null, from: number });
       };
       let request: Promise<ModelInfo[]>;

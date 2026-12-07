@@ -108,6 +108,24 @@ describe('the model list cache', () => {
     expect(cache.getSnapshot().payperq.loading).toBe(true);
   });
 
+  it("asks for nothing, and keeps nothing that comes, while it isn't allowed (the phone is hers)", async () => {
+    let allowed = false;
+    const pending = deferred();
+    const listModels = vi.fn(() => pending.promise);
+    const cache = createModelListCache(listModels, () => allowed);
+    cache.refresh('venice');
+    expect(listModels).not.toHaveBeenCalled();
+    expect(cache.getSnapshot().venice.loading).toBe(false);
+    allowed = true;
+    cache.refresh('venice');
+    expect(listModels).toHaveBeenCalledTimes(1);
+    // The phone changed hands while the request was on its way.
+    allowed = false;
+    pending.resolve([model('a')]);
+    await settle();
+    expect(cache.getSnapshot().venice).toEqual({ models: null, loading: false, failed: false, from: 0 });
+  });
+
   it('stops telling a listener that unsubscribed', () => {
     const cache = createModelListCache(async () => []);
     const listener = vi.fn();
