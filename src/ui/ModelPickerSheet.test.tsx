@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AiProviderId } from '../ai/catalog';
 import type { ModelInfo } from '../ai/models';
 import type { ParentPick } from '../core/chat';
-import { ModelPickerSheet, pickOf, type ModelPickerSheetProps } from './ModelPickerSheet';
+import { ModelPickerSheet, pickOf, searchFor, type ModelPickerSheetProps } from './ModelPickerSheet';
 
 function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
   return { id, name: id, kind: 'text', privacy: null, uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null, ...extra };
@@ -48,7 +48,7 @@ describe('ModelPickerSheet', () => {
     await screen.findByText('glm-flash', { selector: '.model-id' });
     await user.type(screen.getByLabelText('סינון לפי שם או תג'), 'e2ee');
     expect(screen.queryByText('venice-uncensored', { selector: '.model-id' })).not.toBeInTheDocument();
-    expect(screen.getByText('1 מודלים.')).toBeInTheDocument();
+    expect(screen.getByText('מודל אחד.')).toBeInTheDocument();
     await user.clear(screen.getByLabelText('סינון לפי שם או תג'));
     await user.type(screen.getByLabelText('סינון לפי שם או תג'), 'nothing-like-it');
     expect(screen.getByText('אין מודל מתאים.')).toBeInTheDocument();
@@ -99,9 +99,54 @@ describe('ModelPickerSheet', () => {
     await user.click(screen.getByRole('radio', { name: 'תמיד' }));
     expect(onPick).toHaveBeenLastCalledWith({ ...pick, search: 'on' });
     expect(pickOf('payperq', model('perplexity/sonar'), 'off').search).toBe('on');
-    expect(pickOf('payperq', model('perplexity/sonar'), 'auto').search).toBe('off');
+    // "auto" can't go to PayPerQ, and such a model can't go with search off: it is "on".
+    expect(pickOf('payperq', model('perplexity/sonar'), 'auto').search).toBe('on');
+    expect(searchFor('payperq', 'private/deepseek', 'auto')).toBe('off');
+    expect(searchFor('venice', 'glm-flash', 'auto')).toBe('auto');
     expect(pickOf('venice', model('m', { e2ee: true }), 'off').e2ee).toBe(true);
     expect(pickOf('payperq', model('m', { e2ee: true }), 'off')).not.toHaveProperty('e2ee');
+  });
+
+  it("shows each tab's own search: a choice on the other tab doesn't change the pick's", async () => {
+    const user = userEvent.setup();
+    const { onPick } = open({ pick: { provider: 'venice', model: 'glm-flash', search: 'auto' } });
+    await user.click(screen.getByRole('tab', { name: 'PayPerQ' }));
+    await user.click(screen.getByRole('radio', { name: 'תמיד' }));
+    // Not applied: the pick is on the other tab. It goes with a PayPerQ model picked next.
+    expect(onPick).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('tab', { name: 'Venice AI' }));
+    expect(screen.getByRole('radio', { name: 'המודל מחליט' })).toBeChecked();
+    await user.click(screen.getByRole('tab', { name: 'PayPerQ' }));
+    expect(screen.getByRole('radio', { name: 'תמיד' })).toBeChecked();
+    await user.click(await screen.findByRole('button', { name: /private\/deepseek/ }));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ provider: 'payperq', search: 'on' }));
+  });
+
+  it("can't turn search off for a picked model that always searches, and says so; such models are marked in the list", async () => {
+    const { onPick } = open({ provider: 'payperq', pick: { provider: 'payperq', model: 'perplexity/sonar', search: 'on' } });
+    expect(screen.getByRole('radio', { name: 'כבוי' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'תמיד' })).toBeChecked();
+    expect(screen.getByText(/המודל הזה מחפש ברשת בכל הודעה/)).toBeInTheDocument();
+    await screen.findByText('perplexity/sonar', { selector: '.model-id' });
+    expect(within(option('perplexity/sonar')).getByText('Always searches the web')).toBeInTheDocument();
+    expect(within(option('private/deepseek')).queryByText('Always searches the web')).not.toBeInTheDocument();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('sends focus back to the button that opened it when it closes', async () => {
+    const user = userEvent.setup();
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    const onClose = vi.fn();
+    const { unmount } = render(
+      <ModelPickerSheet pick={undefined} provider="venice" model="m" hasKey={{ venice: true, payperq: true }} hasMessages={false} listModels={async () => []} onPick={vi.fn()} onClose={onClose} returnTo={{ current: opener }} />,
+    );
+    // Safari leaves focus on the page, not on a tapped button: the sheet still knows where to go back.
+    expect(opener).not.toHaveFocus();
+    await user.keyboard('{Escape}');
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
   });
 
   it("doesn't ask for a list that needs a missing key, and lets nothing be picked without a key", async () => {

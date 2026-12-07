@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, filterModels, type ModelInfo } from '../ai/models';
 import { canSearchAuto, type ParentPick, type SearchChoice } from '../core/chat';
@@ -28,16 +28,28 @@ export interface ModelPickerSheetProps {
   /** A new pick, or null to go back to the parent area's models. */
   onPick: (pick: ParentPick | null) => void;
   onClose: () => void;
+  /**
+   * Where focus goes when the sheet closes: the button that opened it. Safari doesn't focus a
+   * button on a tap, so the element focused before opening can't be relied on.
+   */
+  returnTo?: RefObject<HTMLElement | null>;
+}
+
+/**
+ * The search a pick of `model` goes with: "auto" only where the provider can let the model decide
+ * (elsewhere off), and a model that searches on every call never with search off (it is "on").
+ */
+export function searchFor(provider: AiProviderId, model: string, search: SearchChoice): SearchChoice {
+  const possible: SearchChoice = search === 'auto' && !canSearchAuto(provider) ? 'off' : search;
+  return possible === 'off' && alwaysSearches(model) ? 'on' : possible;
 }
 
 /** The pick a model of the list makes, with the provider's tags as the list gave them. */
 export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchChoice): ParentPick {
-  // A model that searches on every call is never used with search off: picking it turns search on.
-  const wanted: SearchChoice = alwaysSearches(model.id) && search === 'off' ? 'on' : search;
   return {
     provider,
     model: model.id,
-    search: wanted === 'auto' && !canSearchAuto(provider) ? 'off' : wanted,
+    search: searchFor(provider, model.id, search),
     ...(model.uncensored ? { uncensored: true as const } : {}),
     ...(model.e2ee && provider === 'venice' ? { e2ee: true as const } : {}),
     ...(model.functionCalling ? { functionCalling: true as const } : {}),
@@ -50,20 +62,26 @@ export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchC
  * Two tabs, one for each provider; each shows its list of models, narrowed by typing part of a
  * name or a whole tag. Names, tags and prices are the provider's, shown left to right.
  */
-export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, listModels, onPick, onClose }: ModelPickerSheetProps) {
+export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, listModels, onPick, onClose, returnTo }: ModelPickerSheetProps) {
   const sheet = useRef<HTMLElement>(null);
   const ids = useId();
   const [tab, setTab] = useState<AiProviderId>(provider);
   const [typed, setTyped] = useState('');
-  const [search, setSearch] = useState<SearchChoice>(pick?.search ?? 'off');
+  // The search to go with a model not yet picked, for each tab apart. A tab with the pick shows the pick's own.
+  const [draft, setDraft] = useState<Record<AiProviderId, SearchChoice>>(() => ({
+    venice: pick?.provider === 'venice' ? pick.search : 'off',
+    payperq: pick?.provider === 'payperq' ? pick.search : 'off',
+  }));
   const [lists, setLists] = useState<Partial<Record<AiProviderId, ListState>>>({});
   const tabs = useRef<Partial<Record<AiProviderId, HTMLButtonElement | null>>>({});
 
-  // Focus goes into the sheet when it opens (to the chosen model once the list is there) and back where it was when it closes.
+  // Focus goes into the sheet when it opens, and back to the button that opened it when it closes.
   useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const back = returnTo?.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     sheet.current?.focus();
-    return () => before?.focus();
+    return () => back?.focus();
+    // Read once, when the sheet opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Each tab's list is asked for once, when the tab is first shown; until it comes, the tab says it is loading.
@@ -72,8 +90,9 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   const asked = useRef(new Set<AiProviderId>());
   const keyless = needsKey(tab);
   useEffect(() => {
-    if (asked.current.has(tab) || keyless) return;
-    asked.current.add(tab);
+    const requested = asked.current;
+    if (requested.has(tab) || keyless) return;
+    requested.add(tab);
     let live = true;
     let came = false;
     const keep = (state: ListState) => {
@@ -87,7 +106,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
     return () => {
       live = false;
       // A list that didn't come before the tab changed is asked for again when the tab is shown again.
-      if (!came) asked.current.delete(tab);
+      if (!came) requested.delete(tab);
     };
   }, [tab, keyless, listModels]);
 
@@ -95,16 +114,20 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   const text = list.state === 'ready' ? list.models.filter((m) => m.kind === 'text') : [];
   const matching = filterModels(text, typed);
   const chosen = pick ? (pick.provider === tab ? pick.model : '') : provider === tab ? model : '';
-  // What search will be on this tab: "auto" is Venice's only, and reads as off elsewhere.
-  const searchHere: SearchChoice = search === 'auto' && !canSearchAuto(tab) ? 'off' : search;
+  const pickHere = pick?.provider === tab ? pick : undefined;
+  // What the radios show: the pick's search on its own tab, else what goes with the model picked next.
+  // "auto" is Venice's only, and reads as off elsewhere.
+  const searchHere: SearchChoice = pickHere ? pickHere.search : searchFor(tab, '', draft[tab]);
+  // A picked model that searches on every call can't go with search off.
+  const searchesAlways = pickHere !== undefined && alwaysSearches(pickHere.model);
   const choices: readonly SearchChoice[] = canSearchAuto(tab) ? ['off', 'auto', 'on'] : ['off', 'on'];
   const otherProvider = tab !== provider;
   const name = AI_PROVIDERS[tab].name;
 
   const chooseSearch = (next: SearchChoice) => {
-    setSearch(next);
+    setDraft((before) => ({ ...before, [tab]: next }));
     // With a pick on this tab, the new choice applies at once; otherwise it goes with the model picked next.
-    if (pick && pick.provider === tab) onPick({ ...pick, search: alwaysSearches(pick.model) && next === 'off' ? 'on' : next });
+    if (pickHere) onPick({ ...pickHere, search: searchFor(tab, pickHere.model, next) });
   };
 
   const moveTab = (from: AiProviderId, step: number) => {
@@ -171,11 +194,20 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
             <div className="search-options">
               {choices.map((choice) => (
                 <label key={choice} className="search-option">
-                  <input type="radio" name={`${ids}-search`} value={choice} checked={searchHere === choice} onChange={() => chooseSearch(choice)} aria-describedby={`${ids}-search-note`} />
+                  <input
+                    type="radio"
+                    name={`${ids}-search`}
+                    value={choice}
+                    checked={searchHere === choice}
+                    disabled={choice === 'off' && searchesAlways}
+                    onChange={() => chooseSearch(choice)}
+                    aria-describedby={`${ids}-search-note`}
+                  />
                   <span>{SEARCH_LABELS[choice]}</span>
                 </label>
               ))}
             </div>
+            {searchesAlways && <p className="hint warning">המודל הזה מחפש ברשת בכל הודעה, ולכן אי אפשר לכבות את החיפוש איתו.</p>}
             <p id={`${ids}-search-note`} className="hint">
               כשהחיפוש לא כבוי, כל השיחה עשויה להגיע למנוע חיפוש, ובלי הצפנה. הודעה שנשלחים איתה קבצים יוצאת בלי חיפוש, וכך גם ההודעות שאחריה כל עוד הקבצים נשלחים שוב.
               {tab === 'payperq' && ' כל חיפוש של PayPerQ עולה כ-USD 0.02.'}
@@ -205,7 +237,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                 onChange={(event) => setTyped(event.target.value)}
               />
               <p className="hint" role="status">
-                {matching.length === 0 ? 'אין מודל מתאים.' : matching.length > MAX_SHOWN_MODELS ? `מוצגים ${MAX_SHOWN_MODELS} מתוך ${matching.length}. הקלדה מצמצמת את הרשימה.` : `${matching.length} מודלים.`}
+                {matching.length === 0 ? 'אין מודל מתאים.' : matching.length > MAX_SHOWN_MODELS ? `מוצגים ${MAX_SHOWN_MODELS} מתוך ${matching.length}. הקלדה מצמצמת את הרשימה.` : matching.length === 1 ? 'מודל אחד.' : `${matching.length} מודלים.`}
               </p>
               {matching.length > 0 && (
                 <ul className="model-list">
@@ -221,7 +253,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                         aria-describedby={hasKey[tab] ? undefined : `${ids}-no-key`}
                         onClick={() => {
                           if (!hasKey[tab]) return;
-                          onPick(pickOf(tab, m, searchHere));
+                          onPick(pickOf(tab, m, draft[tab]));
                           onClose();
                         }}
                       >
@@ -231,10 +263,14 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                               <CheckIcon />
                             </span>
                           )}
-                          {m.name}
+                          <span lang="en">{m.name}</span>
                         </span>
-                        <span className="model-id">{m.id}</span>
+                        <span className="model-id" lang="en">
+                          {m.id}
+                        </span>
                         <ModelTags model={m} />
+                        {/* Said before it is picked: such a model sends every message of the chat to a search engine. */}
+                        {alwaysSearches(m.id) && <span className="tag alert">Always searches the web</span>}
                       </button>
                     </li>
                   ))}
