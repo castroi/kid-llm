@@ -36,9 +36,10 @@ export interface Services {
   /**
    * The provider's list of models, for the model picker of a parent's own chat (src/ai/send.ts,
    * `listModels`): the call carries the saved key and nothing else (PayPerQ's, none). The list is
-   * cleaned there and never stored. Absent where there is no such list; then no picker is offered.
+   * cleaned there and never stored: kept only in memory (src/app/modelLists.ts) until the app
+   * changes hands or the parent area closes. Absent where there is no such list; then no picker is offered.
    */
-  listModels?: (provider: AiProviderId) => Promise<ModelInfo[]>;
+  listModels?: (provider: AiProviderId, signal: AbortSignal) => Promise<ModelInfo[]>;
   /** Keeps why a message failed (reason and detail), for the parent area: in memory only (src/app/sendProblems.ts). */
   noteSendProblem?: (problem: string) => void;
   /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */

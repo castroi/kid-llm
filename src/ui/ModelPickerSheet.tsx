@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, filterModels, mayBeOpus48, type ModelInfo } from '../ai/models';
 import { canSearchAuto, type ParentPick, type SearchChoice } from '../core/chat';
+import type { ModelListCache } from '../app/modelLists';
 import { CheckIcon, CloseIcon } from './icons';
 import { MAX_SHOWN_MODELS, ModelTags } from './ModelField';
 
@@ -10,8 +11,12 @@ const PROVIDERS: readonly AiProviderId[] = ['venice', 'payperq'];
 /** How each search choice is called. "auto" is offered only where the provider can let the model decide. */
 const SEARCH_LABELS: Record<SearchChoice, string> = { off: 'כבוי', auto: 'המודל מחליט', on: 'תמיד' };
 
-/** One provider's list, while it loads and after. Kept only while the sheet is open: never stored. */
-type ListState = { state: 'loading' } | { state: 'ready'; models: readonly ModelInfo[] } | { state: 'failed' };
+/** What the count line says for this many matching models. */
+function countText(count: number): string {
+  if (count === 0) return 'אין מודל מתאים.';
+  if (count > MAX_SHOWN_MODELS) return `מוצגים ${MAX_SHOWN_MODELS} מתוך ${count}. הקלדה מצמצמת את הרשימה.`;
+  return count === 1 ? 'מודל אחד.' : `${count} מודלים.`;
+}
 
 export interface ModelPickerSheetProps {
   /** The chat's pick, if it has one. */
@@ -24,7 +29,11 @@ export interface ModelPickerSheetProps {
   hasKey: Readonly<Record<AiProviderId, boolean>>;
   /** The chat already has messages: picking another provider sends them there with the next one. */
   hasMessages: boolean;
-  listModels: (provider: AiProviderId) => Promise<ModelInfo[]>;
+  /**
+   * The providers' lists, kept in memory while the app stays in a parent's own use (src/app/modelLists.ts).
+   * A list kept from before is shown at once and asked for again; nothing is picked from it until the new one came.
+   */
+  lists: ModelListCache;
   /** A new pick, or null to go back to the parent area's models. */
   onPick: (pick: ParentPick | null) => void;
   onClose: () => void;
@@ -63,7 +72,7 @@ export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchC
  * Two tabs, one for each provider; each shows its list of models, narrowed by typing part of a
  * name or a whole tag. Names, tags and prices are the provider's, shown left to right.
  */
-export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, listModels, onPick, onClose, returnTo }: ModelPickerSheetProps) {
+export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, lists, onPick, onClose, returnTo }: ModelPickerSheetProps) {
   const sheet = useRef<HTMLElement>(null);
   const ids = useId();
   const [tab, setTab] = useState<AiProviderId>(provider);
@@ -73,7 +82,11 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
     venice: pick?.provider === 'venice' ? pick.search : 'off',
     payperq: pick?.provider === 'payperq' ? pick.search : 'off',
   }));
-  const [lists, setLists] = useState<Partial<Record<AiProviderId, ListState>>>({});
+  // What the live region says about the count: set only by typing, so a list that comes in the
+  // background doesn't speak over what the parent is reading. Kept with the list it counted: once
+  // another list is shown it says nothing (emptying a live region announces nothing), so it never
+  // contradicts the count that is seen.
+  const [said, setSaid] = useState<{ text: string; of: readonly ModelInfo[] | null }>({ text: '', of: null });
   const tabs = useRef<Partial<Record<AiProviderId, HTMLButtonElement | null>>>({});
 
   // Focus goes into the sheet when it opens, and back to the button that opened it when it closes.
@@ -95,35 +108,44 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Each tab's list is asked for once, when the tab is first shown; until it comes, the tab says it is loading.
-  // A list that needs a key isn't asked for without one.
+  // Both tabs' lists are asked for when the sheet opens, so switching tabs doesn't load. A list
+  // kept from an earlier opening is shown meanwhile. A list that needs a key isn't asked for without one.
   const needsKey = (id: AiProviderId) => AI_PROVIDERS[id].modelsNeedKey && !hasKey[id];
-  const asked = useRef(new Set<AiProviderId>());
   const keyless = needsKey(tab);
+  // By the two answers, not the object: the screen makes a new one each time it reads the settings
+  // (every return to the screen), and asking again then would stop a request on its way.
+  const veniceAskable = !needsKey('venice');
+  const ppqAskable = !needsKey('payperq');
+  const askable = useMemo(() => PROVIDERS.filter((id) => (id === 'venice' ? veniceAskable : ppqAskable)), [veniceAskable, ppqAskable]);
+  const snapshot = useSyncExternalStore(lists.subscribe, lists.getSnapshot);
+  // Asked again after the lists were forgotten while the sheet is open (another tab changed the settings).
+  const cleared = snapshot.cleared;
   useEffect(() => {
-    const requested = asked.current;
-    if (requested.has(tab) || keyless) return;
-    requested.add(tab);
-    let live = true;
-    let came = false;
-    const keep = (state: ListState) => {
-      came = true;
-      if (live) setLists((before) => ({ ...before, [tab]: state }));
-    };
-    listModels(tab).then(
-      (models) => keep({ state: 'ready', models }),
-      () => keep({ state: 'failed' }),
-    );
-    return () => {
-      live = false;
-      // A list that didn't come before the tab changed is asked for again when the tab is shown again.
-      if (!came) requested.delete(tab);
-    };
-  }, [tab, keyless, listModels]);
-
-  const list: ListState = lists[tab] ?? { state: 'loading' };
-  const text = list.state === 'ready' ? list.models.filter((m) => m.kind === 'text') : [];
+    for (const id of askable) lists.refresh(id);
+  }, [lists, askable, cleared]);
+  // The newest request when the sheet opened: a list asked for after that is this opening's own.
+  // A request made before (the sheet closed and opened again while it was on its way) doesn't count.
+  const [askedAtOpen] = useState(() => lists.asked());
+  const entry = snapshot[tab];
+  const endedNow = entry.from > askedAtOpen;
+  // Picking takes its tags from the list (`pickOf`), and they decide flags such as ZDR: only a list
+  // that came for this opening is picked from. One kept from before is only looked at.
+  const fresh = endedNow && !entry.failed;
+  const refreshFailed = endedNow && entry.failed;
+  const text = entry.models ? entry.models.filter((m) => m.kind === 'text') : [];
   const matching = filterModels(text, typed);
+  const canPick = hasKey[tab] && fresh;
+
+  // A list that came in the background keeps every option it still has (they are keyed by name). If
+  // the one with focus is gone, focus goes to the sheet, which VoiceOver reads by its title: never to
+  // the filter, which would bring up the keyboard.
+  const focusedOption = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const was = focusedOption.current;
+    if (!was || was.isConnected) return;
+    focusedOption.current = null;
+    if (document.activeElement === null || document.activeElement === document.body) sheet.current?.focus();
+  }, [entry.models]);
   const chosen = pick ? (pick.provider === tab ? pick.model : '') : provider === tab ? model : '';
   const pickHere = pick?.provider === tab ? pick : undefined;
   // What the radios show: the pick's search on its own tab, else what goes with the model picked next.
@@ -137,7 +159,8 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
 
   // A pick made before PayPerQ's ZDR tag was saved with picks gets it once the list says so: only
   // ever added, never taken away, since a flag the provider can't honour only refuses the call.
-  const listedPick = pickHere ? text.find((m) => m.id === pickHere.model) : undefined;
+  // Only from a list that came for this opening, like a pick.
+  const listedPick = pickHere && fresh ? text.find((m) => m.id === pickHere.model) : undefined;
   const missesZdr = tab === 'payperq' && pickHere !== undefined && pickHere.zdr !== true && listedPick?.privacy === 'zdr';
   useEffect(() => {
     if (missesZdr && pickHere) onPick({ ...pickHere, zdr: true });
@@ -159,6 +182,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
     const next = PROVIDERS[(PROVIDERS.indexOf(from) + step + PROVIDERS.length) % PROVIDERS.length];
     setTab(next);
     setTyped('');
+    focusedOption.current = null;
     tabs.current[next]?.focus();
   };
 
@@ -197,6 +221,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
               onClick={() => {
                 setTab(id);
                 setTyped('');
+                focusedOption.current = null;
               }}
               onKeyDown={(event) => {
                 // In a right-to-left list the next tab is to the left.
@@ -248,12 +273,23 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
             </p>
           </fieldset>
 
-          {keyless ? null : list.state === 'failed' ? (
-            <p className="hint warning">לא הצלחנו לטעון את רשימת המודלים של {name}.</p>
-          ) : list.state !== 'ready' ? (
-            <p className="hint" role="status">
-              טוענים את רשימת המודלים…
-            </p>
+          {/* Always there (but without a key), so VoiceOver announces a failure when it appears inside it. */}
+          {!keyless && (
+            <div className="status" role="status">
+              {refreshFailed && (
+                <p id={`${ids}-failed`} className="hint warning">
+                  {entry.models ? `לא הצלחנו לעדכן את רשימת המודלים של ${name}, ולכן אי אפשר לבחור ממנה עכשיו. סוגרים ופותחים שוב כדי לנסות שוב.` : `לא הצלחנו לטעון את רשימת המודלים של ${name}.`}
+                </p>
+              )}
+            </div>
+          )}
+          {/* The count, spoken only as the parent types; there before the filter, so the first thing typed is announced. */}
+          <p className="visually-hidden" role="status">
+            {said.of !== null && said.of === entry.models ? said.text : ''}
+          </p>
+          {keyless || (entry.models === null && refreshFailed) ? null : entry.models === null ? (
+            // Holds the room the list will take, so the sheet doesn't jump when it comes.
+            <p className="hint model-list-waiting">טוענים את רשימת המודלים…</p>
           ) : (
             <div className="model-picker">
               <input
@@ -268,13 +304,29 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                 aria-label="סינון לפי שם או תג"
                 placeholder="סינון לפי שם או תג"
                 value={typed}
-                onChange={(event) => setTyped(event.target.value)}
+                onChange={(event) => {
+                  setTyped(event.target.value);
+                  setSaid({ text: countText(filterModels(text, event.target.value).length), of: entry.models });
+                }}
               />
-              <p className="hint" role="status">
-                {matching.length === 0 ? 'אין מודל מתאים.' : matching.length > MAX_SHOWN_MODELS ? `מוצגים ${MAX_SHOWN_MODELS} מתוך ${matching.length}. הקלדה מצמצמת את הרשימה.` : matching.length === 1 ? 'מודל אחד.' : `${matching.length} מודלים.`}
+              {/* Seen, not announced: it follows the list, which may change in the background. */}
+              <p className="hint model-count">{countText(matching.length)}</p>
+              {/* Always there, hidden once the list came, so the list below doesn't move when it does. */}
+              <p id={`${ids}-updating`} className="hint model-updating" aria-hidden={fresh || refreshFailed || !hasKey[tab] || undefined}>
+                הרשימה מתעדכנת; אפשר לבחור ממנה כשתתעדכן.
               </p>
               {matching.length > 0 && (
-                <ul className="model-list">
+                <ul
+                  className="model-list"
+                  onFocus={(event) => {
+                    focusedOption.current = event.target;
+                  }}
+                  onBlur={(event) => {
+                    // Focus moved on to something else. An option taken away blurs with nowhere to go
+                    // (no related target), and is then still the one to find a place for.
+                    if (event.relatedTarget !== null) focusedOption.current = null;
+                  }}
+                >
                   {matching.slice(0, MAX_SHOWN_MODELS).map((m) => (
                     <li key={m.id}>
                       <button
@@ -282,11 +334,12 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                         className="model-option"
                         dir="ltr"
                         aria-pressed={m.id === chosen}
-                        // Still reachable and read with the reason, but picks nothing without a key.
-                        aria-disabled={!hasKey[tab] || undefined}
-                        aria-describedby={hasKey[tab] ? undefined : `${ids}-no-key`}
+                        // Still reachable and read with the reason, but picks nothing without a key,
+                        // or from a list that hasn't come again for this opening.
+                        aria-disabled={!canPick || undefined}
+                        aria-describedby={!hasKey[tab] ? `${ids}-no-key` : refreshFailed ? `${ids}-failed` : !fresh ? `${ids}-updating` : undefined}
                         onClick={() => {
-                          if (!hasKey[tab]) return;
+                          if (!canPick) return;
                           // What the radios show is what goes: the pick's own search on its tab, the tab's draft elsewhere.
                           onPick(pickOf(tab, m, pickHere ? pickHere.search : draft[tab]));
                           onClose();
