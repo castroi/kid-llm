@@ -79,7 +79,12 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   useEffect(() => {
     const back = returnTo?.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     sheet.current?.focus();
-    return () => back?.focus();
+    return () => {
+      // The button may be gone (another mode) or disabled (the sheet closed because an answer
+      // started): focus would then fall to the page, so it goes to the composer's send or stop button.
+      const usable = back?.isConnected && !back.matches(':disabled') ? back : document.querySelector<HTMLElement>('.composer .round-button');
+      usable?.focus();
+    };
     // Read once, when the sheet opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -201,13 +206,13 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                     checked={searchHere === choice}
                     disabled={choice === 'off' && searchesAlways}
                     onChange={() => chooseSearch(choice)}
-                    aria-describedby={`${ids}-search-note`}
+                    aria-describedby={choice === 'off' && searchesAlways ? `${ids}-always ${ids}-search-note` : `${ids}-search-note`}
                   />
                   <span>{SEARCH_LABELS[choice]}</span>
                 </label>
               ))}
             </div>
-            {searchesAlways && <p className="hint warning">המודל הזה מחפש ברשת בכל הודעה, ולכן אי אפשר לכבות את החיפוש איתו.</p>}
+            {searchesAlways && <p id={`${ids}-always`} className="hint warning">המודל הזה מחפש ברשת בכל הודעה, ולכן אי אפשר לכבות את החיפוש איתו.</p>}
             <p id={`${ids}-search-note`} className="hint">
               כשהחיפוש לא כבוי, כל השיחה עשויה להגיע למנוע חיפוש, ובלי הצפנה. הודעה שנשלחים איתה קבצים יוצאת בלי חיפוש, וכך גם ההודעות שאחריה כל עוד הקבצים נשלחים שוב.
               {tab === 'payperq' && ' כל חיפוש של PayPerQ עולה כ-USD 0.02.'}
@@ -253,7 +258,8 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                         aria-describedby={hasKey[tab] ? undefined : `${ids}-no-key`}
                         onClick={() => {
                           if (!hasKey[tab]) return;
-                          onPick(pickOf(tab, m, draft[tab]));
+                          // What the radios show is what goes: the pick's own search on its tab, the tab's draft elsewhere.
+                          onPick(pickOf(tab, m, pickHere ? pickHere.search : draft[tab]));
                           onClose();
                         }}
                       >
@@ -270,7 +276,11 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                         </span>
                         <ModelTags model={m} />
                         {/* Said before it is picked: such a model sends every message of the chat to a search engine. */}
-                        {alwaysSearches(m.id) && <span className="tag alert">Always searches the web</span>}
+                        {alwaysSearches(m.id) && (
+                          <span className="tag alert" lang="en">
+                            Always searches the web
+                          </span>
+                        )}
                       </button>
                     </li>
                   ))}

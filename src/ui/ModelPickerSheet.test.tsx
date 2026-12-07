@@ -133,8 +133,7 @@ describe('ModelPickerSheet', () => {
     expect(onPick).not.toHaveBeenCalled();
   });
 
-  it('sends focus back to the button that opened it when it closes', async () => {
-    const user = userEvent.setup();
+  it('sends focus back to the button that opened it when it closes', () => {
     const opener = document.createElement('button');
     document.body.append(opener);
     const onClose = vi.fn();
@@ -143,10 +142,23 @@ describe('ModelPickerSheet', () => {
     );
     // Safari leaves focus on the page, not on a tapped button: the sheet still knows where to go back.
     expect(opener).not.toHaveFocus();
-    await user.keyboard('{Escape}');
     unmount();
     expect(opener).toHaveFocus();
     opener.remove();
+  });
+
+  it('sends focus to the composer instead when the button that opened it is disabled', () => {
+    const form = document.createElement('form');
+    form.className = 'composer';
+    form.innerHTML = '<button type="button" disabled>m</button><button type="button" class="round-button">stop</button>';
+    document.body.append(form);
+    const [opener, stop] = Array.from(form.querySelectorAll('button'));
+    const { unmount } = render(
+      <ModelPickerSheet pick={undefined} provider="venice" model="m" hasKey={{ venice: true, payperq: true }} hasMessages={false} listModels={async () => []} onPick={vi.fn()} onClose={vi.fn()} returnTo={{ current: opener }} />,
+    );
+    unmount();
+    expect(stop).toHaveFocus();
+    form.remove();
   });
 
   it("doesn't ask for a list that needs a missing key, and lets nothing be picked without a key", async () => {
