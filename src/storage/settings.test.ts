@@ -73,6 +73,9 @@ describe("callFor: a parent's pick of model", () => {
 
   it('never calls a router, nor a model that always searches while search is off', () => {
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'openrouter/auto', search: 'on' } }).model).toBe('');
+    for (const router of ['autoclaw/coding', 'autorouter/fast', 'ppq/free', 'openrouter/free:beta', '~openrouter/auto', 'openrouter/free:', 'has space']) {
+      expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: router, search: 'off' } }).model).toBe('');
+    }
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'perplexity/sonar', search: 'off' } })).toMatchObject({ model: '', fileModel: '' });
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'perplexity/sonar', search: 'on' } }).model).toBe('perplexity/sonar');
     // An uncensored model may answer: only a parent's own use gets here.
@@ -314,6 +317,18 @@ describe('missingFor', () => {
       expect(modelFor('search', settings)).toBe('perplexity/sonar');
     }
     expect(modelFor('search', { ...sonar, models: { ...sonar.models, search: 'openrouter/auto' } })).toBe('');
+    for (const router of ['autoclaw/balanced', 'AutoRouter/eco', 'autoclaw', 'autorouter', 'ppq/free', '~openrouter/auto', '~~openrouter/auto', 'openrouter/free:nitro', 'openrouter/free:', 'openrouter/free:a.b', 'auto:x.y']) {
+      expect(modelFor('chat', { ...sonar, models: { ...sonar.models, chat: router } })).toBe('');
+    }
+    // Refused already as not a call name (a space, an invisible character), before the router check.
+    for (const notAName of [' AutoRouter/eco ', 'openrouter/auto\u200b']) {
+      expect(modelFor('chat', { ...sonar, models: { ...sonar.models, chat: notAName } })).toBe('');
+    }
+    // Not a model's call name (a space, a non-ASCII letter): never called, router or not.
+    for (const odd of ['model a', 'מודל', 'model-a\u200b']) {
+      expect(modelFor('chat', { ...SET_UP, models: { ...SET_UP.models, chat: odd } })).toBe('');
+      expect(fileModelFor({ ...SET_UP, fileModel: odd })).toBe('');
+    }
     expect(missingFor('chat', sonar, 'sk-secret')).toBe('model');
   });
 });

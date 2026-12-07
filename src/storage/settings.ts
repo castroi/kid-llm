@@ -1,5 +1,5 @@
 import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
-import { alwaysSearches, isRouterModel, looksUncensored, MAX_LISTED_IMAGES } from '../ai/models';
+import { alwaysSearches, isModelId, isRouterModel, looksUncensored, MAX_LISTED_IMAGES } from '../ai/models';
 import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
 import { MAX_PICTURES } from '../core/attachment';
 import { canSearchAuto, type Chat, type SearchChoice } from '../core/chat';
@@ -255,10 +255,12 @@ export function toolsFor(model: string, settings: Settings): EnabledTool[] {
 /**
  * A model as it may be called now: an uncensored one only in a parent's own use, otherwise none;
  * a router (`auto`) never, since the model that answers can't be known; one that always searches
- * only in search mode, so what is written elsewhere never reaches a search engine.
+ * only in search mode, so what is written elsewhere never reaches a search engine. A name that
+ * isn't a model's call name (printable ASCII, no spaces, `isModelId`) is never called: a name
+ * typed by hand is only trimmed when saved, and an invisible character could hide a router.
  */
 function allowed(model: string, settings: Settings, forSearch: boolean): string {
-  if (isRouterModel(model) || (!forSearch && alwaysSearches(model))) return '';
+  if (!isModelId(model) || isRouterModel(model) || (!forSearch && alwaysSearches(model))) return '';
   return settings.parentUse !== true && isUncensored(model, settings) ? '' : model;
 }
 
@@ -352,7 +354,8 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
   // The search mode searches, whatever the pick says; elsewhere the pick decides, as far as its provider can.
   const chosen: SearchChoice = mode === 'search' ? 'on' : pick.search;
   const search: SearchChoice = chosen === 'auto' && !canSearchAuto(pick.provider) ? 'off' : chosen;
-  const usable = !isRouterModel(pick.model) && (search !== 'off' || !alwaysSearches(pick.model));
+  // Checked again here, not only where a pick is stored (`sanitizePick`): this is the gate every call goes through.
+  const usable = isModelId(pick.model) && !isRouterModel(pick.model) && (search !== 'off' || !alwaysSearches(pick.model));
   const model = usable ? pick.model : '';
   return {
     provider: pick.provider,
