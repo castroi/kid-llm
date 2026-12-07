@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiProviderId } from '../ai/catalog';
+import type { ModelInfo } from '../ai/models';
 import { receiptIsForCall, type PpqReceipt } from '../ai/ppqReceipt';
 import { AiError, type AiErrorReason, type EnclaveReport, type GeneratedImage } from '../ai/providers';
 import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
 import type { Source } from '../ai/sources';
 import { forgetParsed } from '../core/answerText';
 import { canAttachIn, withinLimits, type Attachment } from '../core/attachment';
-import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type StoredMessage, type ToolTurn } from '../core/chat';
+import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizePick, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type ParentPick, type StoredMessage, type ToolTurn } from '../core/chat';
 import { cut } from '../core/text';
 import { DEFAULT_MODE, isReady, type ModeId } from '../core/modes';
 import type { ChatStore } from '../storage/chatStore';
-import { fileModelFor, instructionsFor, isE2ee, missingFor, modelFor, pictureLimitFor, toolsFor, type Settings } from '../storage/settings';
+import { callFor, instructionsFor, isE2ee, missingForCall, toolsFor, type Call, type Settings } from '../storage/settings';
+
+/** A chat with another pick of model (or none), and everything else as it was. */
+function withPick(chat: Chat, pick: ParentPick | undefined): Chat {
+  const { pick: _old, ...rest } = chat;
+  void _old;
+  return pick ? { ...rest, pick } : rest;
+}
 
 /** Everything the chat needs from outside, so tests can stand in for the phone and the provider. */
 export interface Services {
@@ -25,6 +33,12 @@ export interface Services {
    * there is no such check; then the panel is not offered.
    */
   checkEnclave?: (provider: AiProviderId, model: string, apiKey: string, signal: AbortSignal) => Promise<EnclaveReport>;
+  /**
+   * The provider's list of models, for the model picker of a parent's own chat (src/ai/send.ts,
+   * `listModels`): the call carries the saved key and nothing else (PayPerQ's, none). The list is
+   * cleaned there and never stored. Absent where there is no such list; then no picker is offered.
+   */
+  listModels?: (provider: AiProviderId) => Promise<ModelInfo[]>;
   /** Keeps why a message failed (reason and detail), for the parent area: in memory only (src/app/sendProblems.ts). */
   noteSendProblem?: (problem: string) => void;
   /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */
@@ -92,6 +106,13 @@ export interface ChatController {
   openChat: (id: string) => Promise<boolean>;
   /** Gives a saved chat another name. False when it wasn't saved (also while its answer is being written). */
   renameChat: (id: string, title: string) => Promise<boolean>;
+  /**
+   * A parent's own use only: picks the provider, model and web search for the chat on the screen
+   * (`pick` on the chat), or takes the pick away (null) so the parent area's models answer again.
+   * False when nothing changed: the app or the chat is hers, an answer is being written, or the
+   * pick isn't one that may be kept (`sanitizePick`).
+   */
+  setPick: (pick: ParentPick | null) => boolean;
 }
 
 export function useChat(services: Services): ChatController {
@@ -179,19 +200,24 @@ export function useChat(services: Services): ChatController {
    * screen and `mayResume` allows asking again; with null in every other case.
    */
   const attempt = useCallback(
-    async (base: Chat, forMode: ModeId, settings: Settings, apiKey: string, replaced: readonly StoredMessage[], countOnFirstPiece: boolean, mayResume: boolean): Promise<Cut | null> => {
+    async (base: Chat, forMode: ModeId, settings: Settings, call: Call, apiKey: string, replaced: readonly StoredMessage[], countOnFirstPiece: boolean, mayResume: boolean): Promise<Cut | null> => {
       // What a chat call carries. A search call carries only what she wrote in search mode (and
       // its answers): what she said in other modes of the same chat is not handed to a search engine.
       // Pictures go only as many as the model for files reads now (the parent may have picked another since).
-      const talk = forMode === 'draw' ? [] : toProviderMessages(forMode === 'search' ? base.messages.filter((m) => m.mode === 'search') : base.messages, MAX_CONTEXT_CHARS, pictureLimitFor(settings));
-      // A call that carries a file goes to the model the parent chose for files. With none
-      // chosen (the parent took it away since), the file stays on the phone and only the text goes.
-      const fileModel = canAttachIn(forMode) ? fileModelFor(settings) : '';
+      const talk = forMode === 'draw' ? [] : toProviderMessages(forMode === 'search' ? base.messages.filter((m) => m.mode === 'search') : base.messages, MAX_CONTEXT_CHARS, call.pictureLimit);
+      // A call that carries a file goes to the model the parent chose for files (in a parent's own
+      // chat with a pick, the picked model when it reads pictures). With none, the file stays on
+      // the phone and only the text goes.
+      const fileModel = canAttachIn(forMode) ? call.fileModel : '';
       // Counted as sendChat counts it: only her messages carry files.
       const withFile = fileModel !== '' && talk.some((m) => m.role === 'user' && (m.files ?? []).length > 0);
       // The model this call goes to; its name is kept with the answer and shown under it.
-      const model = withFile ? fileModel : modelFor(forMode, settings);
-      const reply: StoredMessage = { id: services.newId(), role: 'assistant', text: '', at: services.now(), mode: forMode, ...(model ? { model } : {}) };
+      const model = withFile ? fileModel : call.model;
+      // A call with files never searches: the files are what was asked about, and a search call sends no files.
+      // The newest files of a chat go again with later messages, so those go without search too.
+      const webSearch = withFile || call.search === 'off' ? false : call.search === 'auto' ? ('auto' as const) : true;
+      // In a parent's own chat the answer keeps which provider wrote it (a label only).
+      const reply: StoredMessage = { id: services.newId(), role: 'assistant', text: '', at: services.now(), mode: forMode, ...(model ? { model } : {}), ...(base.parentUse === true ? { provider: call.provider } : {}) };
       let current = withMessage(base, reply);
       let text = '';
       let image: GeneratedImage | undefined;
@@ -236,7 +262,7 @@ export function useChat(services: Services): ChatController {
         if (forMode === 'draw') {
           // A picture is made from her last message alone; nothing else of the chat is sent.
           image = await services.generateImage({
-            provider: settings.provider,
+            provider: call.provider,
             model,
             prompt: base.messages[base.messages.length - 1].text,
             apiKey,
@@ -246,7 +272,7 @@ export function useChat(services: Services): ChatController {
           if (countOnFirstPiece) count();
         } else {
           const result = await services.sendChat({
-            provider: settings.provider,
+            provider: call.provider,
             model,
             // What the parent wrote for whoever holds the app now, and never the other text. In a
             // parent's own use it comes with the mark that leaves the child baseline out.
@@ -254,11 +280,11 @@ export function useChat(services: Services): ChatController {
             // A call without a file sends no file; tool turns go as they are (send.ts sends them only with tools).
             messages: withFile ? talk : talk.map(({ role, content, toolCalls, toolCallId }) => ({ role, content, ...(toolCalls ? { toolCalls } : {}), ...(toolCallId !== undefined ? { toolCallId } : {}) })),
             apiKey,
-            webSearch: forMode === 'search',
+            webSearch,
             // Only the tools mode offers tools: those the parent turned on, for a model that can call them.
             ...(forMode === 'tools' ? { tools: toolsFor(model, settings) } : {}),
-            // By the provider's tag saved with the choice; send.ts leaves it off for a search or a file.
-            ...(isE2ee(model, settings) ? { e2ee: true } : {}),
+            // By the provider's tag saved with the choice (or with the pick); send.ts leaves it off for a search or a file.
+            ...((call.picked ? call.e2ee : isE2ee(model, settings)) ? { e2ee: true } : {}),
             signal: controller.signal,
             onEncrypted: (kind) => {
               if (kind === 'venice-e2ee') e2ee = true;
@@ -280,7 +306,7 @@ export function useChat(services: Services): ChatController {
           });
           // The sites a search answer came from are kept with it once it ended well; an answer
           // she stopped or that failed has none.
-          if (forMode === 'search' && result.sources && result.sources.length > 0) sources = result.sources;
+          if (webSearch !== false && result.sources && result.sources.length > 0) sources = result.sources;
           // What tools said is kept with the answer, so a follow-up has it. Why a tool call failed
           // goes to the parent area's memory only, never into the chat.
           if (forMode === 'tools') {
@@ -331,24 +357,26 @@ export function useChat(services: Services): ChatController {
    * MAX_RESUMES times: the same messages, free of the daily count, replacing what was cut.
    */
   const answer = useCallback(
-    async (base: Chat, forMode: ModeId, settings: Settings, apiKey: string, replaced: readonly StoredMessage[] = [], countOnFirstPiece = false) => {
+    async (base: Chat, forMode: ModeId, settings: Settings, call: Call, apiKey: string, replaced: readonly StoredMessage[] = [], countOnFirstPiece = false) => {
       // Whose hands the app was in when this was asked: a re-ask never goes out in other hands.
       const parentUse = settings.parentUse === true;
       for (let resumes = 0; ; resumes++) {
-        const cut = await attempt(base, forMode, settings, apiKey, replaced, countOnFirstPiece, resumes < MAX_RESUMES);
+        const cut = await attempt(base, forMode, settings, call, apiKey, replaced, countOnFirstPiece, resumes < MAX_RESUMES);
         if (!cut) return;
         await backOnScreen();
         // Only if nothing else happened meanwhile: the same chat is on the screen, as the call left it.
         if (busy.current || shown.current.id !== cut.chat.id || shown.current.messages !== cut.chat.messages) return;
-        // A new call, so it goes with the settings and the key as they are now: a parent may have
-        // changed the provider, the model or the instructions, or taken the key away, meanwhile.
+        // A new call, so it goes with the settings, the pick and the key as they are now: a parent
+        // may have changed the provider, the model or the instructions, or taken the key away, meanwhile.
         settings = services.loadSettings();
-        apiKey = services.loadApiKey(settings.provider);
+        base = withPick(base, shown.current.pick);
+        call = callFor(forMode, settings, base);
+        apiKey = services.loadApiKey(call.provider);
         // The app changed hands while she was away (a parent's own use switched on or off). The
         // chat on the screen is about to be replaced by a new one (App.tsx), and its question must
         // not be asked again with the other instructions, or saved into the other person's chat.
         if ((settings.parentUse === true) !== parentUse) return;
-        if (!isReady(forMode) || missingFor(forMode, settings, apiKey)) {
+        if (!isReady(forMode) || missingForCall(forMode, call, settings, apiKey)) {
           // Nothing to ask with any more: she gets the usual notice, and what was cut stays.
           setNotice({ kind: 'error', reason: cut.reason });
           return;
@@ -376,19 +404,21 @@ export function useChat(services: Services): ChatController {
       const mine = text.trim();
       if (!mine || busy.current || !isReady(mode)) return false;
       const settings = services.loadSettings();
-      const apiKey = services.loadApiKey(settings.provider);
-      if (missingFor(mode, settings, apiKey)) return false;
+      const call = callFor(mode, settings, shown.current);
+      // The key of the provider this call goes to: a pick of the other provider uses that provider's key.
+      const apiKey = services.loadApiKey(call.provider);
+      if (missingForCall(mode, call, settings, apiKey)) return false;
       // Files go only in the modes that take them, only when the parent chose a model for files,
       // and only as many as one message can carry.
-      if (attachments.length > 0 && (!canAttachIn(mode) || !fileModelFor(settings))) return false;
-      if (withinLimits(attachments, pictureLimitFor(settings)).length !== attachments.length) return false;
+      if (attachments.length > 0 && (!canAttachIn(mode) || !call.fileModel)) return false;
+      if (withinLimits(attachments, call.pictureLimit).length !== attachments.length) return false;
 
       if (overLimit(settings)) return false;
       const base = withMessage(shown.current, { id: services.newId(), role: 'user', text: cut(mine, MAX_MESSAGE_CHARS), at: services.now(), mode, ...(attachments.length > 0 ? { attachments: [...attachments] } : {}) });
       count();
       show(base);
       keep(base, true, settings.parentUse === true);
-      void answer(base, mode, settings, apiKey);
+      void answer(base, mode, settings, call, apiKey);
       return true;
     },
     [services, mode, show, keep, answer, overLimit, count],
@@ -407,8 +437,9 @@ export function useChat(services: Services): ChatController {
     const forMode = messages[last].mode;
     if (!isReady(forMode)) return;
     const settings = services.loadSettings();
-    const apiKey = services.loadApiKey(settings.provider);
-    if (missingFor(forMode, settings, apiKey)) return;
+    const call = callFor(forMode, settings, shown.current);
+    const apiKey = services.loadApiKey(call.provider);
+    if (missingForCall(forMode, call, settings, apiKey)) return;
     // The answers after her last message are replaced by the new one, once it starts to arrive.
     const base = { ...shown.current, messages: messages.slice(0, last + 1) };
     const replaced = messages.slice(last + 1);
@@ -417,7 +448,7 @@ export function useChat(services: Services): ChatController {
     // a paid call like any message: it stops at the limit, and counts once the new answer arrives.
     const hadAnswer = replaced.some((m) => (m.text.trim() !== '' || m.image !== undefined) && m.state !== 'failed');
     if (hadAnswer && overLimit(settings)) return;
-    void answer(base, forMode, settings, apiKey, replaced, hadAnswer);
+    void answer(base, forMode, settings, call, apiKey, replaced, hadAnswer);
   }, [services, answer, overLimit]);
 
   /** Leaves the chat on the screen: an answer being written is stopped (what was written is kept with its chat). */
@@ -480,6 +511,24 @@ export function useChat(services: Services): ChatController {
     if (isReady(next)) setModeState(next);
   }, []);
 
+  const setPick = useCallback(
+    (given: ParentPick | null): boolean => {
+      // Not while an answer is being written: its end would be saved with the pick it started with.
+      if (busy.current) return false;
+      const on = shown.current;
+      // A parent's own use and a parent's own chat only: her chats never hold a pick.
+      if (services.loadSettings().parentUse !== true || on.parentUse !== true) return false;
+      const pick = given === null ? undefined : sanitizePick(given);
+      if (pick === null) return false;
+      const next = withPick(on, pick);
+      show(next);
+      // A chat with no message yet is saved with its first one; one that is on the phone is updated now.
+      if (next.messages.length > 0) keep(next, false, true);
+      return true;
+    },
+    [services, show, keep],
+  );
+
   const notSaved = services.store === null || unsavedId === chat.id;
-  return { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat };
+  return { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat, setPick };
 }

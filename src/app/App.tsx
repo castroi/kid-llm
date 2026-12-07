@@ -2,8 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { canAttachIn } from '../core/attachment';
 import { kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
 import type { StoredMessage } from '../core/chat';
-import { isReady, MODES, type ModeId } from '../core/modes';
-import { fileModelFor, isE2ee, missingFor, modelFor, pictureLimitFor } from '../storage/settings';
+import { isReady, MODES, modesFor, PARENT_CHAT_MODES, type ModeId } from '../core/modes';
+import { callFor, fileModelFor, isE2ee, missingFor, modelFor, pictureLimitFor, PICKED_MODES } from '../storage/settings';
+import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
 import { Composer } from '../ui/Composer';
 import { Conversation } from '../ui/Conversation';
 import { EnclavePanel } from '../ui/EnclavePanel';
@@ -11,6 +12,7 @@ import { ReceiptPanel } from '../ui/ReceiptPanel';
 import { HistoryDrawer } from '../ui/HistoryDrawer';
 import { LockIcon, MenuIcon, ModeIcon, MoonIcon, PlusIcon, RetryIcon, SunIcon } from '../ui/icons';
 import { ModeSheet } from '../ui/ModeSheet';
+import { ModelPickerSheet } from '../ui/ModelPickerSheet';
 import { ParentArea } from '../ui/ParentArea';
 import type { ParentServices } from './parentServices';
 import { useChat, type Services } from './useChat';
@@ -41,11 +43,15 @@ function readSetup(services: Services) {
     // How many pictures one message can carry: what the model for files reads, at most 5.
     pictureLimit: pictureLimitFor(settings),
     parentUse: settings.parentUse === true,
+    // For a parent's own chat with a pick (`callFor`): the settings without the tool servers' tokens,
+    // which the screen has no use for, and which providers have a key, never the key itself.
+    settings: { ...settings, toolServers: [] },
+    hasKey: Object.fromEntries(Object.keys(AI_PROVIDERS).map((id) => [id, services.loadApiKey(id as AiProviderId) !== ''])) as Record<AiProviderId, boolean>,
   };
 }
 
 export function App({ services, parent, updates }: { services: Services; parent: ParentServices; updates?: UpdateServices }) {
-  const { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat } = useChat(services);
+  const { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat, setPick } = useChat(services);
   const newVersion = useUpdateCheck(updates);
   // Files older than two weeks are trimmed in the background, never in the chat on the screen.
   useFileTrim(services.trimOldFiles, chat.id, writing);
@@ -56,6 +62,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const [drafting, setDrafting] = useState(false);
   const [inHistory, setInHistory] = useState(false);
   const [pickingMode, setPickingMode] = useState(false);
+  const [pickingModel, setPickingModel] = useState(false);
   const [inParentArea, setInParentArea] = useState(false);
   // The parent's panel that checks the enclave of the mode's model (only in a parent's own use).
   const [checkingEnclave, setCheckingEnclave] = useState(false);
@@ -102,11 +109,32 @@ export function App({ services, parent, updates }: { services: Services; parent:
     window.scrollTo(0, 0);
   }, [inParentArea]);
 
-  const blocked = setup.notSetUp.includes(mode);
+  // A parent's own chat in a parent's own use: the model picker sets model and search, so the
+  // text modes are one (chat), and search and maths are not offered apart (`modesFor`).
+  const parentChat = setup.parentUse && chat.parentUse === true;
+  const shownModes = modesFor(parentChat);
+  // A mode that isn't offered here (a parent's chat saved in search or maths) becomes chat.
+  // Set while rendering, as React allows for state that follows other state.
+  if (parentChat && !PARENT_CHAT_MODES.includes(mode)) setMode('chat');
+  // The call a message here would make (`callFor`): in a parent's own chat with a pick, the pick's
+  // provider and model; everywhere else exactly the parent area's, as `setup` says.
+  const call = callFor(mode, setup.settings, chat);
+  const blocked = call.picked ? !setup.hasKey[call.provider] || call.model === '' : setup.notSetUp.includes(mode);
+  // The model behind each mode, as the mode picker shows it.
+  const models = Object.fromEntries(MODES.map((m) => [m.id, callFor(m.id, setup.settings, chat).model])) as Record<ModeId, string>;
+  // The model picker: a parent's own use, a parent's own chat, a text mode, and a list to pick from.
+  const listModels = services.listModels;
+  const canPickModel = setup.parentUse && chat.parentUse === true && listModels !== undefined && PICKED_MODES.includes(mode);
+  // Closed while an answer is being written too (the re-ask of a cut answer can start with it open):
+  // a pick can't change then, and the sheet must not look as if it did.
+  if ((!canPickModel || writing) && pickingModel) setPickingModel(false);
+  const modelButton = useRef<HTMLButtonElement>(null);
   // Offered only in a parent's own use: she never opens it, and never sees the bar.
   const checkEnclave = services.checkEnclave;
-  const enclaveModel = setup.models[mode];
-  const canCheckEnclave = setup.parentUse && checkEnclave !== undefined && setup.encrypted[mode] && !blocked;
+  const enclaveModel = call.model;
+  // A picked model's calls are encrypted only with Venice, in chat and maths, and only while search is off.
+  const encrypted = call.picked ? call.provider === 'venice' && (mode === 'chat' || mode === 'math') && call.e2ee && call.search === 'off' : setup.encrypted[mode];
+  const canCheckEnclave = setup.parentUse && checkEnclave !== undefined && encrypted && !blocked;
   // A panel whose bar went away (settings changed from another tab) closes, so it never reopens by itself.
   // Set while rendering, as React allows for state that follows other state.
   if (!canCheckEnclave && checkingEnclave) setCheckingEnclave(false);
@@ -116,9 +144,9 @@ export function App({ services, parent, updates }: { services: Services; parent:
     (signal: AbortSignal) => {
       if (!checkEnclave) return Promise.reject(new Error('no enclave check'));
       // The key is read when the check runs and goes only into that call.
-      return checkEnclave(setup.provider, enclaveModel, services.loadApiKey(setup.provider), signal);
+      return checkEnclave(call.provider, enclaveModel, services.loadApiKey(call.provider), signal);
     },
-    [checkEnclave, enclaveModel, services, setup.provider],
+    [checkEnclave, enclaveModel, services, call.provider],
   );
   const empty = chat.messages.length === 0;
   const error = notice?.kind === 'error' ? kidMessage(notice.reason) : null;
@@ -134,7 +162,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
   return (
     <div className="screen">
       {/* While the mode picker or the list of chats is open, nothing behind it can be reached. */}
-      <div className="screen-content" inert={pickingMode || inHistory || (canCheckEnclave && checkingEnclave) || receiptOf !== null}>
+      <div className="screen-content" inert={pickingMode || pickingModel || inHistory || (canCheckEnclave && checkingEnclave) || receiptOf !== null}>
       <header className="top-bar">
         <div className="top-bar-group">
           <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>
@@ -181,7 +209,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
               <p className="muted">אפשר לבחור מצב, או פשוט להתחיל לכתוב.</p>
             </div>
             <div className="mode-grid" role="group" aria-label="מצב">
-              {MODES.map((m) => (
+              {shownModes.map((m) => (
                 <button key={m.id} type="button" className="mode-card" aria-pressed={m.id === mode} disabled={!isReady(m.id)} onClick={() => setMode(m.id)}>
                   <span className="mode-icon">
                     <ModeIcon mode={m.id} />
@@ -223,11 +251,13 @@ export function App({ services, parent, updates }: { services: Services; parent:
       )}
       <Composer
         mode={mode}
-        model={setup.models[mode]}
+        model={call.model}
         writing={writing}
         blocked={blocked}
-        attach={setup.filesReady && !blocked && canAttachIn(mode) ? services.prepareAttachment : null}
-        pictureLimit={setup.pictureLimit}
+        attach={(call.picked ? setup.hasKey[call.provider] && call.fileModel !== '' : setup.filesReady) && !blocked && canAttachIn(mode) ? services.prepareAttachment : null}
+        pictureLimit={call.pictureLimit}
+        modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true) } : undefined}
+        modelButtonRef={modelButton}
         onSend={send}
         onStop={stop}
         onPickMode={() => setPickingMode(true)}
@@ -239,7 +269,20 @@ export function App({ services, parent, updates }: { services: Services; parent:
         <EnclavePanel key={enclaveModel} model={enclaveModel} check={runEnclaveCheck} copyText={services.copyText} now={services.now} onClose={() => setCheckingEnclave(false)} />
       )}
       {setup.parentUse && receiptOf?.ppqReceipt && <ReceiptPanel receipt={receiptOf.ppqReceipt} sentModel={receiptOf.model} sealed={receiptOf.ppqSealed === true} manyRequests={receiptOf.mode === 'tools' || (receiptOf.toolTurns?.length ?? 0) > 0} onClose={() => setReceiptOf(null)} />}
-      {pickingMode && <ModeSheet mode={mode} models={setup.models} onPick={setMode} onClose={() => setPickingMode(false)} />}
+      {pickingMode && <ModeSheet mode={mode} models={models} modes={shownModes} onPick={setMode} onClose={() => setPickingMode(false)} />}
+      {canPickModel && pickingModel && listModels && (
+        <ModelPickerSheet
+          pick={chat.pick}
+          provider={call.provider}
+          model={call.model}
+          hasKey={setup.hasKey}
+          hasMessages={chat.messages.length > 0}
+          listModels={listModels}
+          onPick={setPick}
+          onClose={() => setPickingModel(false)}
+          returnTo={modelButton}
+        />
+      )}
       {inHistory && (
         <HistoryDrawer
           currentId={chat.id}

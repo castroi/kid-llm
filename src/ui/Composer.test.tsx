@@ -42,3 +42,27 @@ describe('the message box with files', () => {
     expect(onSend).toHaveBeenCalledWith('מה בתמונות?', [PHOTO]);
   });
 });
+
+describe("the model's name in a parent's own chat", () => {
+  it('is a button that opens the model picker, saying the model and the search', async () => {
+    const onOpen = vi.fn();
+    render(<Composer {...props({ model: 'glm-flash', modelPicker: { search: 'auto', onOpen } })} />);
+    const button = screen.getByRole('button', { name: 'מודל: glm-flash, חיפוש ברשת: המודל מחליט' });
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    await userEvent.click(button);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for a model when there is none, says when search is off, and is not used while an answer is written', () => {
+    const { rerender } = render(<Composer {...props({ model: '', modelPicker: { search: 'off', onOpen: vi.fn() } })} />);
+    expect(screen.getByRole('button', { name: 'מודל: לבחור מודל, בלי חיפוש ברשת' })).toBeEnabled();
+    rerender(<Composer {...props({ model: 'glm-flash', writing: true, modelPicker: { search: 'on', onOpen: vi.fn() } })} />);
+    expect(screen.getByRole('button', { name: 'מודל: glm-flash, חיפוש ברשת: תמיד' })).toBeDisabled();
+  });
+
+  it('is only shown as text without the picker (her use, her chats, drawing and tools)', () => {
+    render(<Composer {...props({ model: 'glm-flash' })} />);
+    expect(screen.queryByRole('button', { name: /^מודל:/ })).not.toBeInTheDocument();
+    expect(screen.getByText('glm-flash')).toBeInTheDocument();
+  });
+});

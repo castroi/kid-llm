@@ -253,12 +253,27 @@ export function modelsFor(field: ModelField, models: readonly ModelInfo[], withU
   );
 }
 
-/** The models whose name or call name holds every word that was typed, in any letter case. */
+/** The tags a model shows (src/ui/ModelField.tsx), in lower case, as words the filter can find. */
+export function tagWords(model: ModelInfo): string[] {
+  return [
+    ...(model.privacy ? [model.privacy] : []),
+    ...(model.uncensored ? ['uncensored'] : []),
+    ...(model.tee ? ['tee'] : []),
+    ...(model.e2ee ? ['e2ee'] : []),
+  ];
+}
+
+/**
+ * The models that hold every word that was typed, in any letter case and any order: as part of
+ * the shown name or the call name, or as a whole tag (`e2ee`, `private`, `uncensored`…). A tag
+ * must be typed whole, so a short word such as "e" doesn't match every tagged model.
+ */
 export function filterModels(models: readonly ModelInfo[], typed: string): ModelInfo[] {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   return models.filter((model) => {
     const names = `${model.name} ${model.id}`.toLowerCase();
-    return words.every((word) => names.includes(word));
+    const tags = tagWords(model);
+    return words.every((word) => names.includes(word) || tags.includes(word));
   });
 }
 

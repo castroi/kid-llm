@@ -86,6 +86,8 @@ export interface ChatCall {
   fetch: FetchLike;
   /** Search mode: the provider looks the question up on the web before it answers. */
   webSearch: boolean;
+  /** With `webSearch`, Venice only: the model decides whether to search (`enable_web_search: 'auto'`). send.ts refuses it for any other provider. */
+  webSearchAuto?: boolean;
   /**
    * End-to-end encryption (src/ai/e2ee.ts): the enclave's attestation is checked first, every
    * message (earlier answers included) leaves the phone encrypted, and the answer is decrypted here.
@@ -632,7 +634,7 @@ async function streamChatE2ee(chat: ChatCall): Promise<ChatResult> {
 const venice: ProviderAdapter = {
   async streamChat(chat) {
     if (chat.e2ee) return streamChatE2ee(chat);
-    const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, tools } = chat;
+    const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, webSearchAuto, tools } = chat;
     const init: RequestInit = {
       method: 'POST',
       headers: headers(apiKey, true),
@@ -647,7 +649,8 @@ const venice: ProviderAdapter = {
         // Search mode always searches ("on"), so she gets what she picked; other modes never do.
         // In search mode only, Venice also reads up to 5 addresses written in her message
         // (enable_web_scraping); for a message with an address that replaces the web search.
-        venice_parameters: { include_venice_system_prompt: false, ...(webSearch ? { enable_web_search: 'on', enable_web_scraping: true } : {}) },
+        // In a parent's own chat the parent may let the model decide ('auto').
+        venice_parameters: { include_venice_system_prompt: false, ...(webSearch ? { enable_web_search: webSearchAuto ? 'auto' : 'on', enable_web_scraping: true } : {}) },
       }),
       signal,
     };

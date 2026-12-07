@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { filterModels, isModelId, looksUncensored, MAX_LISTED_IMAGES, MAX_MODEL_ID_CHARS, MAX_MODEL_NAME_CHARS, MAX_MODELS, modelsFor, priceText, sanitizeModels, type ModelInfo } from './models';
+import { filterModels, isModelId, tagWords, looksUncensored, MAX_LISTED_IMAGES, MAX_MODEL_ID_CHARS, MAX_MODEL_NAME_CHARS, MAX_MODELS, modelsFor, priceText, sanitizeModels, type ModelInfo } from './models';
 
 /** One model as Venice's list gives it. */
 function entry(id: string, spec: Record<string, unknown> = {}, type = 'text') {
@@ -181,6 +181,32 @@ describe('filterModels', () => {
     expect(ids('flash deep')).toEqual(['deepseek-v4-1-flash']);
     expect(ids('deep llama')).toEqual([]);
     expect(ids('nothing-like-it')).toEqual([]);
+  });
+
+  it('finds by a whole tag too, in any letter case, together with a name', () => {
+    const tagged = [
+      model('glm-flash', { privacy: 'private', e2ee: true, tee: true }),
+      model('venice-uncensored', { privacy: 'anonymized', uncensored: true }),
+      model('plain-model', { privacy: null }),
+    ];
+    const found = (typed: string) => filterModels(tagged, typed).map((m) => m.id);
+    expect(found('E2EE')).toEqual(['glm-flash']);
+    expect(found('tee')).toEqual(['glm-flash']);
+    expect(found('private')).toEqual(['glm-flash']);
+    expect(found('anonymized')).toEqual(['venice-uncensored']);
+    expect(found('uncensored')).toEqual(['venice-uncensored']);
+    expect(found('e2ee glm')).toEqual(['glm-flash']);
+    expect(found('e2ee plain')).toEqual([]);
+    // A tag counts only whole: part of one finds nothing that its name doesn't hold.
+    expect(found('e2e')).toEqual([]);
+    expect(found('priv')).toEqual([]);
+  });
+});
+
+describe('tagWords', () => {
+  it('names the tags a model shows, and nothing for a model without any', () => {
+    expect(tagWords(model('a', { privacy: 'private', uncensored: true, tee: true, e2ee: true }))).toEqual(['private', 'uncensored', 'tee', 'e2ee']);
+    expect(tagWords(model('b', { privacy: null }))).toEqual([]);
   });
 });
 

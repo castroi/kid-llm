@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Ref } from 'react';
 import { AttachmentError, limitFor, MAX_DOCUMENTS, withinLimits, type Attachment, type AttachmentProblem, type LimitProblem } from '../core/attachment';
-import { MAX_MESSAGE_CHARS } from '../core/chat';
+import { MAX_MESSAGE_CHARS, type SearchChoice } from '../core/chat';
 import { limitMessage, NO_MORE_FILES_MESSAGE, PREPARING_FILES_MESSAGE, pickMessage } from '../core/kidMessages';
 import { modeName, type ModeId } from '../core/modes';
 import { BlobImage } from './BlobImage';
@@ -39,10 +39,19 @@ export interface ComposerProps {
   onPickMode: () => void;
   /** Told whether she has started a message: text in the box, or a file picked or being made ready. */
   onDraftChange?: (started: boolean) => void;
+  /**
+   * A parent's own chat only: the model's name becomes a button that opens the model picker, and
+   * shows whether the chat searches the web. Absent in her use and on her chats.
+   */
+  modelPicker?: { search: SearchChoice; onOpen: () => void };
+  /** The model button, for the picker to send focus back to. Apart from `modelPicker`: a ref is not render data. */
+  modelButtonRef?: Ref<HTMLButtonElement>;
 }
 
+const SEARCH_STATE: Record<SearchChoice, string> = { off: 'בלי חיפוש ברשת', auto: 'חיפוש ברשת: המודל מחליט', on: 'חיפוש ברשת: תמיד' };
+
 /** Where she writes. Enter makes a new line, as on any phone keyboard; the button sends. */
-export function Composer({ mode, model, writing, blocked, attach, pictureLimit = 1, onSend, onStop, onPickMode, onDraftChange }: ComposerProps) {
+export function Composer({ mode, model, writing, blocked, attach, pictureLimit = 1, onSend, onStop, onPickMode, onDraftChange, modelPicker, modelButtonRef }: ComposerProps) {
   const [text, setText] = useState('');
   const [items, setItems] = useState<readonly Item[]>([]);
   const [problem, setProblem] = useState('');
@@ -234,10 +243,32 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
             </>
           )}
           {/* Outside the mode button, so the button is still named by its mode alone. */}
-          {model && (
-            <bdi dir="ltr" className="composer-model">
-              {model}
-            </bdi>
+          {modelPicker ? (
+            // Not while an answer is being written: the pick it started with is the one it is saved with.
+            <button ref={modelButtonRef} type="button" className="model-chip" aria-haspopup="dialog" disabled={writing} onClick={modelPicker.onOpen}>
+              {/* The space is a text of its own: a screen reader drops one at the end of a hidden label, and would read "מודל:model". */}
+              <span className="visually-hidden">מודל:</span>{' '}
+              {model ? (
+                <bdi dir="ltr" lang="en" className="composer-model">
+                  {model}
+                </bdi>
+              ) : (
+                <span className="composer-model">לבחור מודל</span>
+              )}
+              {modelPicker.search !== 'off' && (
+                <span className="model-chip-search" aria-hidden="true">
+                  <ModeIcon mode="search" size={16} />
+                </span>
+              )}
+              <span className="visually-hidden">, {SEARCH_STATE[modelPicker.search]}</span>
+              <ChevronDownIcon />
+            </button>
+          ) : (
+            model && (
+              <bdi dir="ltr" className="composer-model">
+                {model}
+              </bdi>
+            )
           )}
         </div>
         {writing ? (

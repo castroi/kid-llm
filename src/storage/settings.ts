@@ -2,6 +2,7 @@ import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, isModelId, isRouterModel, looksUncensored, MAX_LISTED_IMAGES } from '../ai/models';
 import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
 import { MAX_PICTURES } from '../core/attachment';
+import { canSearchAuto, type Chat, type SearchChoice } from '../core/chat';
 import { MODES, type ModeId } from '../core/modes';
 import { cut } from '../core/text';
 
@@ -300,6 +301,78 @@ export type Instructions = { systemPrompt: string } | { kidUse: false; systemPro
 export function instructionsFor(settings: Settings): Instructions {
   if (settings.parentUse !== true) return { systemPrompt: typeof settings.systemPrompt === 'string' ? settings.systemPrompt : '' };
   return { kidUse: false, systemPrompt: '', parentSystemPrompt: typeof settings.parentSystemPrompt === 'string' ? settings.parentSystemPrompt : '' };
+}
+
+/** The modes a parent's pick of model answers: the text modes. Drawing and tools keep the parent area's model. */
+export const PICKED_MODES: readonly ModeId[] = ['chat', 'search', 'math'];
+
+/** Everything a call in a mode goes with, for one chat: whose provider and key, which model, and whether it searches. */
+export interface Call {
+  provider: AiProviderId;
+  /** Empty = the mode is not set up (or the pick can't be used). */
+  model: string;
+  /** Where attached files go; empty = no attaching. */
+  fileModel: string;
+  /** The most pictures one message may carry. */
+  pictureLimit: number;
+  /** Web search for this call: `off`, `auto` (the model decides; Venice only), or `on`. */
+  search: SearchChoice;
+  /** The provider's list tagged the model as E2EE (Venice only): its chat calls are encrypted when nothing else rules it out. */
+  e2ee: boolean;
+  /** The model came from the chat's pick, not from the parent area's mode mapping. */
+  picked: boolean;
+}
+
+/**
+ * The call a message in `mode` makes, for the chat it is written in. Every call takes its
+ * provider and model from here, so this is the one place a parent's pick (`pick` on the chat,
+ * src/core/chat.ts) can take effect. It does only when the app is in a parent's own use, the chat
+ * is a parent's own, and the mode is a text mode: her chats, and every call while a child uses the
+ * app, go exactly as `modelFor` / `fileModelFor` say, whatever a stored chat holds. Both are read
+ * again for every call (send, "try again", the re-ask after a cut answer), so a phone handed back
+ * to her never sends with a pick.
+ *
+ * A picked model still goes through the rules that don't depend on who is using the app: a router
+ * is never called, and a model that searches on every call is used only while search is on or
+ * left to the model (so a parent's "off" means off). An uncensored model may answer, since only
+ * a parent's own use gets here.
+ */
+export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'parentUse' | 'pick'>): Call {
+  const pick = chat.pick;
+  if (!pick || settings.parentUse !== true || chat.parentUse !== true || !PICKED_MODES.includes(mode)) {
+    const model = modelFor(mode, settings);
+    return {
+      provider: settings.provider,
+      model,
+      fileModel: fileModelFor(settings),
+      pictureLimit: pictureLimitFor(settings),
+      search: mode === 'search' ? 'on' : 'off',
+      e2ee: isE2ee(model, settings),
+      picked: false,
+    };
+  }
+  // The search mode searches, whatever the pick says; elsewhere the pick decides, as far as its provider can.
+  const chosen: SearchChoice = mode === 'search' ? 'on' : pick.search;
+  const search: SearchChoice = chosen === 'auto' && !canSearchAuto(pick.provider) ? 'off' : chosen;
+  const usable = !isRouterModel(pick.model) && (search !== 'off' || !alwaysSearches(pick.model));
+  const model = usable ? pick.model : '';
+  return {
+    provider: pick.provider,
+    model,
+    // Files go to the picked model only when its list said it reads pictures.
+    fileModel: model !== '' && pick.vision === true ? model : '',
+    pictureLimit: Math.min(MAX_PICTURES, pick.maxImages ?? 1),
+    search,
+    e2ee: model !== '' && pick.e2ee === true && pick.provider === 'venice',
+    picked: true,
+  };
+}
+
+/** Why a message in `mode` can't be sent in this chat yet; null when it is ready. `apiKey` is the key of the call's provider. */
+export function missingForCall(mode: ModeId, call: Call, settings: Settings, apiKey: string): 'key' | 'model' | null {
+  if (!call.picked) return missingFor(mode, settings, apiKey);
+  if (!apiKey) return 'key';
+  return call.model ? null : 'model';
 }
 
 /** Why she can't chat in a mode yet, for the "ask a parent" screen; null when it is ready. */

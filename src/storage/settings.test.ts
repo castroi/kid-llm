@@ -20,8 +20,74 @@ import {
   SETTINGS_KEY,
   canCallTools,
   toolsFor,
+  callFor,
+  missingForCall,
   type Settings,
 } from './settings';
+import type { ParentPick } from '../core/chat';
+
+describe("callFor: a parent's pick of model", () => {
+  const settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    provider: 'venice',
+    models: { chat: 'chat-model', search: 'search-model', math: 'math-model', draw: 'draw-model', tools: 'tools-model' },
+    fileModel: 'files-model',
+    fileModelImages: 3,
+    e2ee: ['chat-model'],
+  };
+  const parents = { ...settings, parentUse: true as const };
+  const pick: ParentPick = { provider: 'payperq', model: 'private/deepseek', search: 'on', vision: true, maxImages: 8 };
+  const parentChat = { parentUse: true as const, pick };
+
+  it("is used only in a parent's own use, on a parent's own chat, in a text mode", () => {
+    for (const mode of ['chat', 'search', 'math'] as const) {
+      expect(callFor(mode, parents, parentChat)).toMatchObject({ provider: 'payperq', model: 'private/deepseek', picked: true });
+    }
+    // Her use: the stored pick is never read, whatever the chat says.
+    expect(callFor('chat', settings, parentChat)).toEqual({ provider: 'venice', model: 'chat-model', fileModel: 'files-model', pictureLimit: 3, search: 'off', e2ee: true, picked: false });
+    // One of her chats, opened in a parent's own use.
+    expect(callFor('chat', parents, { pick })).toMatchObject({ provider: 'venice', model: 'chat-model', picked: false });
+    expect(callFor('chat', parents, { parentUse: undefined, pick })).toMatchObject({ picked: false });
+    // Drawing and tools keep the parent area's model and provider.
+    expect(callFor('draw', parents, parentChat)).toMatchObject({ provider: 'venice', model: 'draw-model', picked: false });
+    expect(callFor('tools', parents, parentChat)).toMatchObject({ provider: 'venice', model: 'tools-model', picked: false });
+    // No pick: as before.
+    expect(callFor('search', parents, { parentUse: true })).toEqual({ provider: 'venice', model: 'search-model', fileModel: 'files-model', pictureLimit: 3, search: 'on', e2ee: false, picked: false });
+  });
+
+  it('caps pictures at 5, sends files to the picked model only when it reads pictures, and keeps E2EE to Venice', () => {
+    expect(callFor('chat', parents, parentChat)).toMatchObject({ fileModel: 'private/deepseek', pictureLimit: 5 });
+    expect(callFor('chat', parents, { parentUse: true, pick: { ...pick, vision: undefined, maxImages: undefined } })).toMatchObject({ fileModel: '', pictureLimit: 1 });
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'venice', model: 'glm', search: 'off', e2ee: true } }).e2ee).toBe(true);
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'glm', search: 'off', e2ee: true } }).e2ee).toBe(false);
+  });
+
+  it('searches as the pick says, as far as its provider can; the search mode always searches', () => {
+    const withSearch = (search: ParentPick['search'], provider: ParentPick['provider'] = 'venice') => callFor('chat', parents, { parentUse: true, pick: { provider, model: 'glm', search } }).search;
+    expect(withSearch('off')).toBe('off');
+    expect(withSearch('on')).toBe('on');
+    expect(withSearch('auto')).toBe('auto');
+    expect(withSearch('auto', 'payperq')).toBe('off');
+    expect(callFor('search', parents, { parentUse: true, pick: { provider: 'venice', model: 'glm', search: 'off' } }).search).toBe('on');
+  });
+
+  it('never calls a router, nor a model that always searches while search is off', () => {
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'openrouter/auto', search: 'on' } }).model).toBe('');
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'perplexity/sonar', search: 'off' } })).toMatchObject({ model: '', fileModel: '' });
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'perplexity/sonar', search: 'on' } }).model).toBe('perplexity/sonar');
+    // An uncensored model may answer: only a parent's own use gets here.
+    expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'venice', model: 'venice-uncensored', search: 'off', uncensored: true } }).model).toBe('venice-uncensored');
+  });
+
+  it("says what is missing for the pick's own provider", () => {
+    const call = callFor('chat', parents, parentChat);
+    expect(missingForCall('chat', call, parents, '')).toBe('key');
+    expect(missingForCall('chat', call, parents, 'sk-ppq')).toBeNull();
+    expect(missingForCall('chat', callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'auto', search: 'off' } }), parents, 'sk-ppq')).toBe('model');
+    // Without a pick, as before.
+    expect(missingForCall('search', callFor('search', settings, {}), settings, 'sk')).toBe(missingFor('search', settings, 'sk'));
+  });
+});
 
 /** A phone's storage, in memory. */
 function memory(initial: Record<string, string> = {}) {

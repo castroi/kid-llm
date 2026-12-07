@@ -59,11 +59,10 @@ describe('search mode', () => {
     expect(screen.getByText(/חיפוש ·/).textContent).toMatch(/^חיפוש · search-model · /);
   });
 
-  it("searches in a parent's own use too, and says the child baseline is to be left out", async () => {
-    const requests = openApp(MODELS, undefined, true);
-    await pick(/חיפוש/);
-    await say('who invented the phone?');
-    expect(requests[0]).toMatchObject({ model: 'search-model', webSearch: true, kidUse: false });
+  it("is not a mode of its own in a parent's own chat: a parent searches through the model picker", () => {
+    // How a picked model searches, with the parent's instructions and not the child baseline: src/app/parentPick.test.tsx.
+    openApp(MODELS, undefined, true);
+    expect(within(screen.getByRole('group', { name: 'מצב' })).queryByRole('button', { name: /חיפוש/ })).not.toBeInTheDocument();
   });
 
   it('does not search in plain chat', async () => {

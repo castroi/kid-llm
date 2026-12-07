@@ -478,10 +478,17 @@ describe('the settings', () => {
     await userEvent.clear(limit);
     await userEvent.type(limit, '0');
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
-    expect(screen.getByText('מספר ההודעות ביום צריך להיות בין 1 ל-1000, או ריק ללא הגבלה.')).toBeInTheDocument();
+    const error = screen.getByText('מספר ההודעות ביום צריך להיות בין 1 ל-1000, או ריק ללא הגבלה.');
+    // Shown and read with the field, which takes focus; the bar says what kept it from saving.
+    expect(limit).toHaveAttribute('aria-invalid', 'true');
+    expect(limit).toHaveAttribute('aria-describedby', error.id);
+    expect(limit).toHaveFocus();
+    expect(screen.getByText('לא נשמר: צריך לתקן את מספר ההודעות ביום.')).toBeInTheDocument();
     expect(phone.settings.dailyLimit).toBe(30);
 
     await userEvent.clear(limit);
+    expect(limit).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByText(/מספר ההודעות ביום צריך להיות/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.dailyLimit).toBeNull();
   });
@@ -819,7 +826,8 @@ describe('the model picker', () => {
   ];
   const CHAT = 'מודל למצב "שיחה"';
   const FILES = 'מודל לתמונות ולקבצים שהיא מצרפת';
-  const listButton = (label: string) => screen.getByRole('button', { name: `${label}: בחירה מהרשימה` });
+  // Its name says what it does now, as its words do: pick from the list, or close it.
+  const listButton = (label: string) => screen.getByRole('button', { name: new RegExp(`^${label}: (בחירה מהרשימה|סגירת הרשימה)$`) });
   const filterBox = (label: string) => screen.getByLabelText(`${label}: סינון לפי שם`);
   const offered = () => Array.from(document.querySelectorAll('.model-option .model-id')).map((el) => el.textContent);
   const loaded = (count: number) => screen.findByText(new RegExp(`נטענו ${count} מודלים מהספק`));
@@ -1213,5 +1221,85 @@ describe('a long page of settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'סיום' }));
     expect(confirm).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('with a screen reader', () => {
+  it('starts the settings from their first heading once the code is right', async () => {
+    await openSettings();
+    expect(screen.getByRole('heading', { name: 'מי משתמש באפליקציה' })).toHaveFocus();
+  });
+
+  it('reads why a code was refused together with the code field', async () => {
+    open({ pin: '2468' });
+    const field = screen.getByLabelText('קוד הורים');
+    expect(field).not.toHaveAttribute('aria-describedby');
+    await userEvent.type(field, '1111');
+    await userEvent.click(screen.getByRole('button', { name: 'כניסה' }));
+    const problem = await screen.findByText('קוד שגוי.');
+    expect(field).toHaveAttribute('aria-describedby', problem.id);
+  });
+
+  it('moves focus to the question before deleting, and back to the button after', async () => {
+    await openSettings();
+    await userEvent.click(screen.getByRole('button', { name: 'מחיקת כל השיחות' }));
+    expect(screen.getByText('למחוק את כל השיחות מהאייפון? אי אפשר לבטל את זה.')).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'ביטול' }));
+    expect(screen.getByRole('button', { name: 'מחיקת כל השיחות' })).toHaveFocus();
+
+    await userEvent.click(screen.getByRole('button', { name: 'מחיקת כל השיחות' }));
+    await userEvent.click(screen.getByRole('button', { name: 'כן, למחוק הכול' }));
+    await screen.findByText('כל השיחות נמחקו מהאייפון.');
+    expect(screen.getByRole('button', { name: 'מחיקת כל השיחות' })).toHaveFocus();
+  });
+
+  it("moves focus to the connection's heading once the key is removed, not to a field that brings up the keyboard", async () => {
+    await openSettings({ apiKey: KEY });
+    await userEvent.click(screen.getByRole('button', { name: 'מחיקת המפתח' }));
+    expect(screen.getByRole('heading', { name: 'חיבור' })).toHaveFocus();
+  });
+
+  it('moves focus back to "שינוי קוד הורים" once the code is changed', async () => {
+    await openSettings();
+    const button = screen.getByRole('button', { name: 'שינוי קוד הורים' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.type(screen.getByLabelText('הקוד הנוכחי'), '2468');
+    await userEvent.type(screen.getByLabelText('קוד חדש (4 עד 8 ספרות)'), '1357');
+    await userEvent.type(screen.getByLabelText('שוב, לאימות'), '1357');
+    await userEvent.click(screen.getByRole('button', { name: 'החלפת הקוד' }));
+    await screen.findByText('קוד ההורים הוחלף.');
+    expect(button).toHaveFocus();
+  });
+
+  it('names the list button by what it does now, and moves focus back to it once a model is picked', async () => {
+    const CHAT = 'מודל למצב "שיחה"';
+    await openSettings({ apiKey: KEY, models: [{ id: 'llama-3.3-70b', name: 'Llama', kind: 'text', privacy: 'private', uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null }] });
+    await screen.findByText(/נטענו 1 מודלים מהספק/);
+    await userEvent.click(screen.getByRole('button', { name: `${CHAT}: בחירה מהרשימה` }));
+    expect(screen.getByRole('button', { name: `${CHAT}: סגירת הרשימה` })).toHaveTextContent('סגירת הרשימה');
+    await userEvent.click(screen.getByRole('button', { name: /llama-3\.3-70b/ }));
+    const toggle = screen.getByRole('button', { name: `${CHAT}: בחירה מהרשימה` });
+    expect(toggle).toHaveTextContent('בחירה מהרשימה');
+    expect(toggle).toHaveFocus();
+    expect(screen.getByLabelText(CHAT)).toHaveValue('llama-3.3-70b');
+  });
+
+  describe('left open', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('counts focus moving and scrolling as someone being here', () => {
+      vi.useFakeTimers();
+      const { onClose } = open({ pin: '2468' });
+      vi.advanceTimersByTime(IDLE_CLOSE_MS - 1000);
+      fireEvent.focusIn(screen.getByLabelText('קוד הורים'));
+      vi.advanceTimersByTime(IDLE_CLOSE_MS - 1000);
+      fireEvent.scroll(screen.getByRole('main'));
+      vi.advanceTimersByTime(IDLE_CLOSE_MS - 1000);
+      expect(onClose).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 });
