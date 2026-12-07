@@ -1064,7 +1064,7 @@ describe("the model picker of a parent's own chat", () => {
     expect(screen.queryByText('טוענים את רשימת המודלים…')).not.toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
     // Her use, then a parent's own again: the lists were forgotten.
-    settings.parentUse = false;
+    delete settings.parentUse;
     act(() => void window.dispatchEvent(new Event('storage')));
     settings.parentUse = true;
     act(() => void window.dispatchEvent(new Event('storage')));
