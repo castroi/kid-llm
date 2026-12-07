@@ -91,7 +91,9 @@ describe('a backup file', () => {
         { id: 'a1', role: 'assistant', text: 'hello', at: 6, mode: 'chat', model: 'glm-5-flash', provider: 'venice' },
       ],
     };
-    const { records } = await readAll(backupOf(own));
+    // Not written out, and dropped on the way in from a file that holds one (written by hand).
+    expect(new TextDecoder().decode(new Uint8Array(encodeChat(own)[0]).subarray(4))).not.toContain('"pick"');
+    const { records } = await readAll(fileOf(backupHead(), record(JSON.stringify(own))));
     expect(records[0]).not.toHaveProperty('pick');
     expect(records[0]!.parentUse).toBe(true);
     // Which provider wrote an answer is only shown, so it comes along.

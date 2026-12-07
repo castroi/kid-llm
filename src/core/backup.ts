@@ -65,8 +65,11 @@ export function encodeChat(chat: Chat): ArrayBuffer[] {
   if (!checked) return [];
   // PayPerQ's receipts stay off the file: their request ids could tie a shared backup to
   // PayPerQ's records of the account and the phone's address, and an import drops them anyway.
+  // A parent's pick of model stays off too: an import drops it, so it has no use in the file.
+  const unpicked = { ...checked };
+  delete unpicked.pick;
   const clean = {
-    ...checked,
+    ...unpicked,
     messages: checked.messages.map((m) => {
       if (!m.ppqReceipt) return m;
       const copy = { ...m };
