@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, filterModels, mayBeOpus48, type ModelInfo } from '../ai/models';
 import { canSearchAuto, type ParentPick, type SearchChoice } from '../core/chat';
@@ -82,9 +82,11 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
     venice: pick?.provider === 'venice' ? pick.search : 'off',
     payperq: pick?.provider === 'payperq' ? pick.search : 'off',
   }));
-  // What the live region says about the count: changed only by typing, so a list that comes in
-  // the background doesn't speak over what the parent is reading.
-  const [said, setSaid] = useState('');
+  // What the live region says about the count: set only by typing, so a list that comes in the
+  // background doesn't speak over what the parent is reading. Kept with the list it counted: once
+  // another list is shown it says nothing (emptying a live region announces nothing), so it never
+  // contradicts the count that is seen.
+  const [said, setSaid] = useState<{ text: string; of: readonly ModelInfo[] | null }>({ text: '', of: null });
   const tabs = useRef<Partial<Record<AiProviderId, HTMLButtonElement | null>>>({});
 
   // Focus goes into the sheet when it opens, and back to the button that opened it when it closes.
@@ -110,18 +112,18 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   // kept from an earlier opening is shown meanwhile. A list that needs a key isn't asked for without one.
   const needsKey = (id: AiProviderId) => AI_PROVIDERS[id].modelsNeedKey && !hasKey[id];
   const keyless = needsKey(tab);
-  const askable = PROVIDERS.filter((id) => !needsKey(id)).join(' ');
-  useEffect(() => {
-    for (const id of askable.split(' ')) if (id) lists.refresh(id as AiProviderId);
-  }, [lists, askable]);
+  const askable = useMemo(() => PROVIDERS.filter((id) => !(AI_PROVIDERS[id].modelsNeedKey && !hasKey[id])), [hasKey]);
   const snapshot = useSyncExternalStore(lists.subscribe, lists.getSnapshot);
-  // How many requests had ended when the sheet opened: a list that ended after that came for this opening.
-  const [doneAtOpen] = useState(() => {
-    const at = lists.getSnapshot();
-    return { venice: at.venice.done, payperq: at.payperq.done };
-  });
+  // Asked again after the lists were forgotten while the sheet is open (another tab changed the settings).
+  const cleared = snapshot.cleared;
+  useEffect(() => {
+    for (const id of askable) lists.refresh(id);
+  }, [lists, askable, cleared]);
+  // The newest request when the sheet opened: a list asked for after that is this opening's own.
+  // A request made before (the sheet closed and opened again while it was on its way) doesn't count.
+  const [askedAtOpen] = useState(() => lists.asked());
   const entry = snapshot[tab];
-  const endedNow = entry.done > doneAtOpen[tab];
+  const endedNow = entry.from > askedAtOpen;
   // Picking takes its tags from the list (`pickOf`), and they decide flags such as ZDR: only a list
   // that came for this opening is picked from. One kept from before is only looked at.
   const fresh = endedNow && !entry.failed;
@@ -131,14 +133,14 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   const canPick = hasKey[tab] && fresh;
 
   // A list that came in the background keeps every option it still has (they are keyed by name). If
-  // the one with focus is gone, focus goes to the list's box: never to the filter, which would bring up the keyboard.
-  const pickerBox = useRef<HTMLDivElement>(null);
+  // the one with focus is gone, focus goes to the sheet, which VoiceOver reads by its title: never to
+  // the filter, which would bring up the keyboard.
   const focusedOption = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const was = focusedOption.current;
     if (!was || was.isConnected) return;
     focusedOption.current = null;
-    if (document.activeElement === null || document.activeElement === document.body) pickerBox.current?.focus();
+    if (document.activeElement === null || document.activeElement === document.body) sheet.current?.focus();
   }, [entry.models]);
   const chosen = pick ? (pick.provider === tab ? pick.model : '') : provider === tab ? model : '';
   const pickHere = pick?.provider === tab ? pick : undefined;
@@ -176,7 +178,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
     const next = PROVIDERS[(PROVIDERS.indexOf(from) + step + PROVIDERS.length) % PROVIDERS.length];
     setTab(next);
     setTyped('');
-    setSaid('');
+    focusedOption.current = null;
     tabs.current[next]?.focus();
   };
 
@@ -215,7 +217,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
               onClick={() => {
                 setTab(id);
                 setTyped('');
-                setSaid('');
+                focusedOption.current = null;
               }}
               onKeyDown={(event) => {
                 // In a right-to-left list the next tab is to the left.
@@ -277,11 +279,15 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
               )}
             </div>
           )}
+          {/* The count, spoken only as the parent types; there before the filter, so the first thing typed is announced. */}
+          <p className="visually-hidden" role="status">
+            {said.of !== null && said.of === entry.models ? said.text : ''}
+          </p>
           {keyless || (entry.models === null && refreshFailed) ? null : entry.models === null ? (
             // Holds the room the list will take, so the sheet doesn't jump when it comes.
             <p className="hint model-list-waiting">טוענים את רשימת המודלים…</p>
           ) : (
-            <div ref={pickerBox} className="model-picker" tabIndex={-1}>
+            <div className="model-picker">
               <input
                 className="input"
                 type="text"
@@ -296,22 +302,25 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                 value={typed}
                 onChange={(event) => {
                   setTyped(event.target.value);
-                  setSaid(countText(filterModels(text, event.target.value).length));
+                  setSaid({ text: countText(filterModels(text, event.target.value).length), of: entry.models });
                 }}
               />
               {/* Seen, not announced: it follows the list, which may change in the background. */}
-              <p id={`${ids}-count`} className="hint model-count">
-                {countText(matching.length)}
-                {!fresh && !refreshFailed && ' מעדכנים את הרשימה; אפשר לבחור כשתתעדכן.'}
-              </p>
-              <p className="visually-hidden" role="status">
-                {said}
+              <p className="hint model-count">{countText(matching.length)}</p>
+              {/* Always there, hidden once the list came, so the list below doesn't move when it does. */}
+              <p id={`${ids}-updating`} className="hint model-updating" aria-hidden={fresh || refreshFailed || undefined}>
+                הרשימה מתעדכנת; אפשר לבחור ממנה כשתתעדכן.
               </p>
               {matching.length > 0 && (
                 <ul
                   className="model-list"
                   onFocus={(event) => {
                     focusedOption.current = event.target;
+                  }}
+                  onBlur={(event) => {
+                    // Focus moved on to something else. An option taken away blurs with nowhere to go
+                    // (no related target), and is then still the one to find a place for.
+                    if (event.relatedTarget !== null) focusedOption.current = null;
                   }}
                 >
                   {matching.slice(0, MAX_SHOWN_MODELS).map((m) => (
@@ -324,7 +333,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                         // Still reachable and read with the reason, but picks nothing without a key,
                         // or from a list that hasn't come again for this opening.
                         aria-disabled={!canPick || undefined}
-                        aria-describedby={!hasKey[tab] ? `${ids}-no-key` : refreshFailed ? `${ids}-failed` : !fresh ? `${ids}-count` : undefined}
+                        aria-describedby={!hasKey[tab] ? `${ids}-no-key` : refreshFailed ? `${ids}-failed` : !fresh ? `${ids}-updating` : undefined}
                         onClick={() => {
                           if (!canPick) return;
                           // What the radios show is what goes: the pick's own search on its tab, the tab's draft elsewhere.

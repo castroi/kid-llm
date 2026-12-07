@@ -85,7 +85,9 @@ export function App({ services, parent, updates }: { services: Services; parent:
     if (next.parentUse !== parentUse.current) {
       parentUse.current = next.parentUse;
       startNewChat();
-      // Nothing of a parent's model lists stays once the phone is hers again.
+      // Nothing of a parent's model lists stays once the phone is hers again. The picker closes
+      // first, so none is open while they are forgotten.
+      setPickingModel(false);
       modelLists?.clear();
       // The parent's encryption panel closes, and doesn't come back by itself.
       setCheckingEnclave(false);
@@ -104,13 +106,19 @@ export function App({ services, parent, updates }: { services: Services; parent:
     const onVisible = () => {
       if (document.visibilityState === 'visible') refreshSetup();
     };
-    window.addEventListener('storage', refreshSetup);
+    const onStorage = () => {
+      // A key may have been saved, changed or removed there: a list loaded with the old one is not kept.
+      // The screen never holds the key, so it can't tell which changed; any change forgets the lists.
+      modelLists?.clear();
+      refreshSetup();
+    };
+    window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.removeEventListener('storage', refreshSetup);
+      window.removeEventListener('storage', onStorage);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [refreshSetup]);
+  }, [refreshSetup, modelLists]);
 
   // Going to or from the parent area swaps the screen inside the same page, so a page scrolled by
   // the chat (the keyboard pushing it up) would stay scrolled, with the top bar above the screen.

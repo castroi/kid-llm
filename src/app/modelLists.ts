@@ -9,38 +9,49 @@ export interface ModelList {
   readonly loading: boolean;
   /** The newest request failed; `models` is then the one before, if any. */
   readonly failed: boolean;
-  /** A count of the requests that ended, of any provider, when this one's last ended: it only grows. */
-  readonly done: number;
+  /** The number of the request that ended last (see `asked`); 0 before any ended. */
+  readonly from: number;
 }
 
-export type ModelLists = Readonly<Record<AiProviderId, ModelList>>;
+export interface ModelLists {
+  readonly venice: ModelList;
+  readonly payperq: ModelList;
+  /** How many times the lists were forgotten (`clear`): a picker open then asks again. */
+  readonly cleared: number;
+}
 
 /**
  * The providers' lists of models, kept in memory for the model picker so it opens with them
  * instead of loading again: never written anywhere, gone when the app closes, and thrown away
- * (`clear`) when the app changes hands or the parent area closes. Read with `useSyncExternalStore`.
+ * (`clear`) when the app changes hands, the parent area closes, or another tab changes the settings.
+ * Read with `useSyncExternalStore`.
  */
 export interface ModelListCache {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => ModelLists;
-  /** Asks for the provider's list again, unless a request for it is already on its way. */
+  /** The number of the newest request made so far: a list `from` a greater one was asked for after this. */
+  asked: () => number;
+  /** Asks for the provider's list again; a request for it still on its way is stopped and what it brings is not kept. */
   refresh: (provider: AiProviderId) => void;
   /** Forgets every list and stops the requests on their way: what they bring is not kept. */
   clear: () => void;
 }
 
+const EMPTY: ModelList = { models: null, loading: false, failed: false, from: 0 };
+
 /** Makes an empty cache. Each app (and each test) makes its own: nothing is shared between them. */
 export function createModelListCache(listModels: (provider: AiProviderId, signal: AbortSignal) => Promise<ModelInfo[]>): ModelListCache {
-  let ended = 0;
-  const empty = (): ModelList => ({ models: null, loading: false, failed: false, done: ended });
-  let lists: ModelLists = { venice: empty(), payperq: empty() };
-  // Raised by `clear`: a request made before it brings nothing in.
-  let generation = 0;
+  let lists: ModelLists = { venice: EMPTY, payperq: EMPTY, cleared: 0 };
+  // Every request has a number, counted up and never reused, also across `clear`.
+  let count = 0;
   const inFlight = new Map<AiProviderId, AbortController>();
   const listeners = new Set<() => void>();
+  const tell = () => {
+    for (const listener of listeners) listener();
+  };
   const set = (provider: AiProviderId, next: ModelList) => {
     lists = { ...lists, [provider]: next };
-    for (const listener of listeners) listener();
+    tell();
   };
 
   return {
@@ -51,17 +62,19 @@ export function createModelListCache(listModels: (provider: AiProviderId, signal
       };
     },
     getSnapshot: () => lists,
+    asked: () => count,
     refresh: (provider) => {
-      if (inFlight.has(provider)) return;
+      inFlight.get(provider)?.abort();
       const controller = new AbortController();
       inFlight.set(provider, controller);
-      const mine = generation;
+      count += 1;
+      const number = count;
       set(provider, { ...lists[provider], loading: true });
       const end = (models: readonly ModelInfo[] | null) => {
-        if (mine !== generation) return;
+        // Only the newest request of this provider, and none made before a `clear`, brings anything in.
+        if (inFlight.get(provider) !== controller) return;
         inFlight.delete(provider);
-        ended += 1;
-        set(provider, { models: models ?? lists[provider].models, loading: false, failed: models === null, done: ended });
+        set(provider, { models: models ?? lists[provider].models, loading: false, failed: models === null, from: number });
       };
       let request: Promise<ModelInfo[]>;
       try {
@@ -72,11 +85,10 @@ export function createModelListCache(listModels: (provider: AiProviderId, signal
       request.then(end, () => end(null));
     },
     clear: () => {
-      generation += 1;
       for (const controller of inFlight.values()) controller.abort();
       inFlight.clear();
-      lists = { venice: empty(), payperq: empty() };
-      for (const listener of listeners) listener();
+      lists = { venice: EMPTY, payperq: EMPTY, cleared: lists.cleared + 1 };
+      tell();
     },
   };
 }

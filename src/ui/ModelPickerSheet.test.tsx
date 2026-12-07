@@ -324,7 +324,7 @@ describe('a list kept from an earlier opening', () => {
     expect(screen.queryByText('טוענים את רשימת המודלים…')).not.toBeInTheDocument();
     expect(cache.listModels).toHaveBeenCalledTimes(4);
     expect(option('glm-flash')).toHaveAttribute('aria-disabled', 'true');
-    expect(option('glm-flash')).toHaveAccessibleDescription(/מעדכנים את הרשימה/);
+    expect(option('glm-flash')).toHaveAccessibleDescription(/הרשימה מתעדכנת/);
     await user.click(option('glm-flash'));
     expect(onPick).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
@@ -334,12 +334,14 @@ describe('a list kept from an earlier opening', () => {
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ provider: 'venice', model: 'glm-flash', e2ee: true }));
   });
 
-  it('keeps the filter, the focused option and the announced count when the new list comes', async () => {
+  it('keeps the filter and the focused option when the new list comes, and never speaks a count that is not seen', async () => {
     const user = userEvent.setup();
     const cache = await openedBefore();
     open({ lists: cache.lists });
+    // There before anything is typed, so the first count typed is announced.
+    const live = document.querySelector('.picker-panel > .visually-hidden[role="status"]');
+    expect(live).toBeEmptyDOMElement();
     await user.type(screen.getByLabelText('סינון לפי שם או תג'), 'glm');
-    const live = document.querySelector('.model-picker .visually-hidden[role="status"]');
     expect(live).toHaveTextContent('מודל אחד.');
     const glm = option('glm-flash');
     glm.focus();
@@ -349,11 +351,13 @@ describe('a list kept from an earlier opening', () => {
     expect(option('glm-flash')).toBe(glm);
     expect(glm).toHaveFocus();
     expect(countLine()).toHaveTextContent('2 מודלים.');
-    // Seen, not spoken: the live region says only what typing changed.
-    expect(live).toHaveTextContent('מודל אחד.');
+    // Seen, not spoken: the new count isn't announced, and the old one is emptied, not left to contradict it.
+    expect(live).toBeEmptyDOMElement();
+    await user.type(screen.getByLabelText('סינון לפי שם או תג'), '-');
+    expect(live).toHaveTextContent('2 מודלים.');
   });
 
-  it('moves focus to the list box, never to the filter, when the focused option is gone from the new list', async () => {
+  it('moves focus to the sheet, never to the filter, when the focused option is gone from the new list', async () => {
     const cache = await openedBefore();
     open({ lists: cache.lists });
     option('venice-uncensored').focus();
@@ -362,18 +366,42 @@ describe('a list kept from an earlier opening', () => {
       VENICE.filter((m) => m.id !== 'venice-uncensored'),
     );
     expect(screen.queryByRole('button', { name: /venice-uncensored/ })).not.toBeInTheDocument();
-    expect(document.querySelector('.model-picker')).toHaveFocus();
+    expect(screen.getByRole('dialog', { name: 'מודל לשיחה הזאת' })).toHaveFocus();
   });
 
   it('stays shown but unpickable when the new list fails, and says so in a live region that was there before', async () => {
     const cache = await openedBefore();
     open({ lists: cache.lists });
-    const region = document.querySelector('.picker-panel > [role="status"]');
+    const region = document.querySelector('.picker-panel > .status[role="status"]');
     expect(region).toBeEmptyDOMElement();
     await cache.answer('venice', null);
     expect(region).toHaveTextContent(/לא הצלחנו לעדכן את רשימת המודלים של Venice AI/);
     expect(option('glm-flash')).toHaveAttribute('aria-disabled', 'true');
     expect(option('glm-flash')).toHaveAccessibleDescription(/לא הצלחנו לעדכן/);
+  });
+
+  it("doesn't count a list asked for by an earlier opening that was still on its way", async () => {
+    const cache = controlled();
+    const first = open({ lists: cache.lists });
+    first.view.unmount();
+    open({ lists: cache.lists });
+    expect(cache.listModels).toHaveBeenCalledTimes(4);
+    // The earlier opening's request answers: it was stopped, and brings nothing.
+    await cache.answer('venice', VENICE);
+    expect(screen.getByText('טוענים את רשימת המודלים…')).toBeInTheDocument();
+    await cache.answer('venice', VENICE);
+    expect(option('glm-flash')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('asks again when the lists are forgotten while it is open', async () => {
+    const cache = await openedBefore();
+    open({ lists: cache.lists });
+    await cache.answer('venice', VENICE);
+    act(() => cache.lists.clear());
+    expect(screen.getByText('טוענים את רשימת המודלים…')).toBeInTheDocument();
+    expect(cache.listModels).toHaveBeenCalledTimes(6);
+    await cache.answer('venice', [model('after')]);
+    expect(option('after')).not.toHaveAttribute('aria-disabled');
   });
 
   it('adds ZDR to an older pick only from the new list', async () => {

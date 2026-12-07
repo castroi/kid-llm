@@ -1049,28 +1049,67 @@ describe("the model picker of a parent's own chat", () => {
     expect(await screen.findByRole('button', { name: /private\/vision/ })).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('opens again with the list it had, and keeps none once the app has changed hands', async () => {
-    const settings: Partial<Settings> = { parentUse: true };
-    let hang = false;
-    const listModels = vi.fn((provider: AiProviderId) => (hang ? new Promise<never>(() => undefined) : provider === 'payperq' ? ppqList() : list()));
-    open({ settings, listModels });
-    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+  /** A list for the picker that, once `hang` is set, never comes: only a list kept in memory can then be shown. */
+  function stalling() {
+    const state = { hang: false };
+    const listModels = vi.fn((provider: AiProviderId) => (state.hang ? new Promise<never>(() => undefined) : provider === 'payperq' ? ppqList() : list()));
+    return { state, listModels };
+  }
+  const openPicker = () => userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+  /** Opens the picker, lets its lists come, closes it, and from then on no list comes. */
+  async function loadOnce(state: { hang: boolean }) {
+    await openPicker();
     await screen.findByRole('button', { name: /glm-flash/ });
     await userEvent.keyboard('{Escape}');
-    // From now on no list comes: only one kept in memory can be shown.
-    hang = true;
-    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    state.hang = true;
+  }
+  const comesBack = () => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  };
+
+  it('opens again with the list it had, unpickable until the new one comes', async () => {
+    const { state, listModels } = stalling();
+    open({ settings: { parentUse: true }, listModels });
+    await loadOnce(state);
+    await openPicker();
     expect(screen.getByRole('button', { name: /glm-flash/ })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByText('טוענים את רשימת המודלים…')).not.toBeInTheDocument();
-    await userEvent.keyboard('{Escape}');
-    // Her use, then a parent's own again: the lists were forgotten.
+  });
+
+  it('keeps no list once the app has changed hands', async () => {
+    const settings: Partial<Settings> = { parentUse: true };
+    const { state, listModels } = stalling();
+    open({ settings, listModels });
+    await loadOnce(state);
+    // Her use, then a parent's own again, each read as the app comes back to the screen.
     delete settings.parentUse;
-    act(() => void window.dispatchEvent(new Event('storage')));
+    comesBack();
     settings.parentUse = true;
-    act(() => void window.dispatchEvent(new Event('storage')));
-    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    comesBack();
+    await openPicker();
     expect(screen.getByText('טוענים את רשימת המודלים…')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /glm-flash/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps no list once another tab of the site changed the settings or a key', async () => {
+    const { state, listModels } = stalling();
+    open({ settings: { parentUse: true }, listModels });
+    await loadOnce(state);
+    act(() => void window.dispatchEvent(new Event('storage')));
+    await openPicker();
+    expect(screen.getByText('טוענים את רשימת המודלים…')).toBeInTheDocument();
+  });
+
+  it('keeps no list once the parent area has closed', async () => {
+    const { state, listModels } = stalling();
+    open({ settings: { parentUse: true }, listModels });
+    await loadOnce(state);
+    await userEvent.click(screen.getByRole('button', { name: 'השיחות שלי' }));
+    await userEvent.click(screen.getByRole('button', { name: 'אזור הורים' }));
+    await userEvent.click(screen.getByRole('button', { name: 'סיום' }));
+    await openPicker();
+    expect(screen.getByText('טוענים את רשימת המודלים…')).toBeInTheDocument();
   });
 
   it("can't be opened while an answer is being written, when a pick can't change", async () => {

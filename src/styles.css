@@ -1076,8 +1076,13 @@ textarea.input {
 
 /* Until the model picker's first list comes: about the room the list will take, so the sheet doesn't jump then. */
 .model-list-waiting {
-  min-height: 50vh;
+  min-height: 50dvh;
   margin: 0;
+}
+
+/* Keeps its room once hidden: the model list below it stays where it is when the new list comes. */
+.model-updating[aria-hidden='true'] {
+  visibility: hidden;
 }
 
 .model-list {

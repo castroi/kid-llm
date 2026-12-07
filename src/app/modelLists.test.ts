@@ -9,12 +9,10 @@ function model(id: string): ModelInfo {
 /** A request the test answers when it wants. */
 function deferred() {
   let resolve: (models: ModelInfo[]) => void = () => undefined;
-  let reject: (err: unknown) => void = () => undefined;
-  const promise = new Promise<ModelInfo[]>((yes, no) => {
+  const promise = new Promise<ModelInfo[]>((yes) => {
     resolve = yes;
-    reject = no;
   });
-  return { promise, resolve, reject };
+  return { promise, resolve };
 }
 
 const settle = () => new Promise((done) => setTimeout(done, 0));
@@ -24,16 +22,18 @@ describe('the model list cache', () => {
     const cache = createModelListCache(async () => [model('a')]);
     const listener = vi.fn();
     cache.subscribe(listener);
-    expect(cache.getSnapshot().venice).toEqual({ models: null, loading: false, failed: false, done: 0 });
+    expect(cache.getSnapshot()).toEqual({ venice: { models: null, loading: false, failed: false, from: 0 }, payperq: { models: null, loading: false, failed: false, from: 0 }, cleared: 0 });
+    expect(cache.asked()).toBe(0);
     cache.refresh('venice');
+    expect(cache.asked()).toBe(1);
     expect(cache.getSnapshot().venice.loading).toBe(true);
     await settle();
-    expect(cache.getSnapshot().venice).toEqual({ models: [model('a')], loading: false, failed: false, done: 1 });
+    expect(cache.getSnapshot().venice).toEqual({ models: [model('a')], loading: false, failed: false, from: 1 });
     expect(cache.getSnapshot().payperq.models).toBeNull();
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
-  it('gives the same snapshot until something changes, as useSyncExternalStore needs', async () => {
+  it('gives the same snapshot until something changes, as useSyncExternalStore needs', () => {
     const cache = createModelListCache(async () => [model('a')]);
     const first = cache.getSnapshot();
     expect(cache.getSnapshot()).toBe(first);
@@ -41,19 +41,25 @@ describe('the model list cache', () => {
     expect(cache.getSnapshot()).not.toBe(first);
   });
 
-  it('asks only once while a request for that provider is on its way', async () => {
-    const pending = deferred();
-    const listModels = vi.fn(() => pending.promise);
-    const cache = createModelListCache(listModels);
+  it('stops a request still on its way when asked again, and keeps nothing it brings', async () => {
+    const older = deferred();
+    const newer = deferred();
+    const signals: AbortSignal[] = [];
+    const answers = [older.promise, newer.promise];
+    const cache = createModelListCache((_, signal) => {
+      signals.push(signal);
+      return answers[signals.length - 1];
+    });
     cache.refresh('venice');
     cache.refresh('venice');
-    expect(listModels).toHaveBeenCalledTimes(1);
-    cache.refresh('payperq');
-    expect(listModels).toHaveBeenCalledTimes(2);
-    pending.resolve([model('a')]);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+    older.resolve([model('old')]);
     await settle();
-    cache.refresh('venice');
-    expect(listModels).toHaveBeenCalledTimes(3);
+    expect(cache.getSnapshot().venice).toMatchObject({ models: null, loading: true });
+    newer.resolve([model('new')]);
+    await settle();
+    expect(cache.getSnapshot().venice).toEqual({ models: [model('new')], loading: false, failed: false, from: 2 });
   });
 
   it('keeps the list before when a new request fails, and says it failed', async () => {
@@ -67,7 +73,7 @@ describe('the model list cache', () => {
     fail = true;
     cache.refresh('venice');
     await settle();
-    expect(cache.getSnapshot().venice).toEqual({ models: [model('a')], loading: false, failed: true, done: 2 });
+    expect(cache.getSnapshot().venice).toEqual({ models: [model('a')], loading: false, failed: true, from: 2 });
   });
 
   it('counts a request that throws at once as failed', async () => {
@@ -89,22 +95,20 @@ describe('the model list cache', () => {
     cache.refresh('venice');
     cache.refresh('payperq');
     await settle();
-    const doneBefore = cache.getSnapshot().venice.done;
     cache.clear();
     expect(signals[1].aborted).toBe(true);
-    expect(cache.getSnapshot().venice.models).toBeNull();
-    expect(cache.getSnapshot().payperq.models).toBeNull();
-    // The count only grows, so an opening before the clear never takes a list as new.
-    expect(cache.getSnapshot().venice.done).toBe(doneBefore);
+    expect(cache.getSnapshot()).toMatchObject({ venice: { models: null }, payperq: { models: null }, cleared: 1 });
+    // Request numbers go on counting, so a picker opened before the clear never takes an older list as its own.
+    expect(cache.asked()).toBe(2);
     pending.resolve([model('late')]);
     await settle();
     expect(cache.getSnapshot().payperq).toMatchObject({ models: null, loading: false });
-    // After a clear it can be asked again at once.
     cache.refresh('payperq');
+    expect(cache.asked()).toBe(3);
     expect(cache.getSnapshot().payperq.loading).toBe(true);
   });
 
-  it('stops telling a listener that unsubscribed', async () => {
+  it('stops telling a listener that unsubscribed', () => {
     const cache = createModelListCache(async () => []);
     const listener = vi.fn();
     const stop = cache.subscribe(listener);
