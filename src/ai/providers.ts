@@ -3,7 +3,7 @@ import { EhbpError, Identity } from 'ehbp';
 import { AI_PROVIDERS, PPQ_PUBLISHED_PCR_URL, type AiProviderId } from './catalog';
 import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, tdMeasurements, wipe, type TdMeasurements } from './e2ee';
 import { dataUrl, sentFileName, type SentFile } from './files';
-import { sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
+import { alwaysSearches, mayBeOpus48, sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
 import { acceptedPcr0From, checkNitroDocument, type NitroReport } from './nitroAttestation';
 import { newRequestId, receiptReader, type PpqReceipt } from './ppqReceipt';
 import { redactSecret } from './redact';
@@ -734,18 +734,6 @@ async function veniceModels(kind: ModelKind, { apiKey, signal, fetch }: { apiKey
 }
 
 /**
- * Claude Opus 4.8 under any name: "opus" and the version 4.8 (or 4-8) anywhere in it, in any
- * order and letter case (`anthropic/claude-opus-4.8`, `claude-opus-4-8`, `opus-4.8`,
- * `claude-4.8-opus-…`, `…:online`). PayPerQ drops a caller's `zdr` for it with web search
- * (ppq-enclave-proxy, routing.mjs `opus48Web`); it may also resolve an alias the phone can't
- * see, so the check is broad: a name it catches wrongly is only refused, never sent without ZDR.
- */
-function isOpus48(model: string): boolean {
-  const name = model.toLowerCase();
-  return name.includes('opus') && /(?:^|[^\d.])4[.-]8(?!\d)/.test(name);
-}
-
-/**
  * PayPerQ: an OpenAI-compatible gateway to many providers' models.
  * - A turn is sent as for Venice (`veniceMessage`, OpenAI's format): files inside the request
  *   as `data:` addresses, tool calls and their answers.
@@ -764,8 +752,9 @@ const payperq: ProviderAdapter = {
     if (chat.e2ee) throw new AiError('bad-request', 'PayPerQ calls are not end-to-end encrypted by the app');
     const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, tools, zdr } = chat;
     // PayPerQ drops the caller's `zdr` for Claude Opus 4.8 with web search (ppq-enclave-proxy,
-    // routing.mjs `opus48Web`), so such a call would go without it: refused, nothing sent.
-    if (zdr && webSearch && isOpus48(model)) throw new AiError('bad-request', 'PayPerQ drops zero data retention for Claude Opus 4.8 with web search');
+    // routing.mjs `opus48Web`), so such a call would go without it: refused, nothing sent. A model
+    // that searches on every call counts as searching, whatever `webSearch` says.
+    if (zdr && (webSearch || alwaysSearches(model)) && mayBeOpus48(model)) throw new AiError('bad-request', 'PayPerQ drops zero data retention for Claude Opus 4.8 with web search');
     const init: RequestInit = {
       method: 'POST',
       headers: headers(apiKey, true),

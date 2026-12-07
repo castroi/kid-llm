@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
-import { alwaysSearches, filterModels, type ModelInfo } from '../ai/models';
+import { alwaysSearches, filterModels, mayBeOpus48, type ModelInfo } from '../ai/models';
 import { canSearchAuto, type ParentPick, type SearchChoice } from '../core/chat';
 import { CheckIcon, CloseIcon } from './icons';
 import { MAX_SHOWN_MODELS, ModelTags } from './ModelField';
@@ -134,6 +134,17 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   const choices: readonly SearchChoice[] = canSearchAuto(tab) ? ['off', 'auto', 'on'] : ['off', 'on'];
   const otherProvider = tab !== provider;
   const name = AI_PROVIDERS[tab].name;
+
+  // A pick made before PayPerQ's ZDR tag was saved with picks gets it once the list says so: only
+  // ever added, never taken away, since a flag the provider can't honour only refuses the call.
+  const listedPick = pickHere ? text.find((m) => m.id === pickHere.model) : undefined;
+  const missesZdr = tab === 'payperq' && pickHere !== undefined && pickHere.zdr !== true && listedPick?.privacy === 'zdr';
+  useEffect(() => {
+    if (missesZdr && pickHere) onPick({ ...pickHere, zdr: true });
+  }, [missesZdr, pickHere, onPick]);
+  // With search on (or always searching), PayPerQ drops ZDR for Claude Opus 4.8, so the app refuses such a call.
+  const zdrDroppedHere = (m: ModelInfo): boolean =>
+    tab === 'payperq' && m.privacy === 'zdr' && mayBeOpus48(m.id) && ((pickHere ? pickHere.search : draft[tab]) !== 'off' || alwaysSearches(m.id));
 
   const chooseSearch = (next: SearchChoice) => {
     setDraft((before) => ({ ...before, [tab]: next }));
@@ -285,6 +296,12 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                         {alwaysSearches(m.id) && (
                           <span className="tag alert" lang="en">
                             Always searches the web
+                          </span>
+                        )}
+                        {/* Said before it is picked: with search, PayPerQ drops ZDR for it, so the app won't send. */}
+                        {zdrDroppedHere(m) && (
+                          <span className="tag alert" lang="en">
+                            No ZDR with web search: not sent
                           </span>
                         )}
                       </button>

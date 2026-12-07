@@ -1031,13 +1031,36 @@ describe('the model picker', () => {
     const { phone } = await openWithList({ models: zdrList });
     await userEvent.click(listButton(CHAT));
     const tagged = screen.getByRole('button', { name: /ppq-zdr/ });
-    expect(tagged).toHaveTextContent('ZDR');
-    expect(tagged).not.toHaveTextContent('Private');
+    // What VoiceOver says: the tag is part of the option's name, in English.
+    expect(tagged).toHaveAccessibleName(/ppq-zdr.*ZDR/);
+    expect(tagged).not.toHaveAccessibleName(/Private/);
+    expect(tagged.querySelector('.model-tags')).toHaveAttribute('lang', 'en');
     expect(screen.getByRole('button', { name: /llama-3\.3-70b/ })).not.toHaveTextContent('ZDR');
     await userEvent.click(tagged);
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.models.chat).toBe('ppq-zdr');
     expect(phone.settings.zdr).toEqual(['ppq-zdr']);
+  });
+
+  it("warns under PayPerQ's search field when a ZDR model may be Claude Opus 4.8, which the app never sends with search", async () => {
+    const opus = model('anthropic/claude-opus-4.8', { privacy: 'zdr', webSearch: true });
+    const settings = { provider: 'payperq' as const, models: { chat: '', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null };
+    await openWithList({ settings, models: [...MODELS, opus] });
+    await userEvent.type(screen.getByLabelText('מודל למצב "חיפוש"'), 'anthropic/claude-opus-4.8');
+    expect(screen.getByLabelText('מודל למצב "חיפוש"')).toHaveAccessibleDescription(/לא מקיימת ZDR עבור Claude Opus 4.8.*המצב הזה לא זמין לה/);
+    // In chat no search goes, so no warning.
+    await userEvent.type(screen.getByLabelText(CHAT), 'anthropic/claude-opus-4.8');
+    expect(screen.getByLabelText(CHAT)).not.toHaveAccessibleDescription(/לא מקיימת ZDR/);
+  });
+
+  it('warns while a saved PayPerQ model the list tags ZDR has no tag saved with it, until it is saved', async () => {
+    const tagged = model('ppq-zdr', { privacy: 'zdr' });
+    const settings = { provider: 'payperq' as const, models: { chat: 'ppq-zdr', search: '', math: '', draw: '', tools: '' }, systemPrompt: '', childName: '', dailyLimit: null };
+    const { phone } = await openWithList({ settings, models: [...MODELS, tagged] });
+    expect(screen.getByText(/יש תיוג ZDR למודל ששמור כאן, אבל התיוג עוד לא נשמר איתו/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(phone.settings.zdr).toEqual(['ppq-zdr']);
+    expect(screen.queryByText(/התיוג עוד לא נשמר איתו/)).toBeNull();
   });
 
   it('never marks a model ZDR by its name, keeps a saved mark the list does not know, and drops one the list does not tag', async () => {

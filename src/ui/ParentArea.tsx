@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
 import { AI_PROVIDERS, canCheckKey, canDraw, modelsNeedKey, type AiProviderId } from '../ai/catalog';
-import { alwaysSearches, isModelId, isRouterModel, looksUncensored, type ModelInfo } from '../ai/models';
+import { alwaysSearches, isModelId, isRouterModel, looksUncensored, mayBeOpus48, type ModelInfo } from '../ai/models';
 import { AiError } from '../ai/providers';
 import type { ParentServices } from '../app/parentServices';
 import { isReady, MODES } from '../core/modes';
@@ -228,7 +228,7 @@ function listFailure(err: unknown): ModelList {
  * Shown under a model field whose name the app never calls there (`allowed`, src/storage/settings.ts):
  * why, in one sentence for its case, and what it means for that field. Model names stay left to right.
  */
-function RefusedHere({ id, model, field }: { id: string; model: string; field: 'mode' | 'files' }) {
+function RefusedHere({ id, model, field, zdrOpus = false }: { id: string; model: string; field: 'mode' | 'files'; zdrOpus?: boolean }) {
   const badName = !isModelId(model.trim());
   const until = badName ? 'עד שמתקנים את השם או בוחרים מודל אחר' : 'עד שבוחרים מודל אחר';
   const result = field === 'files' ? `היא לא יכולה לצרף קבצים ${until}.` : `המצב הזה לא זמין לה ${until}.`;
@@ -239,6 +239,10 @@ function RefusedHere({ id, model, field }: { id: string; model: string; field: '
       ) : isRouterModel(model.trim()) ? (
         <>
           <bdi dir="ltr">{model.trim()}</bdi> בוחר בכל פעם מודל אחר, ולכן האפליקציה לא שולחת אליו הודעות.
+        </>
+      ) : zdrOpus ? (
+        <>
+          <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מקיימת <bdi dir="ltr" lang="en">ZDR</bdi> עבור <bdi dir="ltr" lang="en">Claude Opus 4.8</bdi> כשהוא מחפש ברשת, ולכן האפליקציה לא שולחת אליו הודעות חיפוש.
         </>
       ) : (
         <>המודל הזה מחפש ברשת בכל הודעה, ולכן הוא נשלח רק במצב "חיפוש".</>
@@ -388,8 +392,21 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
    */
   const refusedHere = (model: string, forSearch: boolean): boolean => {
     const name = model.trim();
-    return name !== '' && (!isModelId(name) || isRouterModel(name) || (!forSearch && alwaysSearches(name)));
+    return name !== '' && (!isModelId(name) || isRouterModel(name) || (!forSearch && alwaysSearches(name)) || zdrOpusSearch(name, forSearch));
   };
+  /** Search with a PayPerQ ZDR model that may be Claude Opus 4.8: PayPerQ would drop ZDR, so the app never sends it (`allowed`). */
+  const zdrOpusSearch = (name: string, forSearch: boolean): boolean => forSearch && provider === 'payperq' && zdr(name) && mayBeOpus48(name);
+  /**
+   * A model already saved for PayPerQ that the loaded list tags ZDR, without the tag saved with it
+   * (chosen before there was one): its calls go without the flag until the parent saves again.
+   */
+  const zdrNotSaved = ((): boolean => {
+    if (provider !== 'payperq' || models === null) return false;
+    const saved = parent.loadSettings();
+    if (saved.provider !== 'payperq') return false;
+    const names = [...Object.values(saved.models), saved.fileModel ?? ''].map((name) => name.trim()).filter((name) => name !== '');
+    return names.some((name) => listed(name)?.privacy === 'zdr' && !(saved.zdr ?? []).includes(name));
+  })();
 
   const askForList = (typedKey: string) => {
     listRequest.current += 1;
@@ -719,7 +736,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               {provider === 'payperq' ? (
                 <>
                   <p className="hint">
-                    התגיות הן של PayPerQ. ZDR: הספק של המודל קורא את הטקסט, אבל התחייב בחוזה לא לשמור ממנו דבר; האפליקציה מבקשת זאת בכל הודעה למודל כזה, ו-PayPerQ דוחה את ההודעה אם אין ספק שמתחייב לא לשמור. מודל PayPerQ שנבחר לפני שהיה התיוג הזה מקבל אותו בפעם הבאה שלוחצים על "שמירה" אחרי שרשימת המודלים נטענה. Private: לפי PayPerQ, הספק של המודל לא רואה את הטקסט (ראו TEE). Anonymized: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. TEE: מודל <bdi dir="ltr">private/*</bdi> שרץ בסביבה מוגנת בחומרה של Tinfoil. סימון Uncensored נקבע רק לפי שם המודל, כי PayPerQ לא מסמנת מודלים כאלה. המחיר הוא בדולרים (USD) למיליון טוקנים.
+                    התגיות הן של <bdi dir="ltr" lang="en">PayPerQ</bdi>. <bdi dir="ltr" lang="en">ZDR</bdi>: הספק של המודל קורא את הטקסט, אבל התחייב בחוזה לא לשמור ממנו דבר; האפליקציה מבקשת זאת בכל הודעה למודל כזה, ו-PayPerQ דוחה את ההודעה אם אין ספק שמתחייב לא לשמור. מודל PayPerQ שנבחר לפני שהיה התיוג הזה מקבל אותו בפעם הבאה שלוחצים על "שמירה" אחרי שרשימת המודלים נטענה. <bdi dir="ltr" lang="en">Private</bdi>: לפי PayPerQ, הספק של המודל לא רואה את הטקסט (ראו <bdi dir="ltr" lang="en">TEE</bdi>). <bdi dir="ltr" lang="en">Anonymized</bdi>: הספק של המודל רואה את הטקסט, אבל לא מי שלח אותו. <bdi dir="ltr" lang="en">TEE</bdi>: מודל <bdi dir="ltr">private/*</bdi> שרץ בסביבה מוגנת בחומרה של Tinfoil. סימון <bdi dir="ltr" lang="en">Uncensored</bdi> נקבע רק לפי שם המודל, כי PayPerQ לא מסמנת מודלים כאלה. המחיר הוא בדולרים (USD) למיליון טוקנים.
                   </p>
                   <p className="hint warning">
                     לפני כל הודעה ל-PayPerQ האפליקציה בודקת בטלפון את הסביבה המוגנת של PayPerQ (AWS Nitro): ש-AWS חתמה על הדוח שלה, שהוא נעשה עכשיו, ושטביעת האצבע של הקוד שלה נמצאת ברשימה ש-PayPerQ מפרסמת. ההודעה נשלחת מוצפנת למפתח שבדוח, כך שלפי התכנון של PayPerQ רק הסביבה הזאת יכולה לפתוח אותה ולא השרתים האחרים של PayPerQ, והתשובה חוזרת מוצפנת; תשובה שנקטעה בדרך לא נחשבת שלמה: מה שהגיע ממנה נשמר ומסומן "התשובה נקטעה". המפתח של ההורים עובר בכותרת של הבקשה ולא מוצפן בדרך הזו. אם הבדיקה לא עוברת, ההודעה לא נשלחת בכלל. בתוך הסביבה ההודעה נפתחת ועוברת לספק של המודל, שרואה אותה; רק במודלים <bdi dir="ltr">private/*</bdi> היא ממשיכה מוצפנת לסביבה מוגנת של Tinfoil, ולפי PayPerQ הסביבה שלה בודקת את Tinfoil לפני כן. הרשימה של טביעות האצבע היא של PayPerQ, והאפליקציה לא בודקת מי בנה אותה. תשובה שהגיעה כך מסומנת "מוצפן עד PayPerQ", ולא "מוצפן" כמו ב-E2EE של Venice, כי הספק של המודל קורא אותה. עם כל תשובה PayPerQ שולחת קבלה שאומרת לאן ההודעה נשלחה; במצב הורים, הכפתור "הקבלה של PayPerQ" מתחת לתשובה מראה אותה. עם כל הודעה נשלח מזהה אקראי (שלא אומר עליה כלום). קבלה שמגיעה בתוך התשובה המוצפנת ומחזירה אותו נכתבה, לפי הקוד של PayPerQ, בתוך הסביבה שהאפליקציה בדקה ודווקא לבקשה הזו; בלי המזהה אין לדעת מי כתב אותה, כי הסביבה מעבירה בתוך התשובה גם שורות מהספק של המודל. החלון אומר מה מהשניים. את החתימה על הקבלה האפליקציה לא בודקת. הקבלה לא נכנסת לגיבוי.
@@ -732,6 +749,11 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
                 </p>
               )}
             </details>
+          )}
+          {zdrNotSaved && (
+            <p className="hint warning">
+              ברשימה של <bdi dir="ltr" lang="en">PayPerQ</bdi> יש תיוג <bdi dir="ltr" lang="en">ZDR</bdi> למודל ששמור כאן, אבל התיוג עוד לא נשמר איתו: עד שלוחצים על "שמירה", ההודעות אליו נשלחות בלי הבקשה שהספק לא ישמור דבר.
+            </p>
           )}
           {MODES.filter((m) => isReady(m.id) && (m.id !== 'draw' || canDraw(provider))).map((m) => (
             <ModelField
@@ -749,7 +771,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               describedBy={describedBy(refusedHere(draft.models[m.id], m.id === 'search') && `model-${m.id}-refused`)}
               {...pickerProps(`model-${m.id}`)}
             >
-              {refusedHere(draft.models[m.id], m.id === 'search') && <RefusedHere id={`model-${m.id}-refused`} model={draft.models[m.id]} field="mode" />}
+              {refusedHere(draft.models[m.id], m.id === 'search') && (
+                <RefusedHere id={`model-${m.id}-refused`} model={draft.models[m.id]} field="mode" zdrOpus={zdrOpusSearch(draft.models[m.id].trim(), m.id === 'search')} />
+              )}
               {m.id === 'tools' && isModelId(draft.models.tools.trim()) && !callsTools(draft.models.tools.trim()) && (
                 <p className="hint warning">הספק לא מסמן את המודל הזה כיודע להפעיל כלים (function calling), ולכן מצב "כלים" לא יהיה זמין לה. כדאי לטעון את רשימת המודלים ולבחור ממנה.</p>
               )}

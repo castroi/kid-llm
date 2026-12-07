@@ -197,7 +197,7 @@ describe('chatting', () => {
   });
 
   it("asks for zero data retention only for a model the provider's list tagged ZDR", async () => {
-    const tagged = open({ settings: { zdr: ['model-chat'] } });
+    const tagged = open({ settings: { provider: 'payperq', zdr: ['model-chat'] } });
     await say('שלום');
     await screen.findByText('היי לך!');
     expect(tagged.requests[0]).toMatchObject({ model: 'model-chat', zdr: true });

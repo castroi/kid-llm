@@ -263,6 +263,21 @@ export function modelsFor(field: ModelField, models: readonly ModelInfo[], withU
   );
 }
 
+/**
+ * Could be Claude Opus 4.8, for which PayPerQ drops a caller's `zdr` when the call searches the web
+ * (ppq-enclave-proxy, routing.mjs `opus48Web`). PayPerQ resolves aliases on a server the phone
+ * can't see, so this errs wide: "opus" in the name, and either the version 4.8 (or 4-8) anywhere,
+ * any letter case and suffix, or no version at all, or an alias (`~` before it, or "latest" in it).
+ * A name caught wrongly is only refused with ZDR and search; it is never sent without ZDR.
+ */
+export function mayBeOpus48(model: string): boolean {
+  const name = model.trim().toLowerCase();
+  if (!name.includes('opus')) return false;
+  if (/(?:^|[^\d.])4[.-]8(?!\d)/.test(name)) return true;
+  if (name.startsWith('~') || name.includes('latest')) return true;
+  return !/\d[.-]\d/.test(name);
+}
+
 /** The tags a model shows (src/ui/ModelField.tsx), in lower case, as words the filter can find. */
 export function tagWords(model: ModelInfo): string[] {
   return [

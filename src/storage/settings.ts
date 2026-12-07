@@ -1,5 +1,5 @@
 import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
-import { alwaysSearches, isModelId, isRouterModel, looksUncensored, MAX_LISTED_IMAGES } from '../ai/models';
+import { alwaysSearches, isModelId, isRouterModel, looksUncensored, MAX_LISTED_IMAGES, mayBeOpus48 } from '../ai/models';
 import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
 import { MAX_PICTURES } from '../core/attachment';
 import { canSearchAuto, type Chat, type SearchChoice } from '../core/chat';
@@ -236,7 +236,8 @@ export function isE2ee(model: string, settings: Settings): boolean {
 
 /** PayPerQ's list tagged this chosen model `zdr`, so its chat calls ask for zero data retention. */
 export function isZdr(model: string, settings: Settings): boolean {
-  return model !== '' && (settings.zdr ?? []).includes(model);
+  // The tag is PayPerQ's, and only its calls take the flag.
+  return settings.provider === 'payperq' && model !== '' && (settings.zdr ?? []).includes(model);
 }
 
 /** The provider's list tagged this chosen model as able to call tools. */
@@ -275,6 +276,9 @@ export function toolsFor(model: string, settings: Settings): EnabledTool[] {
  */
 function allowed(model: string, settings: Settings, forSearch: boolean): string {
   if (!isModelId(model) || isRouterModel(model) || (!forSearch && alwaysSearches(model))) return '';
+  // PayPerQ drops ZDR for Claude Opus 4.8 with web search, and such a call is refused (src/ai/providers.ts):
+  // the search mode counts as not set up, so she sees that instead of a failed answer.
+  if (forSearch && isZdr(model, settings) && mayBeOpus48(model)) return '';
   return settings.parentUse !== true && isUncensored(model, settings) ? '' : model;
 }
 
@@ -372,7 +376,12 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
   const chosen: SearchChoice = mode === 'search' ? 'on' : pick.search;
   const search: SearchChoice = chosen === 'auto' && !canSearchAuto(pick.provider) ? 'off' : chosen;
   // Checked again here, not only where a pick is stored (`sanitizePick`): this is the gate every call goes through.
-  const usable = isModelId(pick.model) && !isRouterModel(pick.model) && (search !== 'off' || !alwaysSearches(pick.model));
+  const usable =
+    isModelId(pick.model) &&
+    !isRouterModel(pick.model) &&
+    (search !== 'off' || !alwaysSearches(pick.model)) &&
+    // PayPerQ drops ZDR for Claude Opus 4.8 with web search; such a call is refused, so the pick counts as not set up.
+    !(pick.provider === 'payperq' && pick.zdr === true && (search !== 'off' || alwaysSearches(pick.model)) && mayBeOpus48(pick.model));
   const model = usable ? pick.model : '';
   return {
     provider: pick.provider,

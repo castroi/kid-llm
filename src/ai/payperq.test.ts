@@ -181,11 +181,15 @@ describe('PayPerQ chat', () => {
   });
 
   it('refuses Claude Opus 4.8 searching with zero data retention, which PayPerQ would drop, and sends nothing', async () => {
-    for (const model of ['anthropic/claude-opus-4.8', 'claude-opus-4-8', 'Anthropic/Claude-Opus-4.8', 'anthropic/claude-opus-4.8:online', 'opus-4.8', 'claude-4.8-opus-20260101']) {
+    for (const model of ['anthropic/claude-opus-4.8', 'claude-opus-4-8', 'Anthropic/Claude-Opus-4.8', 'anthropic/claude-opus-4.8:online', 'opus-4.8', 'claude-4.8-opus-20260101', '~anthropic/claude-opus-latest', 'anthropic/claude-opus']) {
       const ppq = await fakePpq();
       expect((await reasonOf(sendChat(request(ppq.fetch, { model, zdr: true, webSearch: true })))).reason).toBe('bad-request');
       expect(ppq.urls).toHaveLength(0);
     }
+    // A model that searches on every call counts as searching, even when the call doesn't ask to.
+    const online = await fakePpq();
+    expect((await reasonOf(sendChat(request(online.fetch, { model: 'anthropic/claude-opus-4.8:online', zdr: true })))).reason).toBe('bad-request');
+    expect(online.urls).toHaveLength(0);
     const plain = await fakePpq();
     await sendChat(request(plain.fetch, { model: 'anthropic/claude-opus-4.8', zdr: true }));
     expect(plain.chats[0].body.provider).toEqual({ zdr: true });

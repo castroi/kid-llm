@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AiProviderId } from '../ai/catalog';
@@ -15,7 +15,12 @@ const VENICE = [
   model('venice-uncensored', { privacy: 'anonymized', uncensored: true }),
   model('flux-image', { kind: 'image' }),
 ];
-const PPQ = [model('private/deepseek', { privacy: 'private', functionCalling: true }), model('perplexity/sonar')];
+const PPQ = [
+  model('private/deepseek', { privacy: 'private', functionCalling: true }),
+  model('perplexity/sonar'),
+  model('meta-llama/llama-3.3-70b', { privacy: 'zdr' }),
+  model('anthropic/claude-opus-4.8', { privacy: 'zdr' }),
+];
 const LISTS: Record<AiProviderId, ModelInfo[]> = { venice: VENICE, payperq: PPQ };
 
 function open(props: Partial<ModelPickerSheetProps> = {}) {
@@ -211,5 +216,25 @@ describe('ModelPickerSheet', () => {
     await screen.findByText('glm-flash', { selector: '.model-id' });
     expect(option('venice-uncensored')).toHaveAttribute('aria-pressed', 'true');
     expect(option('glm-flash')).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+describe('ZDR in the picker', () => {
+  it('shows the ZDR tag in English, and marks a ZDR model that may be Claude Opus 4.8 while search is on', async () => {
+    open({ provider: 'payperq', pick: { provider: 'payperq', model: 'private/deepseek', search: 'on' } });
+    const zdr = await screen.findByRole('button', { name: /meta-llama\/llama-3\.3-70b/ });
+    expect(zdr).toHaveAccessibleName(/ZDR/);
+    expect(zdr.querySelector('.model-tags')).toHaveAttribute('lang', 'en');
+    expect(screen.getByRole('button', { name: /claude-opus-4\.8/ })).toHaveAccessibleName(/No ZDR with web search: not sent/);
+    expect(zdr).not.toHaveAccessibleName(/No ZDR with web search/);
+  });
+
+  it("adds ZDR to a pick made before the tag was saved with picks, once the list says so, and never takes it away", async () => {
+    const older = open({ provider: 'payperq', pick: { provider: 'payperq', model: 'meta-llama/llama-3.3-70b', search: 'off' } });
+    await waitFor(() => expect(older.onPick).toHaveBeenCalledWith({ provider: 'payperq', model: 'meta-llama/llama-3.3-70b', search: 'off', zdr: true }));
+    cleanup();
+    const untagged = open({ provider: 'payperq', pick: { provider: 'payperq', model: 'private/deepseek', search: 'off', zdr: true } });
+    await screen.findByRole('button', { name: /private\/deepseek/ });
+    expect(untagged.onPick).not.toHaveBeenCalled();
   });
 });

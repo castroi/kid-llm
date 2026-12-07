@@ -70,7 +70,15 @@ describe("callFor: a parent's pick of model", () => {
     // A pick that can't be used (a router) has no model, so nothing to ask for.
     expect(callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'openrouter/auto', search: 'off', zdr: true } }).zdr).toBe(false);
     // No pick: the tag saved with the parent area's choice.
-    expect(callFor('chat', { ...parents, zdr: ['chat-model'] }, { parentUse: true }).zdr).toBe(true);
+    expect(callFor('chat', { ...parents, provider: 'payperq', zdr: ['chat-model'] }, { parentUse: true }).zdr).toBe(true);
+  });
+
+  it('counts a picked ZDR model that may be Claude Opus 4.8 as not set up while it searches', () => {
+    const opus = (search: ParentPick['search'], model = 'anthropic/claude-opus-4.8') => callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model, search, zdr: true } });
+    expect(opus('on').model).toBe('');
+    expect(opus('off')).toMatchObject({ model: 'anthropic/claude-opus-4.8', zdr: true });
+    expect(opus('on', 'anthropic/claude-opus-4.5').model).toBe('anthropic/claude-opus-4.5');
+    expect(callFor('search', parents, { parentUse: true, pick: { provider: 'payperq', model: 'anthropic/claude-opus-4.8', search: 'off', zdr: true } }).model).toBe('');
   });
 
   it('searches as the pick says, as far as its provider can; the search mode always searches', () => {
@@ -421,13 +429,24 @@ describe('uncensored models', () => {
 });
 
 describe('zero data retention models', () => {
-  const TAGGED: Settings = { ...SET_UP, models: { ...SET_UP.models, chat: 'ppq-zdr' }, zdr: ['ppq-zdr'] };
+  const TAGGED: Settings = { ...SET_UP, provider: 'payperq', models: { ...SET_UP.models, chat: 'ppq-zdr' }, zdr: ['ppq-zdr'] };
 
   it('knows one only by the tag saved with it, never by its name', () => {
     expect(isZdr('ppq-zdr', TAGGED)).toBe(true);
     expect(isZdr('model-b', TAGGED)).toBe(false);
     expect(isZdr('zdr-model', SET_UP)).toBe(false);
     expect(isZdr('', TAGGED)).toBe(false);
+    // The tag is PayPerQ's: with Venice as the provider it counts for nothing.
+    expect(isZdr('ppq-zdr', { ...TAGGED, provider: 'venice' })).toBe(false);
+  });
+
+  it("never calls a ZDR model that may be Claude Opus 4.8 in search mode, where PayPerQ would drop ZDR", () => {
+    const opus: Settings = { ...TAGGED, models: { ...TAGGED.models, search: 'anthropic/claude-opus-4.8', chat: 'anthropic/claude-opus-4.8' }, zdr: ['anthropic/claude-opus-4.8'] };
+    expect(modelFor('search', opus)).toBe('');
+    // Without search it goes, with ZDR.
+    expect(modelFor('chat', opus)).toBe('anthropic/claude-opus-4.8');
+    // Untagged, it goes in search too: no ZDR is asked for, so none is dropped.
+    expect(modelFor('search', { ...opus, zdr: undefined })).toBe('anthropic/claude-opus-4.8');
   });
 
   it('keeps the tags through saving, only for models that are chosen, each once', () => {
