@@ -279,7 +279,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
       saving.current = true;
       setSavingNow(true);
       setSaveLine(null);
-      let saved = false;
+      let saved: boolean;
       try {
         saved = await saveIncognito();
       } catch {
