@@ -86,15 +86,22 @@ describe('a backup file', () => {
     const own: Chat = {
       ...newChat('chat', 5, 'p1', true),
       pick: { provider: 'venice', model: 'glm-5-flash', search: 'off', e2ee: true },
+      drawPick: { provider: 'venice', model: 'flux-dev' },
+      toolsPick: { provider: 'venice', model: 'glm-5-flash', functionCalling: true },
       messages: [
         { id: 'q1', role: 'user', text: 'hi', at: 5, mode: 'chat' },
         { id: 'a1', role: 'assistant', text: 'hello', at: 6, mode: 'chat', model: 'glm-5-flash', provider: 'venice' },
       ],
     };
     // Not written out, and dropped on the way in from a file that holds one (written by hand).
-    expect(new TextDecoder().decode(new Uint8Array(encodeChat(own)[0]).subarray(4))).not.toContain('"pick"');
+    const written = new TextDecoder().decode(new Uint8Array(encodeChat(own)[0]).subarray(4));
+    expect(written).not.toContain('"pick"');
+    expect(written).not.toContain('"drawPick"');
+    expect(written).not.toContain('"toolsPick"');
     const { records } = await readAll(fileOf(backupHead(), record(JSON.stringify(own))));
     expect(records[0]).not.toHaveProperty('pick');
+    expect(records[0]).not.toHaveProperty('drawPick');
+    expect(records[0]).not.toHaveProperty('toolsPick');
     expect(records[0]!.parentUse).toBe(true);
     // Which provider wrote an answer is only shown, so it comes along.
     expect(records[0]!.messages[1].provider).toBe('venice');

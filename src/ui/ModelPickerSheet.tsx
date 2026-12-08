@@ -1,12 +1,50 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
+import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, filterModels, mayBeOpus48, type ModelInfo } from '../ai/models';
-import { canSearchAuto, type ParentPick, type SearchChoice } from '../core/chat';
+import { canSearchAuto, type DrawPick, type ParentPick, type SearchChoice, type ToolsPick } from '../core/chat';
 import type { ModelListCache } from '../app/modelLists';
 import { CheckIcon, CloseIcon } from './icons';
 import { MAX_SHOWN_MODELS, ModelTags } from './ModelField';
 
 const PROVIDERS: readonly AiProviderId[] = ['venice', 'payperq'];
+
+/** Which pick the sheet sets: the chat's text pick (with its web search), its tools pick, or its drawing pick. */
+export type PickerGroup = 'text' | 'tools' | 'draw';
+
+/** The sheet's title, which names the dialog, for each group. */
+const TITLES: Record<PickerGroup, string> = { text: 'מודל לשיחה הזאת', tools: 'מודל לכלים בשיחה הזאת', draw: 'מודל לציור בשיחה הזאת' };
+
+/**
+ * The providers a group can pick from. Drawing only from a provider whose pictures the app can
+ * check (`canDraw`); the others from every provider. Read from the providers' own description, so a
+ * provider that can one day be checked shows up here without a change to the sheet.
+ */
+export function providersFor(group: PickerGroup): readonly AiProviderId[] {
+  return group === 'draw' ? PROVIDERS.filter(canDraw) : PROVIDERS;
+}
+
+/**
+ * The models of a list a group can pick: image models for drawing; for the tools mode, text models
+ * the list tagged as able to call tools, but none that searches on every call (tools never go with
+ * a search) and none tagged E2EE (tools never go encrypted, so the tag would promise what the call
+ * can't keep); text models otherwise.
+ */
+export function modelsFor(group: PickerGroup, models: readonly ModelInfo[]): ModelInfo[] {
+  if (group === 'draw') return models.filter((m) => m.kind === 'image');
+  if (group === 'tools') return models.filter((m) => m.kind === 'text' && m.functionCalling && !m.e2ee && !alwaysSearches(m.id));
+  return models.filter((m) => m.kind === 'text');
+}
+
+/** The tools pick a model of the list makes, with the provider's tags as the list gave them. */
+export function toolsPickOf(provider: AiProviderId, model: ModelInfo): ToolsPick {
+  return {
+    provider,
+    model: model.id,
+    functionCalling: true,
+    ...(model.uncensored ? { uncensored: true as const } : {}),
+    ...(model.privacy === 'zdr' && provider === 'payperq' ? { zdr: true as const } : {}),
+  };
+}
 
 /** How each search choice is called. "auto" is offered only where the provider can let the model decide. */
 const SEARCH_LABELS: Record<SearchChoice, string> = { off: 'כבוי', auto: 'המודל מחליט', on: 'תמיד' };
@@ -19,8 +57,14 @@ function countText(count: number): string {
 }
 
 export interface ModelPickerSheetProps {
-  /** The chat's pick, if it has one. */
+  /** Which pick this sheet sets (see `PickerGroup`). Absent = the text pick, from a text mode. */
+  group?: PickerGroup;
+  /** The chat's text pick, if it has one: set from the text modes. */
   pick: ParentPick | undefined;
+  /** The chat's drawing pick, if it has one: set from drawing. */
+  drawPick?: DrawPick;
+  /** The chat's tools pick, if it has one: set from the tools mode. */
+  toolsPick?: ToolsPick;
   /** The provider the chat's calls go to now: the pick's, or the parent area's. */
   provider: AiProviderId;
   /** The model the chat's calls go to now, shown as chosen when there is no pick. */
@@ -34,8 +78,12 @@ export interface ModelPickerSheetProps {
    * A list kept from before is shown at once and asked for again; nothing is picked from it until the new one came.
    */
   lists: ModelListCache;
-  /** A new pick, or null to go back to the parent area's models. */
+  /** A new text pick, or null to go back to the parent area's models. */
   onPick: (pick: ParentPick | null) => void;
+  /** A new drawing pick, or null to go back to the parent area's drawing model. */
+  onDrawPick?: (pick: DrawPick | null) => void;
+  /** A new tools pick, or null to go back to the parent area's tools model. */
+  onToolsPick?: (pick: ToolsPick | null) => void;
   onClose: () => void;
   /**
    * Where focus goes when the sheet closes: the button that opened it. Safari doesn't focus a
@@ -62,20 +110,27 @@ export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchC
     ...(model.uncensored ? { uncensored: true as const } : {}),
     ...(model.e2ee && provider === 'venice' ? { e2ee: true as const } : {}),
     ...(model.privacy === 'zdr' && provider === 'payperq' ? { zdr: true as const } : {}),
-    ...(model.functionCalling ? { functionCalling: true as const } : {}),
     ...(model.vision ? { vision: true as const, maxImages: model.maxImages } : {}),
   };
 }
 
 /**
  * A parent's own chat only: which provider, model and web search the chat's calls go with.
- * Two tabs, one for each provider; each shows its list of models, narrowed by typing part of a
- * name or a whole tag. Names, tags and prices are the provider's, shown left to right.
+ * A tab for each provider the mode can use (`providersFor`; one is named without tabs); each shows
+ * the models the mode can use (`modelsFor`), narrowed by typing part of a name or a whole tag.
+ * Names, tags and prices are the provider's, shown left to right. From drawing it sets the drawing
+ * pick, from the tools mode the tools pick, and from a text mode the text pick, with its web search.
  */
-export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, lists, onPick, onClose, returnTo }: ModelPickerSheetProps) {
+export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, toolsPick, provider, model, hasKey, hasMessages, lists, onPick, onDrawPick, onToolsPick, onClose, returnTo }: ModelPickerSheetProps) {
   const sheet = useRef<HTMLElement>(null);
   const ids = useId();
-  const [tab, setTab] = useState<AiProviderId>(provider);
+  const drawing = group === 'draw';
+  // Drawing and tools set only their own pick: the text pick, its search and its tags play no part there.
+  const pick = group === 'text' ? textPick : undefined;
+  // Kept as one array, since the lists asked for follow it.
+  const providers = useMemo(() => providersFor(group), [group]);
+  // The tab opens on the provider the calls go to now, if this group can pick from it.
+  const [tab, setTab] = useState<AiProviderId>(() => (providers.includes(provider) ? provider : providers[0]));
   const [typed, setTyped] = useState('');
   // The search to go with a model not yet picked, for each tab apart. A tab with the pick shows the pick's own.
   const [draft, setDraft] = useState<Record<AiProviderId, SearchChoice>>(() => ({
@@ -116,7 +171,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   // (every return to the screen), and asking again then would stop a request on its way.
   const veniceAskable = !needsKey('venice');
   const ppqAskable = !needsKey('payperq');
-  const askable = useMemo(() => PROVIDERS.filter((id) => (id === 'venice' ? veniceAskable : ppqAskable)), [veniceAskable, ppqAskable]);
+  const askable = useMemo(() => providers.filter((id) => (id === 'venice' ? veniceAskable : ppqAskable)), [providers, veniceAskable, ppqAskable]);
   const snapshot = useSyncExternalStore(lists.subscribe, lists.getSnapshot);
   // Asked again after the lists were forgotten while the sheet is open (another tab changed the settings).
   const cleared = snapshot.cleared;
@@ -132,7 +187,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   // that came for this opening is picked from. One kept from before is only looked at.
   const fresh = endedNow && !entry.failed;
   const refreshFailed = endedNow && entry.failed;
-  const text = entry.models ? entry.models.filter((m) => m.kind === 'text') : [];
+  const text = entry.models ? modelsFor(group, entry.models) : [];
   const matching = filterModels(text, typed);
   const canPick = hasKey[tab] && fresh;
 
@@ -146,7 +201,8 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
     focusedOption.current = null;
     if (document.activeElement === null || document.activeElement === document.body) sheet.current?.focus();
   }, [entry.models]);
-  const chosen = pick ? (pick.provider === tab ? pick.model : '') : provider === tab ? model : '';
+  const groupPick: { provider: AiProviderId; model: string } | undefined = drawing ? drawPick : group === 'tools' ? toolsPick : pick;
+  const chosen = groupPick ? (groupPick.provider === tab ? groupPick.model : '') : provider === tab ? model : '';
   const pickHere = pick?.provider === tab ? pick : undefined;
   // What the radios show: the pick's search on its own tab, else what goes with the model picked next.
   // "auto" is Venice's only, and reads as off elsewhere.
@@ -179,7 +235,7 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
   };
 
   const moveTab = (from: AiProviderId, step: number) => {
-    const next = PROVIDERS[(PROVIDERS.indexOf(from) + step + PROVIDERS.length) % PROVIDERS.length];
+    const next = providers[(providers.indexOf(from) + step + providers.length) % providers.length];
     setTab(next);
     setTyped('');
     focusedOption.current = null;
@@ -197,81 +253,107 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
       <section ref={sheet} className="sheet tall" role="dialog" aria-modal="true" aria-labelledby={`${ids}-title`} tabIndex={-1}>
         <div className="sheet-head">
           <h2 id={`${ids}-title`} className="sheet-title">
-            מודל לשיחה הזאת
+            {TITLES[group]}
           </h2>
           <button type="button" className="icon-button" aria-label="סגירה" onClick={onClose}>
             <CloseIcon />
           </button>
         </div>
 
-        <div className="picker-tabs" role="tablist" aria-label="ספק">
-          {PROVIDERS.map((id) => (
-            <button
-              key={id}
-              ref={(el) => {
-                tabs.current[id] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`${ids}-tab-${id}`}
-              className="picker-tab"
-              aria-selected={tab === id}
-              aria-controls={`${ids}-panel`}
-              tabIndex={tab === id ? 0 : -1}
-              onClick={() => {
-                setTab(id);
-                setTyped('');
-                focusedOption.current = null;
-              }}
-              onKeyDown={(event) => {
-                // In a right-to-left list the next tab is to the left.
-                if (event.key === 'ArrowLeft') moveTab(id, 1);
-                if (event.key === 'ArrowRight') moveTab(id, -1);
-              }}
-            >
-              {AI_PROVIDERS[id].name}
-            </button>
-          ))}
-        </div>
+        {/* One provider is named on a line of its own: a list of tabs with one tab is only noise. */}
+        {providers.length > 1 ? (
+          <div className="picker-tabs" role="tablist" aria-label="ספק">
+            {providers.map((id) => (
+              <button
+                key={id}
+                ref={(el) => {
+                  tabs.current[id] = el;
+                }}
+                type="button"
+                role="tab"
+                id={`${ids}-tab-${id}`}
+                className="picker-tab"
+                aria-selected={tab === id}
+                aria-controls={`${ids}-panel`}
+                tabIndex={tab === id ? 0 : -1}
+                onClick={() => {
+                  setTab(id);
+                  setTyped('');
+                  focusedOption.current = null;
+                }}
+                onKeyDown={(event) => {
+                  // In a right-to-left list the next tab is to the left.
+                  if (event.key === 'ArrowLeft') moveTab(id, 1);
+                  if (event.key === 'ArrowRight') moveTab(id, -1);
+                }}
+              >
+                {AI_PROVIDERS[id].name}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="hint">
+            ספק: <bdi dir="ltr" lang="en">{name}</bdi>
+          </p>
+        )}
 
-        <div id={`${ids}-panel`} className="picker-panel" role="tabpanel" aria-labelledby={`${ids}-tab-${tab}`}>
-          {/* Said before a model of the other provider is picked, not after. */}
-          {otherProvider && hasMessages && <p className="hint warning">בחירת מודל של {name} תשלח אליו את כל ההודעות הקודמות בשיחה הזאת, גם תשובות שהגיעו מוצפנות.</p>}
+        <div id={`${ids}-panel`} className="picker-panel" {...(providers.length > 1 ? { role: 'tabpanel', 'aria-labelledby': `${ids}-tab-${tab}` } : {})}>
+          {/* Drawing is offered only where the app can check the provider's pictures; the others are said, not hidden silently. */}
+          {drawing && providers.length < PROVIDERS.length && (
+            <p className="hint">
+              {PROVIDERS.filter((id) => !providers.includes(id)).map((id) => (
+                <bdi key={id} dir="ltr" lang="en">
+                  {AI_PROVIDERS[id].name}{' '}
+                </bdi>
+              ))}
+              לא מוצג כאן: אי אפשר לבדוק בטלפון אם התמונות שלו בטוחות. בכל ציור נשארים המצב הבטוח ושורת הבטיחות לילדים.
+            </p>
+          )}
+          {/* Said before a model of the other provider is picked, not after. A picture request carries only what was written for it. */}
+          {!drawing && otherProvider && hasMessages && <p className="hint warning">בחירת מודל של {name} תשלח אליו את כל ההודעות הקודמות בשיחה הזאת, גם תשובות שהגיעו מוצפנות.</p>}
           {!hasKey[tab] && <p id={`${ids}-no-key`} className="hint warning">אין מפתח של {name}. מוסיפים אותו באזור ההורים; עד אז אי אפשר לשלוח אליו.</p>}
 
-          <fieldset className="search-choice">
-            <legend>חיפוש ברשת</legend>
-            <div className="search-options">
-              {choices.map((choice) => (
-                <label key={choice} className="search-option">
-                  <input
-                    type="radio"
-                    name={`${ids}-search`}
-                    value={choice}
-                    checked={searchHere === choice}
-                    disabled={choice === 'off' && searchesAlways}
-                    onChange={() => chooseSearch(choice)}
-                    aria-describedby={[choice === 'off' && searchesAlways && `${ids}-always`, choice !== 'off' && pickNotSent && `${ids}-not-sent`, `${ids}-search-note`].filter(Boolean).join(' ')}
-                  />
-                  <span>{SEARCH_LABELS[choice]}</span>
-                </label>
-              ))}
-            </div>
-            {searchesAlways && <p id={`${ids}-always`} className="hint warning">המודל הזה מחפש ברשת בכל הודעה, ולכן אי אפשר לכבות את החיפוש איתו.</p>}
-            {/* Always there, so VoiceOver announces the warning when it appears inside it; `.status:empty` keeps it out of the layout until then. */}
-            <div className="status" role="status">
-              {pickNotSent && (
-                <p id={`${ids}-not-sent`} className="hint warning">
-                  <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מקיימת <bdi dir="ltr" lang="en">ZDR</bdi> למודל הזה כשהוא מחפש ברשת, ולכן ההודעות בשיחה לא יישלחו עד ש
-                  {searchesAlways ? 'בוחרים מודל אחר (הוא מחפש בכל הודעה).' : 'מכבים את החיפוש או בוחרים מודל אחר.'}
-                </p>
-              )}
-            </div>
-            <p id={`${ids}-search-note`} className="hint">
-              כשהחיפוש לא כבוי, כל השיחה עשויה להגיע למנוע חיפוש, ובלי הצפנה. הודעה שנשלחים איתה קבצים יוצאת בלי חיפוש, וכך גם ההודעות שאחריה כל עוד הקבצים נשלחים שוב.
-              {tab === 'payperq' && ' כל חיפוש של PayPerQ עולה כ-USD 0.02.'}
+          {group === 'tools' && (
+            <p id={`${ids}-tools-note`} className="hint">
+              המודל שנבחר כאן עונה רק בכלים, בלי חיפוש ברשת, בלי קבצים ובלי הצפנה מקצה לקצה (<bdi dir="ltr" lang="en">E2EE</bdi>), ורק עם הכלים שהופעלו באזור ההורים. כל ההודעות הקודמות בשיחה נשלחות אליו כך, גם תשובות שהגיעו מוצפנות. מוצגים רק מודלים שיכולים להשתמש בכלים.
             </p>
-          </fieldset>
+          )}
+
+          {group === 'text' && (
+            <fieldset className="search-choice">
+              <legend>חיפוש ברשת</legend>
+              <div className="search-options">
+                {choices.map((choice) => (
+                  <label key={choice} className="search-option">
+                    <input
+                      type="radio"
+                      name={`${ids}-search`}
+                      value={choice}
+                      checked={searchHere === choice}
+                      disabled={choice === 'off' && searchesAlways}
+                      onChange={() => chooseSearch(choice)}
+                      aria-describedby={[choice === 'off' && searchesAlways && `${ids}-always`, choice !== 'off' && pickNotSent && `${ids}-not-sent`, `${ids}-search-note`].filter(Boolean).join(' ')}
+                    />
+                    <span>{SEARCH_LABELS[choice]}</span>
+                  </label>
+                ))}
+              </div>
+              {searchesAlways && <p id={`${ids}-always`} className="hint warning">המודל הזה מחפש ברשת בכל הודעה, ולכן אי אפשר לכבות את החיפוש איתו.</p>}
+              {/* Always there, so VoiceOver announces the warning when it appears inside it; `.status:empty` keeps it out of the layout until then. */}
+              <div className="status" role="status">
+                {pickNotSent && (
+                  <p id={`${ids}-not-sent`} className="hint warning">
+                    <bdi dir="ltr" lang="en">PayPerQ</bdi> לא מקיימת <bdi dir="ltr" lang="en">ZDR</bdi> למודל הזה כשהוא מחפש ברשת, ולכן ההודעות בשיחה לא יישלחו עד ש
+                    {searchesAlways ? 'בוחרים מודל אחר (הוא מחפש בכל הודעה).' : 'מכבים את החיפוש או בוחרים מודל אחר.'}
+                  </p>
+                )}
+              </div>
+              <p id={`${ids}-search-note`} className="hint">
+                כשהחיפוש לא כבוי, כל השיחה עשויה להגיע למנוע חיפוש, ובלי הצפנה. הודעה שנשלחים איתה קבצים יוצאת בלי חיפוש, וכך גם ההודעות שאחריה כל עוד הקבצים נשלחים שוב.
+                {tab === 'payperq' && ' כל חיפוש של PayPerQ עולה כ-USD 0.02.'}
+              </p>
+            </fieldset>
+          )}
 
           {/* Always there (but without a key), so VoiceOver announces a failure when it appears inside it. */}
           {!keyless && (
@@ -340,8 +422,10 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
                         aria-describedby={!hasKey[tab] ? `${ids}-no-key` : refreshFailed ? `${ids}-failed` : !fresh ? `${ids}-updating` : undefined}
                         onClick={() => {
                           if (!canPick) return;
+                          if (drawing) onDrawPick?.({ provider: tab, model: m.id });
+                          else if (group === 'tools') onToolsPick?.(toolsPickOf(tab, m));
                           // What the radios show is what goes: the pick's own search on its tab, the tab's draft elsewhere.
-                          onPick(pickOf(tab, m, pickHere ? pickHere.search : draft[tab]));
+                          else onPick(pickOf(tab, m, pickHere ? pickHere.search : draft[tab]));
                           onClose();
                         }}
                       >
@@ -378,16 +462,18 @@ export function ModelPickerSheet({ pick, provider, model, hasKey, hasMessages, l
           )}
         </div>
 
-        {pick && (
+        {groupPick && (
           <button
             type="button"
             className="button"
             onClick={() => {
-              onPick(null);
+              if (drawing) onDrawPick?.(null);
+              else if (group === 'tools') onToolsPick?.(null);
+              else onPick(null);
               onClose();
             }}
           >
-            לחזור למודלים של אזור ההורים
+            {drawing ? 'לחזור למודל הציור של אזור ההורים' : group === 'tools' ? 'לחזור למודל הכלים של אזור ההורים' : 'לחזור למודלים של אזור ההורים'}
           </button>
         )}
       </section>

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { LAST_PICKS_KEY, saveLastPicks } from './lastPicks';
 import { apiKeyEntry, DEFAULT_SETTINGS, forgetSetup, hasSetup, loadApiKey, loadSettings, saveApiKey, saveSettings, SETTINGS_KEY } from './settings';
 
 function memory() {
@@ -40,6 +41,14 @@ describe('whether the phone was set up', () => {
     expect(storage.entries.has(apiKeyEntry('venice'))).toBe(false);
     expect(storage.entries.has(SETTINGS_KEY)).toBe(false);
     expect(hasSetup(storage)).toBe(false);
+  });
+
+  it("forgets a parent's last picks of model with them", () => {
+    const storage = memory();
+    saveLastPicks({ pick: { provider: 'venice', model: 'glm', search: 'off' } }, storage);
+    expect(storage.entries.has(LAST_PICKS_KEY)).toBe(true);
+    expect(forgetSetup(storage)).toBe(true);
+    expect(storage.entries.has(LAST_PICKS_KEY)).toBe(false);
   });
 
   it('says so when the phone refuses', () => {
