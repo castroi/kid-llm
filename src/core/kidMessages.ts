@@ -33,10 +33,16 @@ export const UPDATE_MESSAGE = 'יש גרסה חדשה של האפליקציה.';
 export const PARENT_USE_MESSAGE = 'מצב הורים: הנחיות הבטיחות לילדים כבויות.';
 /** Read out by VoiceOver when a parent's incognito chat starts (the note under the top bar says the rest). */
 export const INCOGNITO_STARTED_MESSAGE = 'שיחה בסתר: לא נשמרת באייפון.';
+/** Said (and read out) when a parent's incognito chat was saved as an ordinary parent's own chat. */
+export const INCOGNITO_SAVED_MESSAGE = 'השיחה נשמרה ברשימת השיחות.';
+/** Said next to the save button when the phone could not save the incognito chat. */
+export const INCOGNITO_SAVE_FAILED_MESSAGE = 'לא הצלחנו לשמור. השיחה עדיין בסתר ולא נשמרה.';
+/** Said next to the save button when it is tapped while an answer is being written. */
+export const INCOGNITO_SAVE_WAIT_MESSAGE = 'אפשר לשמור כשהתשובה תסתיים.';
 /** Read out by VoiceOver when a parent's incognito chat is left and deleted. */
 export const INCOGNITO_ENDED_MESSAGE = 'השיחה בסתר נמחקה.';
 /** On the chat screen of a parent's incognito chat (only in a parent's own use; she never gets one). */
-export const INCOGNITO_MESSAGE = 'שיחה בסתר: לא נשמרת באייפון ולא מופיעה ברשימת השיחות. היא נמחקת כשעוברים לשיחה אחרת או כשסוגרים את האפליקציה.';
+export const INCOGNITO_MESSAGE = 'שיחה בסתר: לא נשמרת ולא מופיעה ברשימה. נמחקת במעבר לשיחה אחרת או בסגירת האפליקציה.';
 
 /** What she is told when a file can't be attached: one friendly line, never the file's name or a technical reason. */
 export function attachmentMessage(problem: AttachmentProblem): string {

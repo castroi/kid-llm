@@ -202,6 +202,46 @@ input.visually-hidden {
   border-radius: 14px;
 }
 
+/* The note holds its text, the save button and the save question; it wraps rather than overflows. */
+.incognito-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.incognito-note > p {
+  margin: 0;
+}
+
+/* The save question inside the note: its text reads from the start of the line, like the leave question. */
+.incognito-save {
+  align-self: stretch;
+  text-align: start;
+}
+
+/* Save waits while an answer is being written: still reachable (a tap says why), shown muted, like an unavailable model. */
+.incognito-note .small-button[aria-disabled='true'],
+.incognito-leave .button[aria-disabled='true'] {
+  color: var(--muted);
+}
+
+/* Why a save didn't happen, next to the button that was used. */
+.incognito-save-line {
+  margin: 0;
+  font-weight: 500;
+}
+
+/* Questions with buttons one under the other: none sits beside the one that deletes, and each is a whole row wide. */
+.button-row.stacked {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.button-row.stacked > .button {
+  width: 100%;
+}
+
 /* Asks before an incognito chat with a message in it is left and deleted. */
 .incognito-leave {
   margin: 0 12px 6px;
