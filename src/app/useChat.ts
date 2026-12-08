@@ -529,7 +529,7 @@ export function useChat(services: Services): ChatController {
     void _incognito;
     // Nothing else changes the chat while it is being written (`send`, `retry` and the picks wait on `busy`).
     busy.current = true;
-    let written = false;
+    let written: boolean;
     try {
       // Added, never put over: its id was never on the phone, and if one is, nothing is replaced.
       written = await services.store.add(plain);
