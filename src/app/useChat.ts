@@ -96,8 +96,10 @@ export interface ChatController {
   /** An answer is being written right now. */
   writing: boolean;
   notice: Notice;
-  /** The chat on the screen is not on the phone: the last save failed, or the browser has no storage. */
+  /** The chat on the screen is not on the phone: the last save failed, the browser has no storage, or the chat is incognito. */
   notSaved: boolean;
+  /** The chat on the screen is a parent's incognito chat: never written to the phone (`incognito` on the chat). */
+  incognito: boolean;
   setMode: (mode: ModeId) => void;
   /**
    * Sends her message, with the files she attached, in their order. False when nothing was sent
@@ -110,6 +112,11 @@ export interface ChatController {
   /** Asks again for an answer to her last message, replacing the last answer. */
   retry: () => void;
   startNewChat: () => void;
+  /**
+   * A parent's own use only: puts a new incognito chat on the screen, a parent's own chat that is
+   * never written to the phone, in no list of chats and no backup. False in her use.
+   */
+  startIncognitoChat: () => boolean;
   /** The saved chats, most recently used first: hers, and in a parent's own use the parent's too. Empty when nothing is kept on this phone. */
   listChats: () => Promise<ChatSummary[]>;
   /** Puts a saved chat on the screen. False when it is no longer on the phone, or is a parent's own and the app is in her use. */
@@ -133,9 +140,10 @@ export interface ChatController {
  * A new chat. One started in a parent's own use is a parent's chat from its first message to its
  * last, and starts with the parent's last picks of model; hers starts with none.
  */
-function freshChat(services: Services, mode: ModeId): Chat {
+function freshChat(services: Services, mode: ModeId, incognito = false): Chat {
   const parentUse = services.loadSettings().parentUse === true;
-  const chat = newChat(mode, services.now(), services.newId(), parentUse);
+  // Only a parent's own chat can be incognito (`newChat` gives none in her use).
+  const chat = newChat(mode, services.now(), services.newId(), parentUse, incognito);
   return parentUse && services.loadLastPicks ? withPicks(chat, services.loadLastPicks()) : chat;
 }
 
@@ -172,7 +180,8 @@ export function useChat(services: Services): ChatController {
    */
   const keep = useCallback(
     (toSave: Chat, created: boolean, parentUse: boolean) => {
-      if (!services.store) return;
+      // An incognito chat is never written: it lives on the screen only.
+      if (!services.store || toSave.incognito === true) return;
       if ((toSave.parentUse === true) !== parentUse) return setUnsavedId(toSave.id);
       const saving: Promise<boolean> = created ? services.store.save(toSave).then(() => true) : services.store.update(toSave);
       saving.then(
@@ -277,7 +286,8 @@ export function useChat(services: Services): ChatController {
       const saveWritten = () => {
         // Written only by the side the chat belongs to (see `keep`): not even half of what a
         // parent adds to one of her chats reaches the phone.
-        if (text === '' || !services.store || (current.parentUse === true) !== (settings.parentUse === true)) return;
+        // Nor anything of an incognito chat.
+        if (text === '' || !services.store || current.incognito === true || (current.parentUse === true) !== (settings.parentUse === true)) return;
         void services.store.update(withUpdatedMessage(current, { ...reply, text, ...(e2ee ? { e2ee: true as const } : {}), ...(ppqSealed ? { ppqSealed: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), state: 'failed' })).catch(() => undefined);
       };
       onHide.current = saveWritten;
@@ -493,6 +503,14 @@ export function useChat(services: Services): ChatController {
     show(freshChat(services, mode));
   }, [services, mode, show, leave]);
 
+  const startIncognitoChat = useCallback((): boolean => {
+    // Her use never gets one: her chats are always kept, so a parent can see what she wrote.
+    if (services.loadSettings().parentUse !== true) return false;
+    leave();
+    show(freshChat(services, mode, true));
+    return true;
+  }, [services, mode, show, leave]);
+
   // A parent sees every chat, hers and their own. She sees only hers: a chat written without
   // the child instructions is in no list of hers.
   const listChats = useCallback(async (): Promise<ChatSummary[]> => {
@@ -553,7 +571,8 @@ export function useChat(services: Services): ChatController {
       const next = withPicks(on, picks);
       show(next);
       // The next new parent's own chat starts with it; the chats already there keep their own.
-      if (services.saveLastPicks) services.saveLastPicks(remember(services.loadLastPicks?.() ?? {}, picks));
+      // A pick made in an incognito chat leaves nothing on the phone, not even as a last pick.
+      if (services.saveLastPicks && on.incognito !== true) services.saveLastPicks(remember(services.loadLastPicks?.() ?? {}, picks));
       // A chat with no message yet is saved with its first one; one that is on the phone is updated now.
       if (next.messages.length > 0) keep(next, false, true);
       return true;
@@ -588,6 +607,7 @@ export function useChat(services: Services): ChatController {
     [putPicks],
   );
 
-  const notSaved = services.store === null || unsavedId === chat.id;
-  return { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick };
+  const incognito = chat.incognito === true;
+  const notSaved = services.store === null || unsavedId === chat.id || incognito;
+  return { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick };
 }

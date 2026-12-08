@@ -143,11 +143,17 @@ input.visually-hidden {
   width: 48px;
 }
 
-/* Two buttons wide on both sides, so the chat's title stays in the middle. */
+/* At least two buttons wide on both sides, so the chat's title stays in the middle; a parent's
+   own use adds a third button at the end, and the group grows rather than squeeze them. */
 .top-bar-group {
   flex: none;
   display: flex;
-  width: 96px;
+  min-width: 96px;
+}
+
+/* Never narrower than a touch target, however full the group is. */
+.top-bar-group > .icon-button {
+  flex: none;
 }
 
 .top-bar-group.end {
@@ -175,6 +181,34 @@ input.visually-hidden {
   border: 0;
   border-radius: 14px;
   background: transparent;
+}
+
+/* The incognito button is pressed while the chat on the screen is incognito: a ring as well as
+   the colour, so it shows without telling colours apart. */
+.incognito-button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Shown under the top bar while the chat on the screen is a parent's incognito chat. */
+.incognito-note {
+  margin: 0 12px 6px;
+  padding: 8px 14px;
+  font-size: 15px;
+  text-align: center;
+  color: var(--ink);
+  background: var(--accent-tint);
+  border-radius: 14px;
+}
+
+/* Asks before an incognito chat with a message in it is left and deleted. */
+.incognito-leave {
+  margin: 0 12px 6px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
 }
 
 /* Shown under the top bar for as long as a parent has the child instructions switched off. */

@@ -138,8 +138,12 @@ export async function openChatStore(factory: IDBFactory = indexedDB, timeoutMs: 
     async get(id) {
       return sanitizeChat(await read<unknown>((store) => store.get(id))) ?? undefined;
     },
-    save: (chat) => write((store) => store.put(chat)),
+    // An incognito chat is never written, whoever asks (`incognito` on the chat, src/core/chat.ts).
+    save: async (chat) => {
+      if (chat.incognito !== true) await write((store) => store.put(chat));
+    },
     async add(chat) {
+      if (chat.incognito === true) return false;
       let free = false;
       // The check and the write share one transaction, so a save of the same chat can't slip in between.
       await write((store) => {
@@ -152,6 +156,7 @@ export async function openChatStore(factory: IDBFactory = indexedDB, timeoutMs: 
       return free;
     },
     async update(chat) {
+      if (chat.incognito === true) return false;
       let found = false;
       // The check and the write share one transaction, so a delete can't slip in between.
       await write((store) => {

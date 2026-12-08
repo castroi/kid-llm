@@ -249,6 +249,12 @@ export interface Chat {
   drawPick?: DrawPick;
   /** A parent's own chat only: the model picked for the tools mode in it (`ToolsPick`). Absent = the parent area's. */
   toolsPick?: ToolsPick;
+  /**
+   * A parent's own chat in incognito: kept in memory only, never written to the phone, so it is in
+   * no list of chats and no backup, and is gone once it leaves the screen or the app closes.
+   * Never stored (`sanitizeChat` drops it, and the store refuses to write such a chat).
+   */
+  incognito?: true;
 }
 
 /**
@@ -260,8 +266,9 @@ export type ChatSummary = Pick<Chat, 'id' | 'title' | 'mode' | 'createdAt' | 'up
 export const UNTITLED = 'שיחה חדשה';
 const TITLE_CHARS = 40;
 
-export function newChat(mode: ModeId, now: number, id: string = crypto.randomUUID(), parentUse = false): Chat {
-  return { id, title: UNTITLED, mode, createdAt: now, updatedAt: now, messages: [], ...(parentUse ? { parentUse: true as const } : {}) };
+/** A new chat. `incognito` only with `parentUse`: only a parent's own chat can be incognito. */
+export function newChat(mode: ModeId, now: number, id: string = crypto.randomUUID(), parentUse = false, incognito = false): Chat {
+  return { id, title: UNTITLED, mode, createdAt: now, updatedAt: now, messages: [], ...(parentUse ? { parentUse: true as const } : {}), ...(parentUse && incognito ? { incognito: true as const } : {}) };
 }
 
 /** What the list of chats shows of a chat. */
