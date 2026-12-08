@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { canAttachIn } from '../core/attachment';
-import { INCOGNITO_ENDED_MESSAGE, INCOGNITO_MESSAGE, INCOGNITO_STARTED_MESSAGE, kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
+import { INCOGNITO_ENDED_MESSAGE, INCOGNITO_MESSAGE, INCOGNITO_SAVE_FAILED_MESSAGE, INCOGNITO_SAVE_WAIT_MESSAGE, INCOGNITO_SAVED_MESSAGE, INCOGNITO_STARTED_MESSAGE, kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
 import type { StoredMessage } from '../core/chat';
 import { isReady, MODES, modesFor, PARENT_CHAT_MODES, type ModeId } from '../core/modes';
 import { callFor, fileModelFor, isE2ee, missingFor, modelFor, pickGroupOf, pictureLimitFor } from '../storage/settings';
@@ -29,6 +29,8 @@ type Leave = { kind: 'new' } | { kind: 'open'; id: string };
 const ANNOUNCE_DELAY_MS = 100;
 /** ...and emptied this long after, so swiping through the screen later finds no old line. */
 const ANNOUNCE_FOR_MS = 5_000;
+/** A line that comes with a move of focus waits until VoiceOver has read the newly focused control. */
+const ANNOUNCE_AFTER_FOCUS_MS = 700;
 
 /** The chat screen: the opening with the modes, then the conversation, with the composer below. */
 /** What the screen needs to know about the setup: her name, which modes are ready and the model behind each, never the key itself. */
@@ -61,7 +63,7 @@ function readSetup(services: Services) {
 }
 
 export function App({ services, parent, updates }: { services: Services; parent: ParentServices; updates?: UpdateServices }) {
-  const { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick } = useChat(services);
+  const { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick } = useChat(services);
   const newVersion = useUpdateCheck(updates);
   // Files older than two weeks are trimmed in the background, never in the chat on the screen.
   useFileTrim(services.trimOldFiles, chat.id, writing);
@@ -82,17 +84,34 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const [leaving, setLeaving] = useState<Leave | null>(null);
   // A saved chat that was gone when "yes" was to open it: the incognito chat stays, and this says why.
   const [openProblem, setOpenProblem] = useState(false);
+  // The note's question before an incognito chat is saved: saving can't be undone (only "delete all" removes a chat).
+  const [askingSave, setAskingSave] = useState(false);
+  // Why a save didn't happen (an answer being written, or the write failed), shown next to the button that was used.
+  const [saveLine, setSaveLine] = useState<{ where: 'note' | 'leave'; text: string } | null>(null);
+  // A save is being written: nothing else may leave the chat or answer a question meanwhile, and a
+  // second tap does nothing. The ref is what the handlers check; the state shows it (`aria-busy`).
+  const saving = useRef(false);
+  const [savingNow, setSavingNow] = useState(false);
+  // How many times the app changed hands: a save that ends after a change (even one back again) says and does nothing more.
+  const handChanges = useRef(0);
+  const incognitoButton = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const saveQuestion = useRef<HTMLParagraphElement>(null);
+  // Where focus goes after the note's question: back to the save button once the question has
+  // closed without a save, or to the incognito button once the chat is no longer incognito (after
+  // the render, so the button is read as not pressed).
+  const focusAfterSave = useRef<'save' | 'incognito' | null>(null);
   // Read out by VoiceOver when incognito starts or ends. The region is always on the screen and
   // outside what goes inert, so iOS reads a change; emptied before each new line (so the same line
   // is read again) and a few seconds after (so no old line is found later).
   const [announcement, setAnnouncement] = useState('');
   const announcing = useRef<number[]>([]);
-  const announce = useCallback((text: string) => {
+  const announce = useCallback((text: string, delay: number = ANNOUNCE_DELAY_MS) => {
     for (const timer of announcing.current.splice(0)) window.clearTimeout(timer);
     setAnnouncement('');
     announcing.current.push(
-      window.setTimeout(() => setAnnouncement(text), ANNOUNCE_DELAY_MS),
-      window.setTimeout(() => setAnnouncement(''), ANNOUNCE_DELAY_MS + ANNOUNCE_FOR_MS),
+      window.setTimeout(() => setAnnouncement(text), delay),
+      window.setTimeout(() => setAnnouncement(''), delay + ANNOUNCE_FOR_MS),
     );
   }, []);
   useEffect(() => {
@@ -120,9 +139,12 @@ export function App({ services, parent, updates }: { services: Services; parent:
     // over. She doesn't get a parent's chat to read or continue, and a parent starts a new one.
     if (next.parentUse !== parentUse.current) {
       parentUse.current = next.parentUse;
+      handChanges.current += 1;
       // An incognito chat goes without a question: the phone has changed hands.
       setLeaving(null);
       setOpenProblem(false);
+      setAskingSave(false);
+      setSaveLine(null);
       announce('');
       startNewChat();
       // Nothing of a parent's model lists stays once the phone is hers again. The picker closes
@@ -213,33 +235,127 @@ export function App({ services, parent, updates }: { services: Services; parent:
 
   // Leaving an incognito chat deletes it for good, so with a message in it the parent is asked first.
   const holdsIncognito = incognito && !empty;
-  // The question goes once there is nothing to ask about (the chat ended some other way).
+  // The questions go once there is nothing to ask about (the chat ended, or was saved, some other way).
   if (leaving !== null && !holdsIncognito) setLeaving(null);
-  /** Leaves the chat on the screen for `to`; says so when it was incognito. */
+  if (askingSave && (!holdsIncognito || leaving !== null)) setAskingSave(false);
+  if (saveLine !== null && !holdsIncognito) setSaveLine(null);
+  // "Wait for the answer" is no longer true once it ended.
+  if (saveLine?.text === INCOGNITO_SAVE_WAIT_MESSAGE && !writing) setSaveLine(null);
+  /** Leaves the chat on the screen for `to`; says so when it was incognito (`saved`: it was saved first). */
   const go = useCallback(
-    async (to: Leave) => {
+    async (to: Leave, saved = false, afterFocus = false) => {
       setOpenProblem(false);
       const wasIncognito = incognito;
+      // After the question, focus has just moved: the line waits until VoiceOver has read it.
+      const delay = afterFocus ? ANNOUNCE_AFTER_FOCUS_MS : undefined;
+      if (saved) announce(INCOGNITO_SAVED_MESSAGE, delay);
       if (to.kind === 'new') startNewChat();
       else if (!(await openChat(to.id))) {
-        // Gone meanwhile: nothing was left, and the incognito chat is still on the screen.
+        // Gone meanwhile: nothing was left, and the chat is still on the screen.
         setOpenProblem(true);
         return;
       }
-      if (wasIncognito) announce(INCOGNITO_ENDED_MESSAGE);
+      if (wasIncognito && !saved) announce(INCOGNITO_ENDED_MESSAGE, delay);
     },
     [incognito, startNewChat, openChat, announce],
   );
   /** Leaves for `to`, after the question when an incognito chat with a message would be deleted. */
   const leaveFor = useCallback(
     (to: Leave) => {
+      if (saving.current) return;
       if (holdsIncognito) setLeaving(to);
       else void go(to);
     },
     [holdsIncognito, go],
   );
+  /**
+   * Saves the incognito chat as an ordinary parent's own chat: 'saved', 'failed' (said next to
+   * `where`), 'wait' (an answer is being written; said too), or 'moved-on' (the app changed hands
+   * while it was written: the chat was saved, but the screen is someone else's now, so nothing more
+   * is said or done there).
+   */
+  const trySave = useCallback(
+    async (where: 'note' | 'leave'): Promise<'saved' | 'failed' | 'wait' | 'moved-on'> => {
+      if (writing) {
+        setSaveLine({ where, text: INCOGNITO_SAVE_WAIT_MESSAGE });
+        announce(INCOGNITO_SAVE_WAIT_MESSAGE);
+        return 'wait';
+      }
+      saving.current = true;
+      setSavingNow(true);
+      setSaveLine(null);
+      const hands = handChanges.current;
+      let saved: boolean;
+      try {
+        saved = await saveIncognito();
+      } catch {
+        saved = false;
+      } finally {
+        saving.current = false;
+        setSavingNow(false);
+      }
+      if (handChanges.current !== hands || !parentUse.current) return 'moved-on';
+      if (!saved) {
+        setSaveLine({ where, text: INCOGNITO_SAVE_FAILED_MESSAGE });
+        // In the note, focus goes back to the save button, which the line describes: that says it once.
+        // In the leave question focus stays where it was, so the line is read out.
+        if (where === 'leave') announce(INCOGNITO_SAVE_FAILED_MESSAGE);
+        return 'failed';
+      }
+      return 'saved';
+    },
+    [writing, saveIncognito, announce],
+  );
+  /** The note's "save" button: asks first, since saving can't be undone. */
+  const askSave = () => {
+    if (saving.current) return;
+    if (writing) {
+      setSaveLine({ where: 'note', text: INCOGNITO_SAVE_WAIT_MESSAGE });
+      announce(INCOGNITO_SAVE_WAIT_MESSAGE);
+      return;
+    }
+    setSaveLine(null);
+    setAskingSave(true);
+  };
+  /** The answer to the note's question. Nothing, while a save is being written. */
+  const answerSave = async (yes: boolean) => {
+    if (saving.current) return;
+    if (!yes) {
+      focusAfterSave.current = 'save';
+      setAskingSave(false);
+      return;
+    }
+    // Set before the save: the chat loses its mark in a render of its own, and the focus waits for it.
+    focusAfterSave.current = 'incognito';
+    const result = await trySave('note');
+    if (result === 'saved') {
+      setAskingSave(false);
+      announce(INCOGNITO_SAVED_MESSAGE, ANNOUNCE_AFTER_FOCUS_MS);
+      return;
+    }
+    focusAfterSave.current = result === 'moved-on' ? null : 'save';
+    setAskingSave(false);
+  };
+  // The note's question takes focus as it appears, so it is read; once it closes without a save,
+  // focus goes back to the save button, after the button is back on the screen.
+  useEffect(() => {
+    if (askingSave) {
+      saveQuestion.current?.focus();
+      return;
+    }
+    if (focusAfterSave.current !== 'save') return;
+    focusAfterSave.current = null;
+    saveButton.current?.focus();
+  }, [askingSave]);
+  // Once the chat is saved, focus goes to the incognito button, rendered as not pressed by then.
+  useEffect(() => {
+    if (incognito || focusAfterSave.current !== 'incognito') return;
+    focusAfterSave.current = null;
+    incognitoButton.current?.focus();
+  }, [incognito]);
   const newChat = useCallback(() => leaveFor({ kind: 'new' }), [leaveFor]);
   const toggleIncognito = useCallback(() => {
+    if (saving.current) return;
     if (incognito) return leaveFor({ kind: 'new' });
     setOpenProblem(false);
     if (startIncognitoChat()) announce(INCOGNITO_STARTED_MESSAGE);
@@ -248,6 +364,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const openFromList = useCallback(
     async (id: string): Promise<boolean> => {
       if (id === chat.id) return true;
+      // While a save is being written nothing opens; the list just closes (the chat is there, so no error).
+      if (saving.current) return true;
       if (holdsIncognito) {
         setLeaving({ kind: 'open', id });
         return true;
@@ -265,14 +383,21 @@ export function App({ services, parent, updates }: { services: Services; parent:
     if (document.activeElement instanceof HTMLElement && document.activeElement !== leaveQuestion.current) beforeQuestion.current = document.activeElement;
     leaveQuestion.current?.focus();
   }, [leaving, inHistory, inParentArea]);
-  /** Closes the question, with focus back where it was; on "yes", leaves as asked. */
-  const answerQuestion = (yes: boolean) => {
+  /**
+   * Answers the question: "delete" leaves as asked; "save" saves first and leaves only once that
+   * worked (a failed save keeps the question open, with why). Focus goes back where it was.
+   */
+  const answerQuestion = async (answer: 'delete' | 'save' | 'cancel') => {
+    // Nothing else, not even "delete" or "cancel", while a save is being written: it would leave twice.
+    if (saving.current) return;
     const to = leaving;
+    if (answer === 'save' && (await trySave('leave')) !== 'saved') return;
     setLeaving(null);
+    setSaveLine(null);
     const back = beforeQuestion.current;
     beforeQuestion.current = null;
     if (back?.isConnected) back.focus();
-    if (yes && to) void go(to);
+    if (answer !== 'cancel' && to) void go(to, answer === 'save', true);
   };
 
   if (inParentArea) {
@@ -306,7 +431,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
           {/* A parent's own use only: an incognito chat is never kept. Pressed again, it is left for a
               new ordinary chat. Beside the list, so each side stays two buttons wide and the title in the middle. */}
           {setup.parentUse && (
-            <button type="button" className="icon-button incognito-button" aria-label="שיחה בסתר" aria-pressed={incognito} onClick={toggleIncognito}>
+            <button ref={incognitoButton} type="button" className="icon-button incognito-button" aria-label="שיחה בסתר" aria-pressed={incognito} onClick={toggleIncognito}>
               <IncognitoIcon />
             </button>
           )}
@@ -328,31 +453,84 @@ export function App({ services, parent, updates }: { services: Services; parent:
         </p>
       )}
       {setup.parentUse && incognito && (
-        <p className="incognito-note" role="note">
-          {INCOGNITO_MESSAGE}
-        </p>
+        <div className="incognito-note">
+          <p role="note">{INCOGNITO_MESSAGE}</p>
+          {/* Saving: only a chat with a message, and not while the leave question offers the same. */}
+          {!empty && leaving === null && !askingSave && (
+            <button
+              ref={saveButton}
+              type="button"
+              className="small-button"
+              aria-disabled={writing || undefined}
+              aria-describedby={saveLine?.where === 'note' ? 'incognito-save-line-note' : undefined}
+              onClick={askSave}
+            >
+              לשמור ברשימת השיחות
+            </button>
+          )}
+          {askingSave && (
+            <div
+              className="confirm incognito-save"
+              role="group"
+              aria-labelledby="incognito-save-question"
+              aria-busy={savingNow || undefined}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') void answerSave(false);
+              }}
+            >
+              <p ref={saveQuestion} id="incognito-save-question" tabIndex={-1}>
+                לשמור את השיחה ברשימת השיחות? היא תופיע גם בגיבוי, ואפשר להסיר אותה רק במחיקת כל השיחות.
+              </p>
+              <div className="button-row stacked">
+                <button type="button" className="button" aria-disabled={savingNow || undefined} onClick={() => void answerSave(true)}>
+                  לשמור
+                </button>
+                <button type="button" className="button" aria-disabled={savingNow || undefined} onClick={() => void answerSave(false)}>
+                  ביטול
+                </button>
+              </div>
+            </div>
+          )}
+          {saveLine?.where === 'note' && (
+            <p className="incognito-save-line" id="incognito-save-line-note">
+              {saveLine.text}
+            </p>
+          )}
+        </div>
       )}
       {setup.parentUse && leaving !== null && (
         <div
           className="confirm incognito-leave"
           role="group"
           aria-labelledby="incognito-leave-question"
+          aria-busy={savingNow || undefined}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') answerQuestion(false);
+            if (event.key === 'Escape') void answerQuestion('cancel');
           }}
         >
           <p ref={leaveQuestion} id="incognito-leave-question" tabIndex={-1}>
-            למחוק את השיחה בסתר? היא לא נשמרה, ואי אפשר להחזיר אותה.
+            השיחה בסתר לא נשמרה. מה לעשות איתה לפני שעוברים? מחיקה היא לתמיד.
           </p>
-          <div className="button-row">
+          {saveLine?.where === 'leave' && (
+            <p className="incognito-save-line" id="incognito-save-line-leave">
+              {saveLine.text}
+            </p>
+          )}
+          {/* One under the other, so none sits beside the one that deletes; nothing has focus at first. */}
+          <div className="button-row stacked">
             <button
               type="button"
-              className="button danger"
-              onClick={() => answerQuestion(true)}
+              className="button"
+              aria-disabled={writing || savingNow || undefined}
+              aria-describedby={saveLine?.where === 'leave' ? 'incognito-save-line-leave' : undefined}
+              onClick={() => void answerQuestion('save')}
             >
-              כן, למחוק
+              לשמור ברשימת השיחות
             </button>
-            <button type="button" className="button" onClick={() => answerQuestion(false)}>
+            <button type="button" className="button danger" aria-disabled={savingNow || undefined} onClick={() => void answerQuestion('delete')}>
+              למחוק את השיחה
+            </button>
+            <button type="button" className="button" aria-disabled={savingNow || undefined} onClick={() => void answerQuestion('cancel')}>
               ביטול
             </button>
           </div>

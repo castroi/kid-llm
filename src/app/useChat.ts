@@ -117,6 +117,15 @@ export interface ChatController {
    * never written to the phone, in no list of chats and no backup. False in her use.
    */
   startIncognitoChat: () => boolean;
+  /**
+   * A parent's own use only: saves the incognito chat on the screen as an ordinary parent's own
+   * chat, with everything in it, and keeps it on the screen. It is written first and only then
+   * loses the incognito mark, so a failed write leaves it incognito. False, with nothing written,
+   * while an answer is being written, in her use, for an empty chat, for a chat that isn't
+   * incognito, when nothing is kept on this phone, or when the write failed. Nothing else
+   * (sending, "try again", a pick) happens while it is being written.
+   */
+  saveIncognito: () => Promise<boolean>;
   /** The saved chats, most recently used first: hers, and in a parent's own use the parent's too. Empty when nothing is kept on this phone. */
   listChats: () => Promise<ChatSummary[]>;
   /** Puts a saved chat on the screen. False when it is no longer on the phone, or is a parent's own and the app is in her use. */
@@ -401,8 +410,9 @@ export function useChat(services: Services): ChatController {
         const cut = await attempt(base, forMode, settings, call, apiKey, replaced, countOnFirstPiece, resumes < MAX_RESUMES);
         if (!cut) return;
         await backOnScreen();
-        // Only if nothing else happened meanwhile: the same chat is on the screen, as the call left it.
-        if (busy.current || shown.current.id !== cut.chat.id || shown.current.messages !== cut.chat.messages) return;
+        // Only if nothing else happened meanwhile: the same chat is on the screen, as the call left it
+        // (and still incognito or not, as it was: a re-ask must not put the mark back on a chat that was saved).
+        if (busy.current || shown.current.id !== cut.chat.id || shown.current.messages !== cut.chat.messages || (shown.current.incognito === true) !== (cut.chat.incognito === true)) return;
         // A new call, so it goes with the settings, the pick and the key as they are now: a parent
         // may have changed the provider, the model or the instructions, or taken the key away, meanwhile.
         settings = services.loadSettings();
@@ -511,6 +521,34 @@ export function useChat(services: Services): ChatController {
     return true;
   }, [services, mode, show, leave]);
 
+  const saveIncognito = useCallback(async (): Promise<boolean> => {
+    const on = shown.current;
+    if (busy.current || !services.store || services.loadSettings().parentUse !== true) return false;
+    if (on.incognito !== true || on.parentUse !== true || on.messages.length === 0) return false;
+    const { incognito: _incognito, ...plain } = on;
+    void _incognito;
+    // Nothing else changes the chat while it is being written (`send`, `retry` and the picks wait on `busy`).
+    busy.current = true;
+    let written: boolean;
+    try {
+      // Added, never put over: its id was never on the phone, and if one is, nothing is replaced.
+      written = await services.store.add(plain);
+    } catch {
+      written = false;
+    } finally {
+      // Only while this chat is still the one on the screen: if the app changed hands meanwhile,
+      // `leave()` already let go, and `busy` may now belong to an answer for the new chat.
+      if (shown.current.id === on.id) busy.current = false;
+    }
+    // Still the same incognito chat on the screen (the app may have changed hands meanwhile): it loses the mark.
+    if (written && shown.current.id === on.id && shown.current.incognito === true) {
+      const { incognito: _mark, ...now } = shown.current;
+      void _mark;
+      show(now);
+    }
+    return written;
+  }, [services, show]);
+
   // A parent sees every chat, hers and their own. She sees only hers: a chat written without
   // the child instructions is in no list of hers.
   const listChats = useCallback(async (): Promise<ChatSummary[]> => {
@@ -609,5 +647,5 @@ export function useChat(services: Services): ChatController {
 
   const incognito = chat.incognito === true;
   const notSaved = services.store === null || unsavedId === chat.id || incognito;
-  return { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick };
+  return { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick };
 }
