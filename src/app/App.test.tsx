@@ -1181,9 +1181,15 @@ describe("the model picker of a parent's own chat", () => {
     expect(screen.getByRole('button', { name: 'עצירה' })).toHaveFocus();
   });
 
-  it('is not offered in drawing, which keeps the parent area\'s model', async () => {
+  it("is offered in drawing too, showing the parent area's drawing model until one is picked", async () => {
     open({ settings: { parentUse: true }, listModels: list });
     // The drawing card of the opening screen.
+    await userEvent.click(screen.getByRole('button', { name: /^ציור/ }));
+    expect(screen.getByRole('button', { name: 'מודל: model-draw, בלי חיפוש ברשת' })).toBeInTheDocument();
+  });
+
+  it('is not offered in drawing for her', async () => {
+    open({ listModels: list });
     await userEvent.click(screen.getByRole('button', { name: /^ציור/ }));
     expect(screen.queryByRole('button', { name: /מודל:/ })).not.toBeInTheDocument();
     expect(screen.getByText('model-draw')).toBeInTheDocument();
