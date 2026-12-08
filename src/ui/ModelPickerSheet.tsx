@@ -110,7 +110,6 @@ export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchC
     ...(model.uncensored ? { uncensored: true as const } : {}),
     ...(model.e2ee && provider === 'venice' ? { e2ee: true as const } : {}),
     ...(model.privacy === 'zdr' && provider === 'payperq' ? { zdr: true as const } : {}),
-    ...(model.functionCalling ? { functionCalling: true as const } : {}),
     ...(model.vision ? { vision: true as const, maxImages: model.maxImages } : {}),
   };
 }
@@ -316,7 +315,7 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
 
           {group === 'tools' && (
             <p id={`${ids}-tools-note`} className="hint">
-              המודל שנבחר כאן עונה רק בכלים, בלי חיפוש ברשת, בלי קבצים ובלי הצפנה, ורק עם הכלים שהופעלו באזור ההורים. כל ההודעות הקודמות בשיחה נשלחות אליו כך, גם תשובות שהגיעו מוצפנות. מוצגים רק מודלים שיכולים להשתמש בכלים.
+              המודל שנבחר כאן עונה רק בכלים, בלי חיפוש ברשת, בלי קבצים ובלי הצפנה מקצה לקצה (<bdi dir="ltr" lang="en">E2EE</bdi>), ורק עם הכלים שהופעלו באזור ההורים. כל ההודעות הקודמות בשיחה נשלחות אליו כך, גם תשובות שהגיעו מוצפנות. מוצגים רק מודלים שיכולים להשתמש בכלים.
             </p>
           )}
 

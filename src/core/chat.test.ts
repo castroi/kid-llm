@@ -419,12 +419,12 @@ describe("a parent's pick of model", () => {
 
   it("is kept on a parent's own chat, with its tags", () => {
     expect(sanitizeChat(parents)?.pick).toEqual(pick);
+    // A tag for tools is the tools pick's, not the text pick's: it doesn't ride along.
     expect(sanitizeChat({ ...parents, pick: { provider: 'payperq', model: 'private/deepseek', search: 'on', uncensored: true, functionCalling: true } })?.pick).toEqual({
       provider: 'payperq',
       model: 'private/deepseek',
       search: 'on',
       uncensored: true,
-      functionCalling: true,
     });
   });
 

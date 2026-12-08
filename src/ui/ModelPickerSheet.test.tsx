@@ -88,7 +88,7 @@ describe('ModelPickerSheet', () => {
     await screen.findByText('private/deepseek', { selector: '.model-id' });
     expect(listModels).toHaveBeenCalledWith('payperq', expect.any(AbortSignal));
     await user.click(option('private/deepseek'));
-    expect(onPick).toHaveBeenCalledWith({ provider: 'payperq', model: 'private/deepseek', search: 'off', functionCalling: true });
+    expect(onPick).toHaveBeenCalledWith({ provider: 'payperq', model: 'private/deepseek', search: 'off' });
   });
 
   it('in drawing, offers only image models of a provider that can draw, with no tabs and no search, and sets the drawing pick', async () => {
@@ -133,7 +133,7 @@ describe('ModelPickerSheet', () => {
     expect(screen.getByRole('tablist')).toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     // What leaves the phone is said before a pick: no encryption, and the earlier messages go too.
-    expect(screen.getByText(/בלי הצפנה/)).toHaveTextContent('כל ההודעות הקודמות בשיחה נשלחות אליו כך');
+    expect(screen.getByText(/בלי הצפנה מקצה לקצה/)).toHaveTextContent('כל ההודעות הקודמות בשיחה נשלחות אליו כך');
     await screen.findByText('private/deepseek', { selector: '.model-id' });
     expect(screen.queryByText('meta-llama/llama-3.3-70b', { selector: '.model-id' })).not.toBeInTheDocument();
     expect(screen.queryByText('perplexity/sonar', { selector: '.model-id' })).not.toBeInTheDocument();

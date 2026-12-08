@@ -32,7 +32,7 @@ describe("a parent's last picks of model", () => {
   it('keep the text, drawing and tools picks apart, as they were picked', () => {
     const storage = memory();
     const picks = {
-      pick: { provider: 'payperq', model: 'glm', search: 'on', zdr: true, functionCalling: true },
+      pick: { provider: 'payperq', model: 'glm', search: 'on', zdr: true },
       drawPick: { provider: 'venice', model: 'flux-dev' },
       toolsPick: { provider: 'venice', model: 'qwen', functionCalling: true },
     } as const;

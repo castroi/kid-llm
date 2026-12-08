@@ -102,8 +102,6 @@ export interface ParentPick {
    * PayPerQ only.
    */
   zdr?: true;
-  /** Tagged `supportsFunctionCalling`. */
-  functionCalling?: true;
   /** Reads pictures: only then can files be attached. */
   vision?: true;
   /** The most pictures it reads in one message, as the list said; only with `vision`. */
@@ -524,7 +522,6 @@ export function sanitizePick(raw: unknown): ParentPick | null {
     ...(value.e2ee === true && provider === 'venice' ? { e2ee: true as const } : {}),
     // Zero data retention is PayPerQ's routing flag; Venice has none.
     ...(value.zdr === true && provider === 'payperq' ? { zdr: true as const } : {}),
-    ...(value.functionCalling === true ? { functionCalling: true as const } : {}),
     ...(vision ? { vision: true as const } : {}),
     ...(vision && typeof images === 'number' && Number.isInteger(images) && images >= 1 ? { maxImages: Math.min(images, MAX_LISTED_IMAGES) } : {}),
   };
