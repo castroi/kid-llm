@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AiError, type ChatResult } from '../ai/providers';
 import type { ChatRequest } from '../ai/send';
 import type { Chat, DrawPick, ParentPick, ToolsPick } from '../core/chat';
-import { INCOGNITO_ENDED_MESSAGE, INCOGNITO_MESSAGE, NOT_SAVED_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
+import { INCOGNITO_ENDED_MESSAGE, INCOGNITO_MESSAGE, INCOGNITO_STARTED_MESSAGE, NOT_SAVED_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
 import type { LastPicks } from '../storage/lastPicks';
 import type { Settings } from '../storage/settings';
 import { fakeParent } from '../test/fakeParent';
@@ -198,6 +198,26 @@ describe('the incognito button on the chat screen', () => {
   const incognitoButton = () => screen.getByRole('button', { name: 'שיחה בסתר' });
   const question = () => screen.queryByText(/למחוק את השיחה בסתר\?/);
   const announced = () => screen.getAllByRole('status').find((region) => region.classList.contains('visually-hidden'))?.textContent;
+  /** VoiceOver's line is set a moment after the region is emptied. */
+  const expectAnnounced = (text: string) => waitFor(() => expect(announced()).toBe(text));
+  const savedChat: Chat = {
+    id: 'kept',
+    title: 'a kept chat',
+    mode: 'chat',
+    createdAt: 1,
+    updatedAt: 2,
+    parentUse: true,
+    messages: [
+      { id: 'kq', role: 'user', text: 'a kept chat', at: 1, mode: 'chat' },
+      { id: 'ka', role: 'assistant', text: 'kept answer', at: 2, mode: 'chat' },
+    ],
+  };
+  async function openFromList(name: RegExp) {
+    await userEvent.click(screen.getByRole('button', { name: 'השיחות שלי' }));
+    const list = within(await screen.findByRole('dialog', { name: 'השיחות שלי' }));
+    await userEvent.click(await list.findByRole('button', { name }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'השיחות שלי' })).not.toBeInTheDocument());
+  }
 
   it('is not there in her use', () => {
     openApp(false);
@@ -211,8 +231,8 @@ describe('the incognito button on the chat screen', () => {
 
     await userEvent.click(incognitoButton());
     expect(incognitoButton()).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getAllByText(INCOGNITO_MESSAGE).length).toBeGreaterThan(0);
-    expect(announced()).toBe(INCOGNITO_MESSAGE);
+    await expectAnnounced(INCOGNITO_STARTED_MESSAGE);
+    expect(screen.getByText(INCOGNITO_MESSAGE)).toBeInTheDocument();
     expect(screen.queryByText('השיחות נשמרות רק באייפון הזה')).not.toBeInTheDocument();
 
     await say('a secret question');
@@ -233,7 +253,17 @@ describe('the incognito button on the chat screen', () => {
     expect(question()).not.toBeInTheDocument();
     expect(incognitoButton()).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByText(INCOGNITO_MESSAGE)).not.toBeInTheDocument();
-    expect(announced()).toBe(INCOGNITO_ENDED_MESSAGE);
+    await expectAnnounced(INCOGNITO_ENDED_MESSAGE);
+  });
+
+  it('says so when an empty incognito chat is left by opening a saved chat', async () => {
+    openApp(true, [savedChat]);
+    await userEvent.click(incognitoButton());
+    await expectAnnounced(INCOGNITO_STARTED_MESSAGE);
+    await openFromList(/^a kept chat/);
+    expect(question()).not.toBeInTheDocument();
+    expect(await screen.findByText('kept answer')).toBeInTheDocument();
+    await expectAnnounced(INCOGNITO_ENDED_MESSAGE);
   });
 
   it('asks before deleting an incognito chat with a message, and keeps it on "cancel"', async () => {
@@ -257,35 +287,46 @@ describe('the incognito button on the chat screen', () => {
     expect(question()).not.toBeInTheDocument();
     expect(incognitoButton()).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByText('gone soon')).not.toBeInTheDocument();
-    expect(announced()).toBe(INCOGNITO_ENDED_MESSAGE);
+    await expectAnnounced(INCOGNITO_ENDED_MESSAGE);
+  });
+
+  it('closes the question on Escape, keeping the chat', async () => {
+    openApp(true);
+    await userEvent.click(incognitoButton());
+    await say('still here');
+    await userEvent.click(screen.getByRole('button', { name: 'שיחה חדשה' }));
+    expect(screen.getByRole('group', { name: /למחוק את השיחה בסתר\?/ })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(question()).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'שיחה חדשה' })).toHaveFocus();
+    expect(screen.getAllByText('still here').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the incognito chat, and says why, when the saved chat is gone by "yes"', async () => {
+    const { store } = openApp(true, [savedChat]);
+    await userEvent.click(incognitoButton());
+    await say('still mine');
+    await openFromList(/^a kept chat/);
+    await waitFor(() => expect(question()).toHaveFocus());
+    store.chats.delete('kept');
+    await userEvent.click(screen.getByRole('button', { name: 'כן, למחוק' }));
+    expect(await screen.findByText('השיחה הזאת כבר לא באייפון.')).toBeInTheDocument();
+    expect(incognitoButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByText('still mine').length).toBeGreaterThan(0);
   });
 
   it('asks before opening a saved chat from the list, and opens it on "yes"', async () => {
-    const saved: Chat = {
-      id: 'kept',
-      title: 'a kept chat',
-      mode: 'chat',
-      createdAt: 1,
-      updatedAt: 2,
-      parentUse: true,
-      messages: [
-        { id: 'kq', role: 'user', text: 'a kept chat', at: 1, mode: 'chat' },
-        { id: 'ka', role: 'assistant', text: 'kept answer', at: 2, mode: 'chat' },
-      ],
-    };
-    openApp(true, [saved]);
+    openApp(true, [savedChat]);
     await userEvent.click(incognitoButton());
     await say('not kept');
-    await userEvent.click(screen.getByRole('button', { name: 'השיחות שלי' }));
-    const list = within(await screen.findByRole('dialog', { name: 'השיחות שלי' }));
-    await userEvent.click(await list.findByRole('button', { name: /^a kept chat/ }));
+    await openFromList(/^a kept chat/);
     // The list closed, and the question is on the chat screen, with the incognito chat still there.
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'השיחות שלי' })).not.toBeInTheDocument());
     await waitFor(() => expect(question()).toHaveFocus());
     expect(screen.getAllByText('not kept').length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole('button', { name: 'כן, למחוק' }));
     expect(await screen.findByText('kept answer')).toBeInTheDocument();
     expect(screen.queryByText('not kept')).not.toBeInTheDocument();
+    await expectAnnounced(INCOGNITO_ENDED_MESSAGE);
   });
 
   it('is dropped without a question when the app changes hands', async () => {

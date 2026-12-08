@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
   await page.reload();
 });
 
-test('every top-bar button is a whole touch target, inside the screen, in a parent’s own use', async ({ page }) => {
+test('every top-bar button is a whole touch target, inside the screen, and the title stays in the middle, in a parent’s own use', async ({ page }) => {
   const width = page.viewportSize()!.width;
   for (const name of ['השיחות שלי', 'מצב כהה', 'שיחה בסתר', 'שיחה חדשה']) {
     const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
@@ -27,8 +27,10 @@ test('every top-bar button is a whole touch target, inside the screen, in a pare
     expect(box.x, name).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width, name).toBeLessThanOrEqual(width);
   }
+  // Two buttons on each side: the title keeps the room it has in her use, in the middle.
   const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
-  expect(title.width).toBeGreaterThan(0);
+  expect(title.width).toBeGreaterThanOrEqual(80);
+  expect(Math.abs(title.x + title.width / 2 - width / 2)).toBeLessThanOrEqual(2);
 });
 
 test('the incognito button turns incognito on and off, and the note follows it', async ({ page }) => {
