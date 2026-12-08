@@ -29,16 +29,21 @@ describe("a parent's last picks of model", () => {
     expect(loadLastPicks(memory())).toEqual({});
   });
 
-  it('keep the text pick and the drawing pick apart, as they were picked', () => {
+  it('keep the text, drawing and tools picks apart, as they were picked', () => {
     const storage = memory();
-    saveLastPicks({ pick: { provider: 'payperq', model: 'glm', search: 'on', zdr: true, functionCalling: true }, drawPick: { provider: 'venice', model: 'flux-dev' } }, storage);
-    expect(loadLastPicks(storage)).toEqual({ pick: { provider: 'payperq', model: 'glm', search: 'on', zdr: true, functionCalling: true }, drawPick: { provider: 'venice', model: 'flux-dev' } });
+    const picks = {
+      pick: { provider: 'payperq', model: 'glm', search: 'on', zdr: true, functionCalling: true },
+      drawPick: { provider: 'venice', model: 'flux-dev' },
+      toolsPick: { provider: 'venice', model: 'qwen', functionCalling: true },
+    } as const;
+    saveLastPicks(picks, storage);
+    expect(loadLastPicks(storage)).toEqual(picks);
   });
 
   it('are checked like a chat\'s own picks, on the way in and out', () => {
     // A router, a provider that can't draw, unknown fields: dropped.
     const storage = memory({
-      [LAST_PICKS_KEY]: JSON.stringify({ pick: { provider: 'payperq', model: 'openrouter/auto', search: 'on' }, drawPick: { provider: 'payperq', model: 'flux-dev' }, apiKey: 'sk-x' }),
+      [LAST_PICKS_KEY]: JSON.stringify({ pick: { provider: 'payperq', model: 'openrouter/auto', search: 'on' }, drawPick: { provider: 'payperq', model: 'flux-dev' }, toolsPick: { provider: 'venice', model: 'glm', functionCalling: true, e2ee: true }, apiKey: 'sk-x' }),
     });
     expect(loadLastPicks(storage)).toEqual({});
     saveLastPicks({ drawPick: { provider: 'payperq', model: 'flux-dev' } }, storage);

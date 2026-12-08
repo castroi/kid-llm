@@ -1,5 +1,5 @@
 import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
-import { isModelId, isRouterModel, MAX_LISTED_IMAGES } from '../ai/models';
+import { alwaysSearches, isModelId, isRouterModel, MAX_LISTED_IMAGES } from '../ai/models';
 import { sanitizeReceipt, type PpqReceipt } from '../ai/ppqReceipt';
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, TOOL_CALL_ID, type ChatMessage, type GeneratedImage, type ImageType, type ToolCall } from '../ai/providers';
 import { sanitizeSources, type Source } from '../ai/sources';
@@ -121,6 +121,24 @@ export interface DrawPick {
   model: string;
 }
 
+/**
+ * The provider and model a parent picked for the tools mode in one of their own chats: a text model
+ * the provider's list tagged as able to call tools, never one that searches on every call (tools
+ * never go with a search) and never one tagged E2EE (tools never go encrypted, so the tag would
+ * promise what the call can't keep). Like `ParentPick`, only on a chat marked `parentUse` and read
+ * only in a parent's own use.
+ */
+export interface ToolsPick {
+  provider: AiProviderId;
+  model: string;
+  /** Tagged `supportsFunctionCalling`: always, or it is no tools pick. */
+  functionCalling: true;
+  /** The provider marks it as uncensored. */
+  uncensored?: true;
+  /** PayPerQ's list tagged it `zdr`: its calls ask for zero data retention. PayPerQ only. */
+  zdr?: true;
+}
+
 /** Modes whose answers can come end-to-end encrypted by Venice: search, drawing and tools never do. */
 const E2EE_MODES: readonly ModeId[] = ['chat', 'math'];
 /** Modes whose answers can come sealed to PayPerQ's enclave: every mode PayPerQ answers. */
@@ -225,12 +243,14 @@ export interface Chat {
    */
   parentUse?: true;
   /**
-   * A parent's own chat only: the provider, model and search picked for its text modes and the
-   * tools mode (`ParentPick`). Absent = the parent area's model for the mode.
+   * A parent's own chat only: the provider, model and search picked for its text modes
+   * (`ParentPick`). Absent = the parent area's model for the mode.
    */
   pick?: ParentPick;
   /** A parent's own chat only: the image model picked for drawing in it (`DrawPick`). Absent = the parent area's. */
   drawPick?: DrawPick;
+  /** A parent's own chat only: the model picked for the tools mode in it (`ToolsPick`). Absent = the parent area's. */
+  toolsPick?: ToolsPick;
 }
 
 /**
@@ -401,6 +421,7 @@ export function sanitizeChat(raw: unknown): Chat | null {
   const mode = isMode(value.mode) ? value.mode : 'chat';
   const pick = sanitizePick(value.pick);
   const drawPick = sanitizeDrawPick(value.drawPick);
+  const toolsPick = sanitizeToolsPick(value.toolsPick);
   const messages: StoredMessage[] = [];
   for (const item of Array.isArray(value.messages) ? value.messages : []) {
     if (!item || typeof item !== 'object') continue;
@@ -444,6 +465,26 @@ export function sanitizeChat(raw: unknown): Chat | null {
     // A pick is a parent's: one of her chats never keeps one, whatever was stored.
     ...(value.parentUse === true && pick ? { pick } : {}),
     ...(value.parentUse === true && drawPick ? { drawPick } : {}),
+    ...(value.parentUse === true && toolsPick ? { toolsPick } : {}),
+  };
+}
+
+/**
+ * A stored tools pick as it may be used: a provider the app knows, a model name that looks like
+ * one, is not a router and doesn't search on every call, the exact mark that it can call tools, and
+ * no E2EE tag. Otherwise null, and the tools mode falls back to the parent area's model. Never throws.
+ */
+export function sanitizeToolsPick(raw: unknown): ToolsPick | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  if (!isProvider(value.provider) || !isModelId(value.model) || isRouterModel(value.model) || alwaysSearches(value.model)) return null;
+  if (value.functionCalling !== true || value.e2ee === true) return null;
+  return {
+    provider: value.provider,
+    model: value.model,
+    functionCalling: true,
+    ...(value.uncensored === true ? { uncensored: true as const } : {}),
+    ...(value.zdr === true && value.provider === 'payperq' ? { zdr: true as const } : {}),
   };
 }
 

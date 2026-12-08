@@ -1,17 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, filterModels, mayBeOpus48, type ModelInfo } from '../ai/models';
-import { canSearchAuto, type DrawPick, type ParentPick, type SearchChoice } from '../core/chat';
+import { canSearchAuto, type DrawPick, type ParentPick, type SearchChoice, type ToolsPick } from '../core/chat';
 import type { ModelListCache } from '../app/modelLists';
 import { CheckIcon, CloseIcon } from './icons';
 import { MAX_SHOWN_MODELS, ModelTags } from './ModelField';
 
 const PROVIDERS: readonly AiProviderId[] = ['venice', 'payperq'];
 
-/**
- * Which pick the sheet sets: the chat's text pick from a text mode (with its web search), the same
- * pick from the tools mode (where it goes without search), or the drawing pick.
- */
+/** Which pick the sheet sets: the chat's text pick (with its web search), its tools pick, or its drawing pick. */
 export type PickerGroup = 'text' | 'tools' | 'draw';
 
 /** The sheet's title, which names the dialog, for each group. */
@@ -26,9 +23,27 @@ export function providersFor(group: PickerGroup): readonly AiProviderId[] {
   return group === 'draw' ? PROVIDERS.filter(canDraw) : PROVIDERS;
 }
 
-/** The models of a list a group can pick: image models for drawing, text models otherwise. */
+/**
+ * The models of a list a group can pick: image models for drawing; for the tools mode, text models
+ * the list tagged as able to call tools, but none that searches on every call (tools never go with
+ * a search) and none tagged E2EE (tools never go encrypted, so the tag would promise what the call
+ * can't keep); text models otherwise.
+ */
 export function modelsFor(group: PickerGroup, models: readonly ModelInfo[]): ModelInfo[] {
-  return models.filter((m) => m.kind === (group === 'draw' ? 'image' : 'text'));
+  if (group === 'draw') return models.filter((m) => m.kind === 'image');
+  if (group === 'tools') return models.filter((m) => m.kind === 'text' && m.functionCalling && !m.e2ee && !alwaysSearches(m.id));
+  return models.filter((m) => m.kind === 'text');
+}
+
+/** The tools pick a model of the list makes, with the provider's tags as the list gave them. */
+export function toolsPickOf(provider: AiProviderId, model: ModelInfo): ToolsPick {
+  return {
+    provider,
+    model: model.id,
+    functionCalling: true,
+    ...(model.uncensored ? { uncensored: true as const } : {}),
+    ...(model.privacy === 'zdr' && provider === 'payperq' ? { zdr: true as const } : {}),
+  };
 }
 
 /** How each search choice is called. "auto" is offered only where the provider can let the model decide. */
@@ -44,10 +59,12 @@ function countText(count: number): string {
 export interface ModelPickerSheetProps {
   /** Which pick this sheet sets (see `PickerGroup`). Absent = the text pick, from a text mode. */
   group?: PickerGroup;
-  /** The chat's text pick, if it has one: set from the text modes and the tools mode. */
+  /** The chat's text pick, if it has one: set from the text modes. */
   pick: ParentPick | undefined;
   /** The chat's drawing pick, if it has one: set from drawing. */
   drawPick?: DrawPick;
+  /** The chat's tools pick, if it has one: set from the tools mode. */
+  toolsPick?: ToolsPick;
   /** The provider the chat's calls go to now: the pick's, or the parent area's. */
   provider: AiProviderId;
   /** The model the chat's calls go to now, shown as chosen when there is no pick. */
@@ -65,6 +82,8 @@ export interface ModelPickerSheetProps {
   onPick: (pick: ParentPick | null) => void;
   /** A new drawing pick, or null to go back to the parent area's drawing model. */
   onDrawPick?: (pick: DrawPick | null) => void;
+  /** A new tools pick, or null to go back to the parent area's tools model. */
+  onToolsPick?: (pick: ToolsPick | null) => void;
   onClose: () => void;
   /**
    * Where focus goes when the sheet closes: the button that opened it. Safari doesn't focus a
@@ -101,14 +120,14 @@ export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchC
  * A tab for each provider the mode can use (`providersFor`; one is named without tabs); each shows
  * the models the mode can use (`modelsFor`), narrowed by typing part of a name or a whole tag.
  * Names, tags and prices are the provider's, shown left to right. From drawing it sets the drawing
- * pick; from a text mode or the tools mode, the text pick (with web search offered only from a text mode).
+ * pick, from the tools mode the tools pick, and from a text mode the text pick, with its web search.
  */
-export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, provider, model, hasKey, hasMessages, lists, onPick, onDrawPick, onClose, returnTo }: ModelPickerSheetProps) {
+export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, toolsPick, provider, model, hasKey, hasMessages, lists, onPick, onDrawPick, onToolsPick, onClose, returnTo }: ModelPickerSheetProps) {
   const sheet = useRef<HTMLElement>(null);
   const ids = useId();
   const drawing = group === 'draw';
-  // Drawing sets only the drawing pick: the text pick, its search and its tags play no part there.
-  const pick = drawing ? undefined : textPick;
+  // Drawing and tools set only their own pick: the text pick, its search and its tags play no part there.
+  const pick = group === 'text' ? textPick : undefined;
   // Kept as one array, since the lists asked for follow it.
   const providers = useMemo(() => providersFor(group), [group]);
   // The tab opens on the provider the calls go to now, if this group can pick from it.
@@ -183,7 +202,7 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, pro
     focusedOption.current = null;
     if (document.activeElement === null || document.activeElement === document.body) sheet.current?.focus();
   }, [entry.models]);
-  const groupPick: { provider: AiProviderId; model: string } | undefined = drawing ? drawPick : pick;
+  const groupPick: { provider: AiProviderId; model: string } | undefined = drawing ? drawPick : group === 'tools' ? toolsPick : pick;
   const chosen = groupPick ? (groupPick.provider === tab ? groupPick.model : '') : provider === tab ? model : '';
   const pickHere = pick?.provider === tab ? pick : undefined;
   // What the radios show: the pick's search on its own tab, else what goes with the model picked next.
@@ -297,7 +316,7 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, pro
 
           {group === 'tools' && (
             <p id={`${ids}-tools-note`} className="hint">
-              המודל שנבחר כאן עונה גם בשיחה. בכלים הוא עונה בלי חיפוש ברשת ובלי קבצים, ורק עם הכלים שהופעלו באזור ההורים. רק מודל עם התג <bdi dir="ltr" lang="en">Tools</bdi> יכול להשתמש בכלים.
+              המודל שנבחר כאן עונה רק בכלים, בלי חיפוש ברשת, בלי קבצים ובלי הצפנה, ורק עם הכלים שהופעלו באזור ההורים. כל ההודעות הקודמות בשיחה נשלחות אליו כך, גם תשובות שהגיעו מוצפנות. מוצגים רק מודלים שיכולים להשתמש בכלים.
             </p>
           )}
 
@@ -405,6 +424,7 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, pro
                         onClick={() => {
                           if (!canPick) return;
                           if (drawing) onDrawPick?.({ provider: tab, model: m.id });
+                          else if (group === 'tools') onToolsPick?.(toolsPickOf(tab, m));
                           // What the radios show is what goes: the pick's own search on its tab, the tab's draft elsewhere.
                           else onPick(pickOf(tab, m, pickHere ? pickHere.search : draft[tab]));
                           onClose();
@@ -422,12 +442,6 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, pro
                           {m.id}
                         </span>
                         <ModelTags model={m} />
-                        {/* In the tools mode, which models can use the tools is said before one is picked. */}
-                        {group === 'tools' && m.functionCalling && (
-                          <span className="tag" lang="en">
-                            Tools
-                          </span>
-                        )}
                         {/* Said before it is picked: such a model sends every message of the chat to a search engine. */}
                         {alwaysSearches(m.id) && (
                           <span className="tag alert" lang="en">
@@ -455,11 +469,12 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, pro
             className="button"
             onClick={() => {
               if (drawing) onDrawPick?.(null);
+              else if (group === 'tools') onToolsPick?.(null);
               else onPick(null);
               onClose();
             }}
           >
-            {drawing ? 'לחזור למודל הציור של אזור ההורים' : 'לחזור למודלים של אזור ההורים'}
+            {drawing ? 'לחזור למודל הציור של אזור ההורים' : group === 'tools' ? 'לחזור למודל הכלים של אזור ההורים' : 'לחזור למודלים של אזור ההורים'}
           </button>
         )}
       </section>

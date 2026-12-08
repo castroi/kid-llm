@@ -7,7 +7,7 @@ import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
 import type { Source } from '../ai/sources';
 import { forgetParsed } from '../core/answerText';
 import { canAttachIn, withinLimits, type Attachment } from '../core/attachment';
-import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizeDrawPick, sanitizePick, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type DrawPick, type ParentPick, type StoredMessage, type ToolTurn } from '../core/chat';
+import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type DrawPick, type ParentPick, type StoredMessage, type ToolsPick, type ToolTurn } from '../core/chat';
 import { cut } from '../core/text';
 import { DEFAULT_MODE, isReady, type ModeId } from '../core/modes';
 import type { ChatStore } from '../storage/chatStore';
@@ -16,10 +16,11 @@ import { callFor, instructionsFor, isE2ee, isZdr, missingForCall, type Call, typ
 
 /** A chat with the picks of model of `from` (or none), and everything else as it was. */
 function withPicks(chat: Chat, from: LastPicks): Chat {
-  const { pick: _pick, drawPick: _drawPick, ...rest } = chat;
+  const { pick: _pick, drawPick: _drawPick, toolsPick: _toolsPick, ...rest } = chat;
   void _pick;
   void _drawPick;
-  return { ...rest, ...(from.pick ? { pick: from.pick } : {}), ...(from.drawPick ? { drawPick: from.drawPick } : {}) };
+  void _toolsPick;
+  return { ...rest, ...(from.pick ? { pick: from.pick } : {}), ...(from.drawPick ? { drawPick: from.drawPick } : {}), ...(from.toolsPick ? { toolsPick: from.toolsPick } : {}) };
 }
 
 /** Everything the chat needs from outside, so tests can stand in for the phone and the provider. */
@@ -124,6 +125,8 @@ export interface ChatController {
   setPick: (pick: ParentPick | null) => boolean;
   /** As `setPick`, for drawing (`drawPick` on the chat): only a provider whose pictures can be checked. */
   setDrawPick: (pick: DrawPick | null) => boolean;
+  /** As `setPick`, for the tools mode (`toolsPick` on the chat): only a model that can call tools. */
+  setToolsPick: (pick: ToolsPick | null) => boolean;
 }
 
 /**
@@ -562,7 +565,7 @@ export function useChat(services: Services): ChatController {
     (given: ParentPick | null): boolean =>
       putPicks((on) => {
         const pick = given === null ? undefined : sanitizePick(given);
-        return pick === null ? null : { pick, drawPick: on.drawPick };
+        return pick === null ? null : { pick, drawPick: on.drawPick, toolsPick: on.toolsPick };
       }, (last, picks) => ({ ...last, pick: picks.pick })),
     [putPicks],
   );
@@ -571,11 +574,20 @@ export function useChat(services: Services): ChatController {
     (given: DrawPick | null): boolean =>
       putPicks((on) => {
         const drawPick = given === null ? undefined : sanitizeDrawPick(given);
-        return drawPick === null ? null : { pick: on.pick, drawPick };
+        return drawPick === null ? null : { pick: on.pick, drawPick, toolsPick: on.toolsPick };
       }, (last, picks) => ({ ...last, drawPick: picks.drawPick })),
     [putPicks],
   );
 
+  const setToolsPick = useCallback(
+    (given: ToolsPick | null): boolean =>
+      putPicks((on) => {
+        const toolsPick = given === null ? undefined : sanitizeToolsPick(given);
+        return toolsPick === null ? null : { pick: on.pick, drawPick: on.drawPick, toolsPick };
+      }, (last, picks) => ({ ...last, toolsPick: picks.toolsPick })),
+    [putPicks],
+  );
+
   const notSaved = services.store === null || unsavedId === chat.id;
-  return { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat, setPick, setDrawPick };
+  return { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick };
 }

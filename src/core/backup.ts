@@ -69,6 +69,7 @@ export function encodeChat(chat: Chat): ArrayBuffer[] {
   const unpicked = { ...checked };
   delete unpicked.pick;
   delete unpicked.drawPick;
+  delete unpicked.toolsPick;
   const clean = {
     ...unpicked,
     messages: checked.messages.map((m) => {
@@ -210,14 +211,14 @@ export async function readBackup(file: BackupSource, onRecord: (chat: Chat | nul
  * A file can't prove an answer came end-to-end encrypted, nor what PayPerQ said about where it
  * went: anyone who can change the file can write either. So an imported chat brings neither the
  * encrypted mark nor a PayPerQ receipt; only this phone keeps them, from the call itself. Nor
- * does it bring a parent's picks of model (text and drawing): their tags (E2EE, uncensored) come
+ * does it bring a parent's picks of model (text, drawing and tools): their tags (E2EE, uncensored) come
  * from the provider's list, and a file could write any. The chat then answers with the parent
  * area's models until a parent picks again.
  */
 function withoutPhoneMarks(chat: Chat | null): Chat | null {
   if (!chat) return chat;
-  const { pick, drawPick, ...rest } = chat;
-  if (!pick && !drawPick && !chat.messages.some((m) => m.e2ee || m.ppqSealed || m.ppqReceipt)) return chat;
+  const { pick, drawPick, toolsPick, ...rest } = chat;
+  if (!pick && !drawPick && !toolsPick && !chat.messages.some((m) => m.e2ee || m.ppqSealed || m.ppqReceipt)) return chat;
   return {
     ...rest,
     messages: chat.messages.map((m) => {

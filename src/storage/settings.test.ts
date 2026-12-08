@@ -25,7 +25,7 @@ import {
   missingForCall,
   type Settings,
 } from './settings';
-import type { ParentPick } from '../core/chat';
+import type { ParentPick, ToolsPick } from '../core/chat';
 
 describe("callFor: a parent's pick of model", () => {
   const settings: Settings = {
@@ -40,7 +40,7 @@ describe("callFor: a parent's pick of model", () => {
   const pick: ParentPick = { provider: 'payperq', model: 'private/deepseek', search: 'on', vision: true, maxImages: 8 };
   const parentChat = { parentUse: true as const, pick };
 
-  it("is used only in a parent's own use, on a parent's own chat, in a text mode and the tools mode", () => {
+  it("is used only in a parent's own use, on a parent's own chat, in a text mode", () => {
     for (const mode of ['chat', 'search', 'math'] as const) {
       expect(callFor(mode, parents, parentChat)).toMatchObject({ provider: 'payperq', model: 'private/deepseek', picked: true });
     }
@@ -51,9 +51,8 @@ describe("callFor: a parent's pick of model", () => {
     expect(callFor('chat', parents, { parentUse: undefined, pick })).toMatchObject({ picked: false });
     // Drawing has a pick of its own: without one, the parent area's model and provider.
     expect(callFor('draw', parents, parentChat)).toMatchObject({ provider: 'venice', model: 'draw-model', picked: false });
-    // The tools mode takes the text pick.
-    expect(callFor('tools', parents, parentChat)).toMatchObject({ provider: 'payperq', model: 'private/deepseek', picked: true });
-    expect(callFor('tools', settings, parentChat)).toMatchObject({ provider: 'venice', model: 'tools-model', picked: false });
+    // So has the tools mode: the text pick never answers it.
+    expect(callFor('tools', parents, parentChat)).toMatchObject({ provider: 'venice', model: 'tools-model', picked: false });
     // No pick: as before.
     expect(callFor('search', parents, { parentUse: true })).toEqual({ provider: 'venice', model: 'search-model', fileModel: 'files-model', pictureLimit: 3, search: 'on', e2ee: false, zdr: false, picked: false, tools: [] });
   });
@@ -115,25 +114,28 @@ describe("callFor: a parent's pick of model", () => {
   const geocode = { name: 'geocode', description: 'Finds a place', parameters: { type: 'object', properties: { q: { type: 'string' } } } };
   const withTools: Settings = { ...parents, toolServers: [{ url: 'https://transit.foondy.uk/mcp', token: 'tok', tools: [geocode], on: ['geocode'] }] };
 
-  it("answers the tools mode with the text pick: no search, no files, no E2EE, the parent area's tools only when the list said it can call them", () => {
-    const toolsPick: ParentPick = { provider: 'venice', model: 'glm', search: 'on', e2ee: true, vision: true, maxImages: 3, functionCalling: true };
-    const call = callFor('tools', withTools, { parentUse: true, pick: toolsPick });
-    expect(call).toMatchObject({ provider: 'venice', model: 'glm', search: 'off', fileModel: '', e2ee: false, picked: true });
-    expect(call.tools).toEqual([{ server: 'https://transit.foondy.uk/mcp', token: 'tok', spec: geocode }]);
+  it("answers the tools mode with the tools pick: no search, no files, no E2EE, the parent area's tools", () => {
+    const toolsPick: ToolsPick = { provider: 'venice', model: 'glm', functionCalling: true };
+    const call = callFor('tools', withTools, { parentUse: true, toolsPick, pick });
+    expect(call).toEqual({ provider: 'venice', model: 'glm', search: 'off', fileModel: '', pictureLimit: 1, e2ee: false, zdr: false, picked: true, tools: [{ server: 'https://transit.foondy.uk/mcp', token: 'tok', spec: geocode }] });
     expect(missingForCall('tools', call, withTools, 'sk')).toBeNull();
-    // Not tagged for tools: no tools, so the tools mode counts as not set up.
-    const untagged = callFor('tools', withTools, { parentUse: true, pick: { ...toolsPick, functionCalling: undefined } });
-    expect(untagged.tools).toEqual([]);
-    expect(missingForCall('tools', untagged, withTools, 'sk')).toBe('model');
-    // No tool turned on: the same.
-    const none = callFor('tools', { ...withTools, toolServers: [{ ...withTools.toolServers![0], on: [] }] }, { parentUse: true, pick: toolsPick });
+    // Her use, or one of her chats: the parent area's model.
+    expect(callFor('tools', { ...withTools, parentUse: undefined }, { parentUse: true, toolsPick })).toMatchObject({ model: 'tools-model', picked: false });
+    expect(callFor('tools', withTools, { toolsPick })).toMatchObject({ model: 'tools-model', picked: false });
+    // The tools pick answers only the tools mode.
+    expect(callFor('chat', withTools, { parentUse: true, toolsPick })).toMatchObject({ model: 'chat-model', picked: false, tools: [] });
+    // No tool turned on: not set up.
+    const none = callFor('tools', { ...withTools, toolServers: [{ ...withTools.toolServers![0], on: [] }] }, { parentUse: true, toolsPick });
     expect(missingForCall('tools', none, withTools, 'sk')).toBe('model');
-    // A model that always searches is never called with tools, which never go with a search.
-    expect(callFor('tools', withTools, { parentUse: true, pick: { provider: 'payperq', model: 'perplexity/sonar', search: 'on', functionCalling: true } }).model).toBe('');
+    // A model that always searches is never called with tools, whatever a stored chat says; nor is a router.
+    expect(callFor('tools', withTools, { parentUse: true, toolsPick: { provider: 'payperq', model: 'perplexity/sonar', functionCalling: true } }).model).toBe('');
+    expect(callFor('tools', withTools, { parentUse: true, toolsPick: { provider: 'payperq', model: 'openrouter/auto', functionCalling: true } }).model).toBe('');
     // ZDR stays PayPerQ's.
-    expect(callFor('tools', withTools, { parentUse: true, pick: { provider: 'payperq', model: 'glm', search: 'off', zdr: true, functionCalling: true } }).zdr).toBe(true);
-    // Other modes offer no tools, picked or not.
-    expect(callFor('chat', withTools, { parentUse: true, pick: toolsPick }).tools).toEqual([]);
+    expect(callFor('tools', withTools, { parentUse: true, toolsPick: { provider: 'payperq', model: 'glm', functionCalling: true, zdr: true } }).zdr).toBe(true);
+    expect(callFor('tools', withTools, { parentUse: true, toolsPick: { provider: 'venice', model: 'glm', functionCalling: true, zdr: true } }).zdr).toBe(false);
+    // Picked for tools, whether or not the parent area set a tools model.
+    const noToolsModel = { ...withTools, models: { ...withTools.models, tools: '' } };
+    expect(missingForCall('tools', callFor('tools', noToolsModel, { parentUse: true, toolsPick }), noToolsModel, 'sk')).toBeNull();
   });
 
   it("answers drawing with the drawing pick, only in a parent's own use and only from a provider that can draw", () => {

@@ -1099,16 +1099,27 @@ describe("the model picker of a parent's own chat", () => {
     expect(screen.getByRole('button', { name: 'מודל: model-chat, בלי חיפוש ברשת' })).toBeInTheDocument();
   });
 
-  it('answers the tools mode with the text pick, and says so when that model cannot use tools', async () => {
-    open({ settings: { parentUse: true }, listModels: both });
+  it('offers the tools mode a pick of its own, from models that can use tools, and says when no tool is on', async () => {
+    const toolsList: Services['listModels'] = async (provider) =>
+      provider === 'venice'
+        ? [...(await list()), { id: 'qwen-tools', name: 'Qwen', kind: 'text' as const, privacy: 'private' as const, uncensored: false, tee: false, e2ee: false, webSearch: true, vision: false, functionCalling: true, maxImages: 1, price: null }]
+        : ppqList();
+    open({ settings: { parentUse: true }, listModels: toolsList });
     await userEvent.click(within(screen.getByRole('group', { name: 'מצב' })).getByRole('button', { name: /כלים/ }));
     await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
     const sheet = screen.getByRole('dialog', { name: 'מודל לכלים בשיחה הזאת' });
     expect(within(sheet).queryByRole('radio')).not.toBeInTheDocument();
-    await userEvent.click(await within(sheet).findByRole('button', { name: /glm-flash/ }));
-    expect(screen.getByRole('button', { name: 'מודל: glm-flash, בלי חיפוש ברשת' })).toBeInTheDocument();
-    expect(screen.getByText('המודל שנבחר לשיחה הזאת לא יכול להשתמש בכלים. אפשר לבחור מודל אחר.')).toBeInTheDocument();
-    expect(sendButton()).toBeDisabled();
+    // glm-flash can't use tools (and is tagged E2EE): not offered here.
+    await within(sheet).findByRole('button', { name: /qwen-tools/ });
+    expect(within(sheet).queryByRole('button', { name: /glm-flash/ })).not.toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: /qwen-tools/ }));
+    expect(screen.getByRole('button', { name: 'מודל: qwen-tools, בלי חיפוש ברשת' })).toBeInTheDocument();
+    // No tool is turned on in the parent area: a parent's own chat says why it can't send.
+    expect(screen.getByText('אין כלים פעילים. מפעילים אותם באזור ההורים.')).toBeInTheDocument();
+    // Chat keeps the parent area's model.
+    await userEvent.click(screen.getByRole('button', { name: 'כלים' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'במה להשתמש עכשיו?' })).getByRole('button', { name: /שיחה/ }));
+    expect(screen.getByRole('button', { name: 'מודל: model-chat, בלי חיפוש ברשת' })).toBeInTheDocument();
   });
 
   it('keeps no list once the app has changed hands', async () => {

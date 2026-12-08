@@ -5,7 +5,7 @@ import type { AiProviderId } from '../ai/catalog';
 import type { ModelInfo } from '../ai/models';
 import type { ParentPick } from '../core/chat';
 import { createModelListCache } from '../app/modelLists';
-import { ModelPickerSheet, pickOf, searchFor, type ModelPickerSheetProps } from './ModelPickerSheet';
+import { ModelPickerSheet, modelsFor, pickOf, searchFor, toolsPickOf, type ModelPickerSheetProps } from './ModelPickerSheet';
 
 function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
   return { id, name: id, kind: 'text', privacy: null, uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null, ...extra };
@@ -125,18 +125,50 @@ describe('ModelPickerSheet', () => {
     expect(onPick).not.toHaveBeenCalled();
   });
 
-  it('in the tools mode, sets the text pick without a search choice, and marks the models that can use tools', async () => {
+  it('in the tools mode, sets the tools pick from models that can use tools, without a search choice', async () => {
     const user = userEvent.setup();
-    const { onPick } = open({ group: 'tools', provider: 'payperq' });
+    const onToolsPick = vi.fn();
+    const { onPick, onClose } = open({ group: 'tools', provider: 'payperq', pick: { provider: 'payperq', model: 'meta-llama/llama-3.3-70b', search: 'on' }, onToolsPick });
     expect(screen.getByRole('dialog', { name: 'מודל לכלים בשיחה הזאת' })).toBeInTheDocument();
     expect(screen.getByRole('tablist')).toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
-    expect(screen.getByText(/בלי חיפוש ברשת ובלי קבצים/)).toBeInTheDocument();
+    // What leaves the phone is said before a pick: no encryption, and the earlier messages go too.
+    expect(screen.getByText(/בלי הצפנה/)).toHaveTextContent('כל ההודעות הקודמות בשיחה נשלחות אליו כך');
     await screen.findByText('private/deepseek', { selector: '.model-id' });
-    expect(within(option('private/deepseek')).getByText('Tools')).toBeInTheDocument();
-    expect(within(option('meta-llama/llama-3.3-70b')).queryByText('Tools')).not.toBeInTheDocument();
+    expect(screen.queryByText('meta-llama/llama-3.3-70b', { selector: '.model-id' })).not.toBeInTheDocument();
+    expect(screen.queryByText('perplexity/sonar', { selector: '.model-id' })).not.toBeInTheDocument();
+    // The chat's text pick is not shown as chosen here.
+    expect(option('private/deepseek')).toHaveAttribute('aria-pressed', 'false');
     await user.click(option('private/deepseek'));
-    expect(onPick).toHaveBeenCalledWith({ provider: 'payperq', model: 'private/deepseek', search: 'off', functionCalling: true });
+    expect(onToolsPick).toHaveBeenCalledWith({ provider: 'payperq', model: 'private/deepseek', functionCalling: true });
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('in the tools mode, goes back to the parent area\'s tools model', async () => {
+    const user = userEvent.setup();
+    const onToolsPick = vi.fn();
+    const { onPick } = open({ group: 'tools', provider: 'payperq', toolsPick: { provider: 'payperq', model: 'private/deepseek', functionCalling: true }, onToolsPick });
+    await screen.findByText('private/deepseek', { selector: '.model-id' });
+    expect(option('private/deepseek')).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'לחזור למודל הכלים של אזור ההורים' }));
+    expect(onToolsPick).toHaveBeenCalledWith(null);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('offers the tools mode no model that searches on every call, and none tagged E2EE', () => {
+    const listed = [
+      model('tools-plain', { functionCalling: true }),
+      model('tools-e2ee', { functionCalling: true, e2ee: true }),
+      model('perplexity/sonar', { functionCalling: true }),
+      model('no-tools'),
+      model('image-tools', { kind: 'image', functionCalling: true }),
+    ];
+    expect(modelsFor('tools', listed).map((m) => m.id)).toEqual(['tools-plain']);
+    expect(modelsFor('draw', listed).map((m) => m.id)).toEqual(['image-tools']);
+    expect(modelsFor('text', listed).map((m) => m.id)).toEqual(['tools-plain', 'tools-e2ee', 'perplexity/sonar', 'no-tools']);
+    expect(toolsPickOf('payperq', model('m', { privacy: 'zdr', uncensored: true }))).toEqual({ provider: 'payperq', model: 'm', functionCalling: true, uncensored: true, zdr: true });
+    expect(toolsPickOf('venice', model('m', { privacy: 'zdr' }))).toEqual({ provider: 'venice', model: 'm', functionCalling: true });
   });
 
   it('moves between the tabs with the arrow keys, right to left', async () => {

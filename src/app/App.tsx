@@ -53,7 +53,7 @@ function readSetup(services: Services) {
 }
 
 export function App({ services, parent, updates }: { services: Services; parent: ParentServices; updates?: UpdateServices }) {
-  const { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat, setPick, setDrawPick } = useChat(services);
+  const { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick } = useChat(services);
   const newVersion = useUpdateCheck(updates);
   // Files older than two weeks are trimmed in the background, never in the chat on the screen.
   useFileTrim(services.trimOldFiles, chat.id, writing);
@@ -138,13 +138,13 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // The call a message here would make (`callFor`): in a parent's own chat with a pick, the pick's
   // provider and model; everywhere else exactly the parent area's, as `setup` says.
   const call = callFor(mode, setup.settings, chat);
-  // A picked model in the tools mode also needs the provider's tag for tools and a tool that is on.
+  // A picked model in the tools mode also needs a tool that is on.
   const pickedWithoutTools = call.picked && mode === 'tools' && call.model !== '' && call.tools.length === 0;
   const blocked = call.picked ? !setup.hasKey[call.provider] || call.model === '' || pickedWithoutTools : setup.notSetUp.includes(mode);
   // The model behind each mode, as the mode picker shows it.
   const models = Object.fromEntries(MODES.map((m) => [m.id, callFor(m.id, setup.settings, chat).model])) as Record<ModeId, string>;
   // The model picker: a parent's own use, a parent's own chat, and a list to pick from; in every
-  // mode offered there (the text pick in chat and tools, the drawing pick in drawing), whether or
+  // mode offered there (the text pick in chat, the tools pick in tools, the drawing pick in drawing), whether or
   // not the parent area set a model for it.
   const canPickModel = setup.parentUse && chat.parentUse === true && modelLists !== null && isReady(mode);
   // Closed while an answer is being written too (the re-ask of a cut answer can start with it open):
@@ -250,7 +250,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
           {blocked && <p className="notice">{SETUP_MESSAGE}</p>}
           {/* A parent's own chat only, so a parent knows why the tools mode doesn't send. */}
           {parentChat && pickedWithoutTools && (
-            <p className="notice">{chat.pick?.functionCalling === true ? 'אין כלים פעילים. מפעילים אותם באזור ההורים.' : 'המודל שנבחר לשיחה הזאת לא יכול להשתמש בכלים. אפשר לבחור מודל אחר.'}</p>
+            <p className="notice">אין כלים פעילים. מפעילים אותם באזור ההורים.</p>
           )}
           {notice?.kind === 'limit' && <p className="notice">{LIMIT_MESSAGE}</p>}
           {error && (
@@ -303,6 +303,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
           group={pickGroupOf(mode)}
           pick={chat.pick}
           drawPick={chat.drawPick}
+          toolsPick={chat.toolsPick}
           provider={call.provider}
           model={call.model}
           hasKey={setup.hasKey}
@@ -310,6 +311,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
           lists={modelLists}
           onPick={setPick}
           onDrawPick={setDrawPick}
+          onToolsPick={setToolsPick}
           onClose={() => setPickingModel(false)}
           returnTo={modelButton}
         />

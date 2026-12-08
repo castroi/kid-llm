@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_DOCUMENTS, MAX_PICTURES } from './attachment';
-import { canSearchAuto, MAX_CONTEXT_CHARS, newChat, sanitizeChat, sanitizeDrawPick, sanitizePick, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
+import { canSearchAuto, MAX_CONTEXT_CHARS, newChat, sanitizeChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
 import type { ModeId } from './modes';
 
 let counter = 0;
@@ -482,6 +482,18 @@ describe("a parent's pick of model", () => {
     for (const bad of [{ ...drawPick, provider: 'payperq' }, { ...drawPick, provider: 'openai' }, { ...drawPick, model: 'auto' }, { ...drawPick, model: 'has space' }, { provider: 'venice' }, 'flux-dev', null]) {
       expect(sanitizeDrawPick(bad)).toBeNull();
       expect(sanitizeChat({ ...parents, drawPick: bad })).not.toHaveProperty('drawPick');
+    }
+  });
+
+  it("keeps a tools pick on a parent's own chat only, for a model that can call tools, never searches on every call and is not E2EE", () => {
+    const toolsPick = { provider: 'payperq', model: 'glm', functionCalling: true, zdr: true } as const;
+    expect(sanitizeChat({ ...parents, toolsPick })).toMatchObject({ pick, toolsPick });
+    expect(sanitizeToolsPick({ ...toolsPick, search: 'on', vision: true, extra: 1 })).toEqual(toolsPick);
+    expect(sanitizeToolsPick({ ...toolsPick, provider: 'venice' })).toEqual({ provider: 'venice', model: 'glm', functionCalling: true });
+    expect(sanitizeChat({ ...newChat('tools', 1, 'c1'), toolsPick })).not.toHaveProperty('toolsPick');
+    for (const bad of [{ ...toolsPick, functionCalling: undefined }, { ...toolsPick, functionCalling: 'true' }, { ...toolsPick, e2ee: true }, { ...toolsPick, model: 'perplexity/sonar' }, { ...toolsPick, model: 'openrouter/auto' }, { ...toolsPick, provider: 'openai' }, null]) {
+      expect(sanitizeToolsPick(bad)).toBeNull();
+      expect(sanitizeChat({ ...parents, toolsPick: bad })).not.toHaveProperty('toolsPick');
     }
   });
 

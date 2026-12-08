@@ -3,19 +3,20 @@ import { describe, expect, it } from 'vitest';
 import type { AiProviderId } from '../ai/catalog';
 import type { ChatResult } from '../ai/providers';
 import type { ChatRequest, ImageRequest } from '../ai/send';
-import type { DrawPick, ParentPick } from '../core/chat';
+import type { DrawPick, ParentPick, ToolsPick } from '../core/chat';
 import type { LastPicks } from '../storage/lastPicks';
 import type { Settings } from '../storage/settings';
 import { memoryStore } from '../test/memoryStore';
 import { useChat, type Services } from './useChat';
 
 /*
- * A parent's picks of model per mode: the text pick also answers the tools mode, drawing has a
- * pick of its own, and a new parent's own chat starts with the last picks.
+ * A parent's picks of model per mode: text, drawing and tools each have a pick of their own, and a
+ * new parent's own chat starts with the last picks.
  */
 
 const KEYS: Record<AiProviderId, string> = { venice: 'sk-venice', payperq: 'sk-ppq' };
-const TEXT: ParentPick = { provider: 'payperq', model: 'private/deepseek', search: 'on', functionCalling: true };
+const TEXT: ParentPick = { provider: 'payperq', model: 'private/deepseek', search: 'on' };
+const TOOLS: ToolsPick = { provider: 'venice', model: 'qwen-tools', functionCalling: true };
 const DRAW: DrawPick = { provider: 'venice', model: 'flux-dev' };
 const geocode = { name: 'geocode', description: 'Finds a place', parameters: { type: 'object', properties: { q: { type: 'string' } } } };
 
@@ -98,24 +99,35 @@ describe("a parent's picks of model per mode", () => {
     expect(hook.result.current.chat).not.toHaveProperty('drawPick');
   });
 
-  it('answers the tools mode with the text pick, without search, with the tools turned on in the parent area', async () => {
+  it('answers the tools mode with the tools pick, without search, with the tools turned on in the parent area', async () => {
     const { hook, chats } = setUp(true);
     act(() => void hook.result.current.setPick(TEXT));
+    act(() => void hook.result.current.setToolsPick(TOOLS));
     await sendIn(hook, 'tools', 'where is the station?');
     expect(chats).toHaveLength(1);
-    expect(chats[0]).toMatchObject({ provider: 'payperq', model: 'private/deepseek', apiKey: 'sk-ppq', webSearch: false });
+    expect(chats[0]).toMatchObject({ provider: 'venice', model: 'qwen-tools', apiKey: 'sk-venice', webSearch: false });
     expect(chats[0].tools).toEqual([{ server: 'https://transit.foondy.uk/mcp', token: 'tok', spec: geocode }]);
     expect(chats[0].e2ee).toBeUndefined();
+    // Chat still goes with the text pick.
+    await sendIn(hook, 'chat', 'thanks');
+    expect(chats[1]).toMatchObject({ provider: 'payperq', model: 'private/deepseek', webSearch: true });
   });
 
-  it('does not send in the tools mode when the picked model cannot use tools', () => {
+  it('never takes the text pick for the tools mode, and refuses a tools pick that cannot call tools', () => {
     const { hook, chats } = setUp(true);
-    act(() => void hook.result.current.setPick({ ...TEXT, functionCalling: undefined }));
+    act(() => void hook.result.current.setPick(TEXT));
     act(() => hook.result.current.setMode('tools'));
+    // No tools model in the parent area, and no tools pick: nothing to send with.
     act(() => {
       expect(hook.result.current.send('where?')).toBe(false);
     });
     expect(chats).toHaveLength(0);
+    let done = true;
+    act(() => {
+      done = hook.result.current.setToolsPick({ ...TOOLS, functionCalling: undefined } as unknown as ToolsPick);
+    });
+    expect(done).toBe(false);
+    expect(hook.result.current.chat).not.toHaveProperty('toolsPick');
   });
 
   it('keeps each pick as the last one for its modes, and a new parent chat starts with them', () => {
@@ -123,11 +135,13 @@ describe("a parent's picks of model per mode", () => {
     act(() => void hook.result.current.setPick(TEXT));
     // The drawing pick that was remembered stays: only the text pick changed.
     expect(last.picks).toEqual({ pick: TEXT, drawPick: DRAW });
+    act(() => void hook.result.current.setToolsPick(TOOLS));
+    expect(last.picks).toEqual({ pick: TEXT, drawPick: DRAW, toolsPick: TOOLS });
     act(() => hook.result.current.startNewChat());
-    expect(hook.result.current.chat).toMatchObject({ parentUse: true, pick: TEXT, drawPick: DRAW });
+    expect(hook.result.current.chat).toMatchObject({ parentUse: true, pick: TEXT, drawPick: DRAW, toolsPick: TOOLS });
     // Going back to the parent area's models is remembered too.
     act(() => void hook.result.current.setDrawPick(null));
-    expect(last.picks).toEqual({ pick: TEXT, drawPick: undefined });
+    expect(last.picks).toEqual({ pick: TEXT, drawPick: undefined, toolsPick: TOOLS });
     act(() => hook.result.current.startNewChat());
     expect(hook.result.current.chat.pick).toEqual(TEXT);
     expect(hook.result.current.chat).not.toHaveProperty('drawPick');
@@ -139,9 +153,10 @@ describe("a parent's picks of model per mode", () => {
   });
 
   it('never starts one of her chats with a pick, and she can set none', async () => {
-    const { hook, chats, pictures } = setUp(false, { pick: TEXT, drawPick: DRAW });
+    const { hook, chats, pictures } = setUp(false, { pick: TEXT, drawPick: DRAW, toolsPick: TOOLS });
     expect(hook.result.current.chat).not.toHaveProperty('pick');
     expect(hook.result.current.chat).not.toHaveProperty('drawPick');
+    expect(hook.result.current.chat).not.toHaveProperty('toolsPick');
     let done = true;
     act(() => {
       done = hook.result.current.setDrawPick(DRAW);
