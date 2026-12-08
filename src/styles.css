@@ -217,12 +217,13 @@ input.visually-hidden {
   text-align: start;
 }
 
-/* Save waits while an answer is being written: still reachable (a tap says why), shown muted, like an unavailable model. */
+/* Waiting (an answer being written, or a save): still reachable, shown muted and dashed; VoiceOver says "dimmed". */
 .incognito-note .small-button[aria-disabled='true'],
+.incognito-note .button[aria-disabled='true'],
 .incognito-leave .button[aria-disabled='true'] {
   color: var(--muted);
-  /* Not by colour alone: a dashed border too. */
-  border-style: dashed;
+  /* Not by colour alone: a dashed border in the muted colour too, which stands out from the background. */
+  border: 2px dashed var(--muted);
 }
 
 /* Why a save didn't happen, next to the button that was used. */

@@ -589,7 +589,11 @@ describe('the incognito button on the chat screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' }));
     await userEvent.click(screen.getByRole('button', { name: 'לשמור' }));
     expect(await screen.findByText(INCOGNITO_SAVE_FAILED_MESSAGE, { selector: '.incognito-save-line' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' })).toHaveFocus());
+    // Said once, by the button focus came back to, not again by the status line.
+    expect(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' })).toHaveAccessibleDescription(INCOGNITO_SAVE_FAILED_MESSAGE);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(announced()).not.toBe(INCOGNITO_SAVE_FAILED_MESSAGE);
     expect(incognitoButton()).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText(NOT_SAVED_MESSAGE)).not.toBeInTheDocument();
   });
@@ -657,6 +661,10 @@ describe('the incognito button on the chat screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' }));
     const group = screen.getByRole('group', { name: /השיחה בסתר לא נשמרה/ });
     expect(group).toHaveAttribute('aria-busy', 'true');
+    // Each answer says it waits ("dimmed"), not only the group.
+    for (const name of ['לשמור ברשימת השיחות', 'למחוק את השיחה', 'ביטול']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true');
+    }
     await userEvent.click(screen.getByRole('button', { name: 'למחוק את השיחה' }));
     await userEvent.click(screen.getByRole('button', { name: 'ביטול' }));
     await userEvent.keyboard('{Escape}');
@@ -726,5 +734,41 @@ describe('the incognito button on the chat screen', () => {
     await act(async () => finish());
     await waitFor(() => expect(screen.queryByText(INCOGNITO_SAVE_WAIT_MESSAGE, { selector: '.incognito-save-line' })).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' })).not.toHaveAttribute('aria-disabled');
+  });
+  it('says and does nothing more when the app changed hands and back during the save', async () => {
+    const { store, hands } = openApp(true);
+    await userEvent.click(incognitoButton());
+    await say('away and back');
+    const held = holdAdd(store);
+    await userEvent.click(screen.getByRole('button', { name: 'שיחה חדשה' }));
+    await userEvent.click(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' }));
+    hands.settings = { ...hands.settings, parentUse: undefined };
+    act(() => void window.dispatchEvent(new Event('storage')));
+    hands.settings = { ...hands.settings, parentUse: true };
+    act(() => void window.dispatchEvent(new Event('storage')));
+    await say('a new grown-up chat');
+    await held.release();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    // The new chat is left alone, and nothing is said about the old one.
+    expect(screen.getAllByText('a new grown-up chat').length).toBeGreaterThan(0);
+    expect(announced()).not.toBe(INCOGNITO_SAVED_MESSAGE);
+    expect([...store.chats.values()].map((c) => c.messages[0].text).sort()).toEqual(['a new grown-up chat', 'away and back']);
+  });
+
+  it('opens nothing from the list while a save is being written, and says no chat is gone', async () => {
+    const { store } = openApp(true, [savedChat]);
+    await userEvent.click(incognitoButton());
+    await say('saving first');
+    const held = holdAdd(store);
+    await userEvent.click(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' }));
+    await userEvent.click(screen.getByRole('button', { name: 'לשמור' }));
+    await userEvent.click(screen.getByRole('button', { name: 'השיחות שלי' }));
+    const list = within(await screen.findByRole('dialog', { name: 'השיחות שלי' }));
+    await userEvent.click(await list.findByRole('button', { name: /^a kept chat/ }));
+    expect(screen.queryByText('השיחה הזאת כבר לא באייפון.')).not.toBeInTheDocument();
+    await held.release();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'השיחות שלי' })).not.toBeInTheDocument());
+    expect(screen.queryByText('kept answer')).not.toBeInTheDocument();
+    expect(screen.getAllByText('saving first').length).toBeGreaterThan(0);
   });
 });

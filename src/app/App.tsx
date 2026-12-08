@@ -92,6 +92,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // second tap does nothing. The ref is what the handlers check; the state shows it (`aria-busy`).
   const saving = useRef(false);
   const [savingNow, setSavingNow] = useState(false);
+  // How many times the app changed hands: a save that ends after a change (even one back again) says and does nothing more.
+  const handChanges = useRef(0);
   const incognitoButton = useRef<HTMLButtonElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const saveQuestion = useRef<HTMLParagraphElement>(null);
@@ -137,6 +139,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
     // over. She doesn't get a parent's chat to read or continue, and a parent starts a new one.
     if (next.parentUse !== parentUse.current) {
       parentUse.current = next.parentUse;
+      handChanges.current += 1;
       // An incognito chat goes without a question: the phone has changed hands.
       setLeaving(null);
       setOpenProblem(false);
@@ -240,17 +243,19 @@ export function App({ services, parent, updates }: { services: Services; parent:
   if (saveLine?.text === INCOGNITO_SAVE_WAIT_MESSAGE && !writing) setSaveLine(null);
   /** Leaves the chat on the screen for `to`; says so when it was incognito (`saved`: it was saved first). */
   const go = useCallback(
-    async (to: Leave, saved = false) => {
+    async (to: Leave, saved = false, afterFocus = false) => {
       setOpenProblem(false);
       const wasIncognito = incognito;
-      if (saved) announce(INCOGNITO_SAVED_MESSAGE);
+      // After the question, focus has just moved: the line waits until VoiceOver has read it.
+      const delay = afterFocus ? ANNOUNCE_AFTER_FOCUS_MS : undefined;
+      if (saved) announce(INCOGNITO_SAVED_MESSAGE, delay);
       if (to.kind === 'new') startNewChat();
       else if (!(await openChat(to.id))) {
         // Gone meanwhile: nothing was left, and the chat is still on the screen.
         setOpenProblem(true);
         return;
       }
-      if (wasIncognito && !saved) announce(INCOGNITO_ENDED_MESSAGE);
+      if (wasIncognito && !saved) announce(INCOGNITO_ENDED_MESSAGE, delay);
     },
     [incognito, startNewChat, openChat, announce],
   );
@@ -279,6 +284,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
       saving.current = true;
       setSavingNow(true);
       setSaveLine(null);
+      const hands = handChanges.current;
       let saved: boolean;
       try {
         saved = await saveIncognito();
@@ -288,10 +294,12 @@ export function App({ services, parent, updates }: { services: Services; parent:
         saving.current = false;
         setSavingNow(false);
       }
-      if (!parentUse.current) return 'moved-on';
+      if (handChanges.current !== hands || !parentUse.current) return 'moved-on';
       if (!saved) {
         setSaveLine({ where, text: INCOGNITO_SAVE_FAILED_MESSAGE });
-        announce(INCOGNITO_SAVE_FAILED_MESSAGE, ANNOUNCE_AFTER_FOCUS_MS);
+        // In the note, focus goes back to the save button, which the line describes: that says it once.
+        // In the leave question focus stays where it was, so the line is read out.
+        if (where === 'leave') announce(INCOGNITO_SAVE_FAILED_MESSAGE);
         return 'failed';
       }
       return 'saved';
@@ -356,7 +364,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const openFromList = useCallback(
     async (id: string): Promise<boolean> => {
       if (id === chat.id) return true;
-      if (saving.current) return false;
+      // While a save is being written nothing opens; the list just closes (the chat is there, so no error).
+      if (saving.current) return true;
       if (holdsIncognito) {
         setLeaving({ kind: 'open', id });
         return true;
@@ -388,7 +397,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
     const back = beforeQuestion.current;
     beforeQuestion.current = null;
     if (back?.isConnected) back.focus();
-    if (answer !== 'cancel' && to) void go(to, answer === 'save');
+    if (answer !== 'cancel' && to) void go(to, answer === 'save', true);
   };
 
   if (inParentArea) {
@@ -444,8 +453,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
         </p>
       )}
       {setup.parentUse && incognito && (
-        <div className="incognito-note" role="note">
-          <p>{INCOGNITO_MESSAGE}</p>
+        <div className="incognito-note">
+          <p role="note">{INCOGNITO_MESSAGE}</p>
           {/* Saving: only a chat with a message, and not while the leave question offers the same. */}
           {!empty && leaving === null && !askingSave && (
             <button
@@ -473,10 +482,10 @@ export function App({ services, parent, updates }: { services: Services; parent:
                 לשמור את השיחה ברשימת השיחות? היא תופיע גם בגיבוי, ואפשר להסיר אותה רק במחיקת כל השיחות.
               </p>
               <div className="button-row stacked">
-                <button type="button" className="button" onClick={() => void answerSave(true)}>
+                <button type="button" className="button" aria-disabled={savingNow || undefined} onClick={() => void answerSave(true)}>
                   לשמור
                 </button>
-                <button type="button" className="button" onClick={() => void answerSave(false)}>
+                <button type="button" className="button" aria-disabled={savingNow || undefined} onClick={() => void answerSave(false)}>
                   ביטול
                 </button>
               </div>
@@ -494,7 +503,6 @@ export function App({ services, parent, updates }: { services: Services; parent:
           className="confirm incognito-leave"
           role="group"
           aria-labelledby="incognito-leave-question"
-          aria-describedby={saveLine?.where === 'leave' ? 'incognito-save-line-leave' : undefined}
           aria-busy={savingNow || undefined}
           onKeyDown={(event) => {
             if (event.key === 'Escape') void answerQuestion('cancel');
@@ -513,16 +521,16 @@ export function App({ services, parent, updates }: { services: Services; parent:
             <button
               type="button"
               className="button"
-              aria-disabled={writing || undefined}
+              aria-disabled={writing || savingNow || undefined}
               aria-describedby={saveLine?.where === 'leave' ? 'incognito-save-line-leave' : undefined}
               onClick={() => void answerQuestion('save')}
             >
               לשמור ברשימת השיחות
             </button>
-            <button type="button" className="button danger" onClick={() => void answerQuestion('delete')}>
+            <button type="button" className="button danger" aria-disabled={savingNow || undefined} onClick={() => void answerQuestion('delete')}>
               למחוק את השיחה
             </button>
-            <button type="button" className="button" onClick={() => void answerQuestion('cancel')}>
+            <button type="button" className="button" aria-disabled={savingNow || undefined} onClick={() => void answerQuestion('cancel')}>
               ביטול
             </button>
           </div>
