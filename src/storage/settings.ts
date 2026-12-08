@@ -5,6 +5,7 @@ import { MAX_PICTURES } from '../core/attachment';
 import { canSearchAuto, type Chat, type SearchChoice } from '../core/chat';
 import { MODES, type ModeId } from '../core/modes';
 import { cut } from '../core/text';
+import { LAST_PICKS_KEY } from './lastPicks';
 
 /** A tool server the parent added (src/ai/tools.ts): its address, its token, its tools as last loaded, and which are on. */
 export interface ToolServer {
@@ -252,7 +253,14 @@ export function canCallTools(model: string, settings: Settings): boolean {
  * can't call tools.
  */
 export function toolsFor(model: string, settings: Settings): EnabledTool[] {
-  if (!canCallTools(model, settings)) return [];
+  return canCallTools(model, settings) ? enabledTools(settings) : [];
+}
+
+/**
+ * The tools the parent turned on, as `toolsFor` gives them, whatever the model: for a parent's
+ * pick, whose ability to call tools comes from the provider's list saved with the pick.
+ */
+export function enabledTools(settings: Settings): EnabledTool[] {
   const tools: EnabledTool[] = [];
   let size = 0;
   for (const server of settings.toolServers ?? []) {
@@ -321,8 +329,13 @@ export function instructionsFor(settings: Settings): Instructions {
   return { kidUse: false, systemPrompt: '', parentSystemPrompt: typeof settings.parentSystemPrompt === 'string' ? settings.parentSystemPrompt : '' };
 }
 
-/** The modes a parent's pick of model answers: the text modes. Drawing and tools keep the parent area's model. */
-export const PICKED_MODES: readonly ModeId[] = ['chat', 'search', 'math'];
+/**
+ * Which of a parent's own chat's picks answers a mode: the text pick (`pick`) answers the text
+ * modes and the tools mode, the drawing pick (`drawPick`) answers drawing.
+ */
+export function pickGroupOf(mode: ModeId): 'text' | 'draw' | 'tools' {
+  return mode === 'draw' ? 'draw' : mode === 'tools' ? 'tools' : 'text';
+}
 
 /** Everything a call in a mode goes with, for one chat: whose provider and key, which model, and whether it searches. */
 export interface Call {
@@ -341,25 +354,44 @@ export interface Call {
   zdr: boolean;
   /** The model came from the chat's pick, not from the parent area's mode mapping. */
   picked: boolean;
+  /**
+   * The tools the call offers: in the tools mode, those the parent turned on, for a model that can
+   * call them; empty in every other mode.
+   */
+  tools: EnabledTool[];
 }
 
 /**
  * The call a message in `mode` makes, for the chat it is written in. Every call takes its
- * provider and model from here, so this is the one place a parent's pick (`pick` on the chat,
- * src/core/chat.ts) can take effect. It does only when the app is in a parent's own use, the chat
- * is a parent's own, and the mode is a text mode: her chats, and every call while a child uses the
- * app, go exactly as `modelFor` / `fileModelFor` say, whatever a stored chat holds. Both are read
- * again for every call (send, "try again", the re-ask after a cut answer), so a phone handed back
- * to her never sends with a pick.
+ * provider and model from here, so this is the one place a parent's picks (`pick` and `drawPick`
+ * on the chat, src/core/chat.ts) can take effect. They do only when the app is in a parent's own
+ * use and the chat is a parent's own: her chats, and every call while a child uses the app, go
+ * exactly as `modelFor` / `fileModelFor` say, whatever a stored chat holds. Both are read again for
+ * every call (send, "try again", the re-ask after a cut answer), so a phone handed back to her
+ * never sends with a pick.
+ *
+ * The text pick answers the text modes, with its search choice, and the tools mode, always without
+ * search, without files and without E2EE, and only with the tools the parent turned on, when the
+ * provider's list said the model can call tools. The drawing pick answers drawing, only from a
+ * provider whose pictures can be checked (`canDraw`); the picture call keeps safe mode and the
+ * child-safety line whatever model it goes to (src/ai/providers.ts, src/ai/send.ts).
  *
  * A picked model still goes through the rules that don't depend on who is using the app: a router
  * is never called, and a model that searches on every call is used only while search is on or
  * left to the model (so a parent's "off" means off). An uncensored model may answer, since only
  * a parent's own use gets here.
  */
-export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'parentUse' | 'pick'>): Call {
-  const pick = chat.pick;
-  if (!pick || settings.parentUse !== true || chat.parentUse !== true || !PICKED_MODES.includes(mode)) {
+export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'parentUse' | 'pick' | 'drawPick'>): Call {
+  const group = pickGroupOf(mode);
+  const parentChat = settings.parentUse === true && chat.parentUse === true;
+  const pick = parentChat && group !== 'draw' ? chat.pick : undefined;
+  const drawPick = parentChat && group === 'draw' ? chat.drawPick : undefined;
+  if (drawPick) {
+    // Checked again here, not only where a pick is stored (`sanitizeDrawPick`): this is the gate every call goes through.
+    const model = canDraw(drawPick.provider) && isModelId(drawPick.model) && !isRouterModel(drawPick.model) ? drawPick.model : '';
+    return { provider: drawPick.provider, model, fileModel: '', pictureLimit: 1, search: 'off', e2ee: false, zdr: false, picked: true, tools: [] };
+  }
+  if (!pick) {
     const model = modelFor(mode, settings);
     return {
       provider: settings.provider,
@@ -370,6 +402,23 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
       e2ee: isE2ee(model, settings),
       zdr: isZdr(model, settings),
       picked: false,
+      tools: mode === 'tools' ? toolsFor(model, settings) : [],
+    };
+  }
+  if (group === 'tools') {
+    // Tools never go with a search call, a file or E2EE: the pick's search choice is for its text modes.
+    const model = isModelId(pick.model) && !isRouterModel(pick.model) && !alwaysSearches(pick.model) ? pick.model : '';
+    return {
+      provider: pick.provider,
+      model,
+      fileModel: '',
+      pictureLimit: 1,
+      search: 'off',
+      e2ee: false,
+      zdr: model !== '' && pick.zdr === true && pick.provider === 'payperq',
+      picked: true,
+      // By the provider's tag saved with the pick; which tools are on is the parent area's.
+      tools: model !== '' && pick.functionCalling === true ? enabledTools(settings) : [],
     };
   }
   // The search mode searches, whatever the pick says; elsewhere the pick decides, as far as its provider can.
@@ -393,6 +442,7 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
     e2ee: model !== '' && pick.e2ee === true && pick.provider === 'venice',
     zdr: model !== '' && pick.zdr === true && pick.provider === 'payperq',
     picked: true,
+    tools: [],
   };
 }
 
@@ -400,7 +450,9 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
 export function missingForCall(mode: ModeId, call: Call, settings: Settings, apiKey: string): 'key' | 'model' | null {
   if (!call.picked) return missingFor(mode, settings, apiKey);
   if (!apiKey) return 'key';
-  return call.model ? null : 'model';
+  if (!call.model) return 'model';
+  // The tools mode needs a model that can call tools, and at least one tool the parent turned on.
+  return mode === 'tools' && call.tools.length === 0 ? 'model' : null;
 }
 
 /** Why she can't chat in a mode yet, for the "ask a parent" screen; null when it is ready. */
@@ -424,6 +476,8 @@ export function forgetSetup(storage: KeyValue = localStorage): boolean {
   try {
     for (const provider of Object.keys(AI_PROVIDERS)) storage.removeItem(apiKeyEntry(provider as AiProviderId));
     storage.removeItem(SETTINGS_KEY);
+    // A parent's last picks of model go with the setup they were made with.
+    storage.removeItem(LAST_PICKS_KEY);
     return true;
   } catch {
     return false;

@@ -91,6 +91,54 @@ describe('ModelPickerSheet', () => {
     expect(onPick).toHaveBeenCalledWith({ provider: 'payperq', model: 'private/deepseek', search: 'off', functionCalling: true });
   });
 
+  it('in drawing, offers only image models of a provider that can draw, with no tabs and no search, and sets the drawing pick', async () => {
+    const user = userEvent.setup();
+    const onDrawPick = vi.fn();
+    const { onPick, onClose, listModels } = open({ group: 'draw', provider: 'payperq', hasMessages: true, onDrawPick });
+    expect(screen.getByRole('dialog', { name: 'מודל לציור בשיחה הזאת' })).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    // PayPerQ is said, not silently left out; its list isn't even asked for.
+    expect(screen.getByText(/לא מוצג כאן/)).toHaveTextContent('PayPerQ');
+    expect(listModels).toHaveBeenCalledTimes(1);
+    expect(listModels).toHaveBeenCalledWith('venice', expect.any(AbortSignal));
+    await screen.findByText('flux-image', { selector: '.model-id' });
+    expect(screen.queryByText('glm-flash', { selector: '.model-id' })).not.toBeInTheDocument();
+    // A picture request carries only what was written for it: no warning about earlier messages.
+    expect(screen.queryByText(/תשלח אליו את כל ההודעות הקודמות/)).not.toBeInTheDocument();
+    await user.click(option('flux-image'));
+    expect(onDrawPick).toHaveBeenCalledWith({ provider: 'venice', model: 'flux-image' });
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('in drawing, shows the drawing pick as chosen and goes back to the parent area\'s drawing model', async () => {
+    const user = userEvent.setup();
+    const onDrawPick = vi.fn();
+    const { onPick } = open({ group: 'draw', pick: { provider: 'venice', model: 'glm-flash', search: 'on' }, drawPick: { provider: 'venice', model: 'flux-image' }, onDrawPick });
+    await screen.findByText('flux-image', { selector: '.model-id' });
+    expect(option('flux-image')).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'לחזור למודל הציור של אזור ההורים' }));
+    expect(onDrawPick).toHaveBeenCalledWith(null);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('in the tools mode, sets the text pick without a search choice, and marks the models that can use tools', async () => {
+    const user = userEvent.setup();
+    const { onPick } = open({ group: 'tools', provider: 'payperq' });
+    expect(screen.getByRole('dialog', { name: 'מודל לכלים בשיחה הזאת' })).toBeInTheDocument();
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.getByText(/בלי חיפוש ברשת ובלי קבצים/)).toBeInTheDocument();
+    await screen.findByText('private/deepseek', { selector: '.model-id' });
+    expect(within(option('private/deepseek')).getByText('Tools')).toBeInTheDocument();
+    expect(within(option('meta-llama/llama-3.3-70b')).queryByText('Tools')).not.toBeInTheDocument();
+    await user.click(option('private/deepseek'));
+    expect(onPick).toHaveBeenCalledWith({ provider: 'payperq', model: 'private/deepseek', search: 'off', functionCalling: true });
+  });
+
   it('moves between the tabs with the arrow keys, right to left', async () => {
     const user = userEvent.setup();
     open();

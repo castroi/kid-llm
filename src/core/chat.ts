@@ -1,4 +1,4 @@
-import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
+import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
 import { isModelId, isRouterModel, MAX_LISTED_IMAGES } from '../ai/models';
 import { sanitizeReceipt, type PpqReceipt } from '../ai/ppqReceipt';
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, TOOL_CALL_ID, type ChatMessage, type GeneratedImage, type ImageType, type ToolCall } from '../ai/providers';
@@ -110,6 +110,17 @@ export interface ParentPick {
   maxImages?: number;
 }
 
+/**
+ * The provider and image model a parent picked for drawing in one of their own chats. Only a
+ * provider whose pictures the app can check (`canDraw`): the picture call keeps safe mode and the
+ * child-safety line whatever model it goes to. Like `ParentPick`, only on a chat marked `parentUse`
+ * and read only in a parent's own use.
+ */
+export interface DrawPick {
+  provider: AiProviderId;
+  model: string;
+}
+
 /** Modes whose answers can come end-to-end encrypted by Venice: search, drawing and tools never do. */
 const E2EE_MODES: readonly ModeId[] = ['chat', 'math'];
 /** Modes whose answers can come sealed to PayPerQ's enclave: every mode PayPerQ answers. */
@@ -213,8 +224,13 @@ export interface Chat {
    * Such a chat is in the list and can be opened only while the app is in a parent's own use.
    */
   parentUse?: true;
-  /** A parent's own chat only: the provider, model and search picked for it (`ParentPick`). Absent = the parent area's model for the mode. */
+  /**
+   * A parent's own chat only: the provider, model and search picked for its text modes and the
+   * tools mode (`ParentPick`). Absent = the parent area's model for the mode.
+   */
   pick?: ParentPick;
+  /** A parent's own chat only: the image model picked for drawing in it (`DrawPick`). Absent = the parent area's. */
+  drawPick?: DrawPick;
 }
 
 /**
@@ -384,6 +400,7 @@ export function sanitizeChat(raw: unknown): Chat | null {
   if (typeof value.id !== 'string' || !value.id || !isTime(value.createdAt)) return null;
   const mode = isMode(value.mode) ? value.mode : 'chat';
   const pick = sanitizePick(value.pick);
+  const drawPick = sanitizeDrawPick(value.drawPick);
   const messages: StoredMessage[] = [];
   for (const item of Array.isArray(value.messages) ? value.messages : []) {
     if (!item || typeof item !== 'object') continue;
@@ -426,7 +443,20 @@ export function sanitizeChat(raw: unknown): Chat | null {
     ...(value.parentUse === true ? { parentUse: true as const } : {}),
     // A pick is a parent's: one of her chats never keeps one, whatever was stored.
     ...(value.parentUse === true && pick ? { pick } : {}),
+    ...(value.parentUse === true && drawPick ? { drawPick } : {}),
   };
+}
+
+/**
+ * A stored drawing pick as it may be used: a provider whose pictures the app can check
+ * (`canDraw`), and a model name that looks like one and is not a router. Otherwise null, and
+ * drawing falls back to the parent area's model. Never throws.
+ */
+export function sanitizeDrawPick(raw: unknown): DrawPick | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  if (!isProvider(value.provider) || !canDraw(value.provider) || !isModelId(value.model) || isRouterModel(value.model)) return null;
+  return { provider: value.provider, model: value.model };
 }
 
 /**

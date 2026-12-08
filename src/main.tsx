@@ -14,6 +14,7 @@ import { THUMBNAIL_QUALITY, THUMBNAIL_SIDE } from './core/trim';
 import { exportChats, handOver, importChats } from './storage/backup';
 import { openChatStore, requestPersistence, type ChatStore } from './storage/chatStore';
 import { checkPin, hasPin, lockedFor, setPin } from './storage/pin';
+import { clearLastPicks, loadLastPicks, saveLastPicks } from './storage/lastPicks';
 import { forgetSetup, hasSetup, loadApiKey, loadSettings, saveApiKey, saveSettings } from './storage/settings';
 import { applyTheme, loadTheme } from './storage/theme';
 import { trimOldFiles } from './storage/trimFiles';
@@ -98,6 +99,9 @@ function browserServices(store: ChatStore | null): Services {
     copyText: (text) => navigator.clipboard.writeText(text),
     // The model picker of a parent's own chat: the saved key goes from storage straight to the call.
     listModels: (provider, signal) => listModels(provider, loadApiKey(provider), { signal }),
+    // A parent's last picks of model, for the next new parent's own chat (src/storage/lastPicks.ts).
+    loadLastPicks: () => loadLastPicks(),
+    saveLastPicks: (picks) => saveLastPicks(picks),
     // The small copy of an old picture is drawn the same way as any picture she attaches: only what is seen.
     ...(store
       ? {
@@ -130,6 +134,8 @@ function browserParentServices(store: ChatStore | null): ParentServices {
     resetUsage: () => resetUsage(Date.now()),
     deleteAllChats: async () => {
       await store?.clear();
+      // A parent's last picks of model go too: nothing of the chats that were is left to start a new one with.
+      clearLastPicks();
     },
     makeBackup: async () => {
       if (!store) throw new Error('no storage');

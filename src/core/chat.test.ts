@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_DOCUMENTS, MAX_PICTURES } from './attachment';
-import { canSearchAuto, MAX_CONTEXT_CHARS, newChat, sanitizeChat, sanitizePick, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
+import { canSearchAuto, MAX_CONTEXT_CHARS, newChat, sanitizeChat, sanitizeDrawPick, sanitizePick, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
 import type { ModeId } from './modes';
 
 let counter = 0;
@@ -470,6 +470,19 @@ describe("a parent's pick of model", () => {
   it("keeps the E2EE tag only for Venice: PayPerQ refuses a call marked so", () => {
     expect(sanitizePick({ ...pick, provider: 'payperq', search: 'off' })).not.toHaveProperty('e2ee');
     expect(sanitizePick(pick)?.e2ee).toBe(true);
+  });
+
+  it("keeps a drawing pick on a parent's own chat only, from a provider that can draw, beside the text pick", () => {
+    const drawPick = { provider: 'venice', model: 'flux-dev' } as const;
+    expect(sanitizeChat({ ...parents, drawPick })).toMatchObject({ pick, drawPick });
+    expect(sanitizeChat({ ...parents, drawPick: { ...drawPick, extra: 'x' } })?.drawPick).toEqual(drawPick);
+    // One of her chats never keeps one.
+    expect(sanitizeChat({ ...newChat('draw', 1, 'c1'), drawPick })).not.toHaveProperty('drawPick');
+    // PayPerQ's pictures can't be checked; a router, or a name that isn't one, is never called.
+    for (const bad of [{ ...drawPick, provider: 'payperq' }, { ...drawPick, provider: 'openai' }, { ...drawPick, model: 'auto' }, { ...drawPick, model: 'has space' }, { provider: 'venice' }, 'flux-dev', null]) {
+      expect(sanitizeDrawPick(bad)).toBeNull();
+      expect(sanitizeChat({ ...parents, drawPick: bad })).not.toHaveProperty('drawPick');
+    }
   });
 
   it('keeps the ZDR tag only for PayPerQ, and only as the exact mark', () => {

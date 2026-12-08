@@ -7,17 +7,19 @@ import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
 import type { Source } from '../ai/sources';
 import { forgetParsed } from '../core/answerText';
 import { canAttachIn, withinLimits, type Attachment } from '../core/attachment';
-import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizePick, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type ParentPick, type StoredMessage, type ToolTurn } from '../core/chat';
+import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizeDrawPick, sanitizePick, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type DrawPick, type ParentPick, type StoredMessage, type ToolTurn } from '../core/chat';
 import { cut } from '../core/text';
 import { DEFAULT_MODE, isReady, type ModeId } from '../core/modes';
 import type { ChatStore } from '../storage/chatStore';
-import { callFor, instructionsFor, isE2ee, isZdr, missingForCall, toolsFor, type Call, type Settings } from '../storage/settings';
+import type { LastPicks } from '../storage/lastPicks';
+import { callFor, instructionsFor, isE2ee, isZdr, missingForCall, type Call, type Settings } from '../storage/settings';
 
-/** A chat with another pick of model (or none), and everything else as it was. */
-function withPick(chat: Chat, pick: ParentPick | undefined): Chat {
-  const { pick: _old, ...rest } = chat;
-  void _old;
-  return pick ? { ...rest, pick } : rest;
+/** A chat with the picks of model of `from` (or none), and everything else as it was. */
+function withPicks(chat: Chat, from: LastPicks): Chat {
+  const { pick: _pick, drawPick: _drawPick, ...rest } = chat;
+  void _pick;
+  void _drawPick;
+  return { ...rest, ...(from.pick ? { pick: from.pick } : {}), ...(from.drawPick ? { drawPick: from.drawPick } : {}) };
 }
 
 /** Everything the chat needs from outside, so tests can stand in for the phone and the provider. */
@@ -40,6 +42,12 @@ export interface Services {
    * changes hands or the parent area closes. Absent where there is no such list; then no picker is offered.
    */
   listModels?: (provider: AiProviderId, signal: AbortSignal) => Promise<ModelInfo[]>;
+  /**
+   * A parent's last picks of model (src/storage/lastPicks.ts): a new parent's own chat starts with
+   * them. Absent where nothing is kept; then a new chat starts with the parent area's models.
+   */
+  loadLastPicks?: () => LastPicks;
+  saveLastPicks?: (picks: LastPicks) => void;
   /** Keeps why a message failed (reason and detail), for the parent area: in memory only (src/app/sendProblems.ts). */
   noteSendProblem?: (problem: string) => void;
   /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */
@@ -114,10 +122,22 @@ export interface ChatController {
    * pick isn't one that may be kept (`sanitizePick`).
    */
   setPick: (pick: ParentPick | null) => boolean;
+  /** As `setPick`, for drawing (`drawPick` on the chat): only a provider whose pictures can be checked. */
+  setDrawPick: (pick: DrawPick | null) => boolean;
+}
+
+/**
+ * A new chat. One started in a parent's own use is a parent's chat from its first message to its
+ * last, and starts with the parent's last picks of model; hers starts with none.
+ */
+function freshChat(services: Services, mode: ModeId): Chat {
+  const parentUse = services.loadSettings().parentUse === true;
+  const chat = newChat(mode, services.now(), services.newId(), parentUse);
+  return parentUse && services.loadLastPicks ? withPicks(chat, services.loadLastPicks()) : chat;
 }
 
 export function useChat(services: Services): ChatController {
-  const [chat, setChat] = useState<Chat>(() => newChat(DEFAULT_MODE, services.now(), services.newId(), services.loadSettings().parentUse === true));
+  const [chat, setChat] = useState<Chat>(() => freshChat(services, DEFAULT_MODE));
   const [mode, setModeState] = useState<ModeId>(DEFAULT_MODE);
   const [writing, setWriting] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
@@ -283,7 +303,8 @@ export function useChat(services: Services): ChatController {
             apiKey,
             webSearch,
             // Only the tools mode offers tools: those the parent turned on, for a model that can call them.
-            ...(forMode === 'tools' ? { tools: toolsFor(model, settings) } : {}),
+            // (`callFor`: the parent area's model, or a parent's pick the provider's list said can call them.)
+            ...(forMode === 'tools' ? { tools: call.tools } : {}),
             // By the provider's tag saved with the choice (or with the pick); send.ts leaves it off for a search or a file.
             ...((call.picked ? call.e2ee : isE2ee(model, settings)) ? { e2ee: true } : {}),
             // By PayPerQ's `zdr` tag saved with the choice (or with the pick): the call asks for zero data retention.
@@ -372,7 +393,7 @@ export function useChat(services: Services): ChatController {
         // A new call, so it goes with the settings, the pick and the key as they are now: a parent
         // may have changed the provider, the model or the instructions, or taken the key away, meanwhile.
         settings = services.loadSettings();
-        base = withPick(base, shown.current.pick);
+        base = withPicks(base, shown.current);
         call = callFor(forMode, settings, base);
         apiKey = services.loadApiKey(call.provider);
         // The app changed hands while she was away (a parent's own use switched on or off). The
@@ -466,8 +487,7 @@ export function useChat(services: Services): ChatController {
 
   const startNewChat = useCallback(() => {
     leave();
-    // A chat started in a parent's own use is a parent's chat from its first message to its last.
-    show(newChat(mode, services.now(), services.newId(), services.loadSettings().parentUse === true));
+    show(freshChat(services, mode));
   }, [services, mode, show, leave]);
 
   // A parent sees every chat, hers and their own. She sees only hers: a chat written without
@@ -514,17 +534,23 @@ export function useChat(services: Services): ChatController {
     if (isReady(next)) setModeState(next);
   }, []);
 
-  const setPick = useCallback(
-    (given: ParentPick | null): boolean => {
+  /**
+   * Puts the picks `change` gives on the chat on the screen, and keeps the one that changed as the
+   * parent's last pick for its modes (`remember`), so the next new parent's own chat starts with it.
+   */
+  const putPicks = useCallback(
+    (change: (on: Chat) => LastPicks | null, remember: (last: LastPicks, picks: LastPicks) => LastPicks): boolean => {
       // Not while an answer is being written: its end would be saved with the pick it started with.
       if (busy.current) return false;
       const on = shown.current;
       // A parent's own use and a parent's own chat only: her chats never hold a pick.
       if (services.loadSettings().parentUse !== true || on.parentUse !== true) return false;
-      const pick = given === null ? undefined : sanitizePick(given);
-      if (pick === null) return false;
-      const next = withPick(on, pick);
+      const picks = change(on);
+      if (picks === null) return false;
+      const next = withPicks(on, picks);
       show(next);
+      // The next new parent's own chat starts with it; the chats already there keep their own.
+      if (services.saveLastPicks) services.saveLastPicks(remember(services.loadLastPicks?.() ?? {}, picks));
       // A chat with no message yet is saved with its first one; one that is on the phone is updated now.
       if (next.messages.length > 0) keep(next, false, true);
       return true;
@@ -532,6 +558,24 @@ export function useChat(services: Services): ChatController {
     [services, show, keep],
   );
 
+  const setPick = useCallback(
+    (given: ParentPick | null): boolean =>
+      putPicks((on) => {
+        const pick = given === null ? undefined : sanitizePick(given);
+        return pick === null ? null : { pick, drawPick: on.drawPick };
+      }, (last, picks) => ({ ...last, pick: picks.pick })),
+    [putPicks],
+  );
+
+  const setDrawPick = useCallback(
+    (given: DrawPick | null): boolean =>
+      putPicks((on) => {
+        const drawPick = given === null ? undefined : sanitizeDrawPick(given);
+        return drawPick === null ? null : { pick: on.pick, drawPick };
+      }, (last, picks) => ({ ...last, drawPick: picks.drawPick })),
+    [putPicks],
+  );
+
   const notSaved = services.store === null || unsavedId === chat.id;
-  return { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat, setPick };
+  return { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat, setPick, setDrawPick };
 }

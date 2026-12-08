@@ -40,20 +40,22 @@ describe("callFor: a parent's pick of model", () => {
   const pick: ParentPick = { provider: 'payperq', model: 'private/deepseek', search: 'on', vision: true, maxImages: 8 };
   const parentChat = { parentUse: true as const, pick };
 
-  it("is used only in a parent's own use, on a parent's own chat, in a text mode", () => {
+  it("is used only in a parent's own use, on a parent's own chat, in a text mode and the tools mode", () => {
     for (const mode of ['chat', 'search', 'math'] as const) {
       expect(callFor(mode, parents, parentChat)).toMatchObject({ provider: 'payperq', model: 'private/deepseek', picked: true });
     }
     // Her use: the stored pick is never read, whatever the chat says.
-    expect(callFor('chat', settings, parentChat)).toEqual({ provider: 'venice', model: 'chat-model', fileModel: 'files-model', pictureLimit: 3, search: 'off', e2ee: true, zdr: false, picked: false });
+    expect(callFor('chat', settings, parentChat)).toEqual({ provider: 'venice', model: 'chat-model', fileModel: 'files-model', pictureLimit: 3, search: 'off', e2ee: true, zdr: false, picked: false, tools: [] });
     // One of her chats, opened in a parent's own use.
     expect(callFor('chat', parents, { pick })).toMatchObject({ provider: 'venice', model: 'chat-model', picked: false });
     expect(callFor('chat', parents, { parentUse: undefined, pick })).toMatchObject({ picked: false });
-    // Drawing and tools keep the parent area's model and provider.
+    // Drawing has a pick of its own: without one, the parent area's model and provider.
     expect(callFor('draw', parents, parentChat)).toMatchObject({ provider: 'venice', model: 'draw-model', picked: false });
-    expect(callFor('tools', parents, parentChat)).toMatchObject({ provider: 'venice', model: 'tools-model', picked: false });
+    // The tools mode takes the text pick.
+    expect(callFor('tools', parents, parentChat)).toMatchObject({ provider: 'payperq', model: 'private/deepseek', picked: true });
+    expect(callFor('tools', settings, parentChat)).toMatchObject({ provider: 'venice', model: 'tools-model', picked: false });
     // No pick: as before.
-    expect(callFor('search', parents, { parentUse: true })).toEqual({ provider: 'venice', model: 'search-model', fileModel: 'files-model', pictureLimit: 3, search: 'on', e2ee: false, zdr: false, picked: false });
+    expect(callFor('search', parents, { parentUse: true })).toEqual({ provider: 'venice', model: 'search-model', fileModel: 'files-model', pictureLimit: 3, search: 'on', e2ee: false, zdr: false, picked: false, tools: [] });
   });
 
   it('caps pictures at 5, sends files to the picked model only when it reads pictures, and keeps E2EE to Venice', () => {
@@ -108,6 +110,47 @@ describe("callFor: a parent's pick of model", () => {
     expect(missingForCall('chat', callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'auto', search: 'off' } }), parents, 'sk-ppq')).toBe('model');
     // Without a pick, as before.
     expect(missingForCall('search', callFor('search', settings, {}), settings, 'sk')).toBe(missingFor('search', settings, 'sk'));
+  });
+
+  const geocode = { name: 'geocode', description: 'Finds a place', parameters: { type: 'object', properties: { q: { type: 'string' } } } };
+  const withTools: Settings = { ...parents, toolServers: [{ url: 'https://transit.foondy.uk/mcp', token: 'tok', tools: [geocode], on: ['geocode'] }] };
+
+  it("answers the tools mode with the text pick: no search, no files, no E2EE, the parent area's tools only when the list said it can call them", () => {
+    const toolsPick: ParentPick = { provider: 'venice', model: 'glm', search: 'on', e2ee: true, vision: true, maxImages: 3, functionCalling: true };
+    const call = callFor('tools', withTools, { parentUse: true, pick: toolsPick });
+    expect(call).toMatchObject({ provider: 'venice', model: 'glm', search: 'off', fileModel: '', e2ee: false, picked: true });
+    expect(call.tools).toEqual([{ server: 'https://transit.foondy.uk/mcp', token: 'tok', spec: geocode }]);
+    expect(missingForCall('tools', call, withTools, 'sk')).toBeNull();
+    // Not tagged for tools: no tools, so the tools mode counts as not set up.
+    const untagged = callFor('tools', withTools, { parentUse: true, pick: { ...toolsPick, functionCalling: undefined } });
+    expect(untagged.tools).toEqual([]);
+    expect(missingForCall('tools', untagged, withTools, 'sk')).toBe('model');
+    // No tool turned on: the same.
+    const none = callFor('tools', { ...withTools, toolServers: [{ ...withTools.toolServers![0], on: [] }] }, { parentUse: true, pick: toolsPick });
+    expect(missingForCall('tools', none, withTools, 'sk')).toBe('model');
+    // A model that always searches is never called with tools, which never go with a search.
+    expect(callFor('tools', withTools, { parentUse: true, pick: { provider: 'payperq', model: 'perplexity/sonar', search: 'on', functionCalling: true } }).model).toBe('');
+    // ZDR stays PayPerQ's.
+    expect(callFor('tools', withTools, { parentUse: true, pick: { provider: 'payperq', model: 'glm', search: 'off', zdr: true, functionCalling: true } }).zdr).toBe(true);
+    // Other modes offer no tools, picked or not.
+    expect(callFor('chat', withTools, { parentUse: true, pick: toolsPick }).tools).toEqual([]);
+  });
+
+  it("answers drawing with the drawing pick, only in a parent's own use and only from a provider that can draw", () => {
+    const drawPick = { provider: 'venice' as const, model: 'flux-dev' };
+    expect(callFor('draw', parents, { parentUse: true, drawPick })).toEqual({ provider: 'venice', model: 'flux-dev', fileModel: '', pictureLimit: 1, search: 'off', e2ee: false, zdr: false, picked: true, tools: [] });
+    // Her use, or one of her chats: the parent area's model.
+    expect(callFor('draw', settings, { parentUse: true, drawPick })).toMatchObject({ model: 'draw-model', picked: false });
+    expect(callFor('draw', parents, { drawPick })).toMatchObject({ model: 'draw-model', picked: false });
+    // The drawing pick answers only drawing; the text pick never draws.
+    expect(callFor('chat', parents, { parentUse: true, drawPick })).toMatchObject({ model: 'chat-model', picked: false });
+    expect(callFor('draw', parents, { parentUse: true, pick })).toMatchObject({ model: 'draw-model', picked: false });
+    // A provider whose pictures can't be checked never draws, whatever a stored chat says; nor does a router.
+    expect(callFor('draw', parents, { parentUse: true, drawPick: { provider: 'payperq', model: 'flux-dev' } }).model).toBe('');
+    expect(callFor('draw', parents, { parentUse: true, drawPick: { provider: 'venice', model: 'auto' } }).model).toBe('');
+    // Picked for drawing, whether or not the parent area set a drawing model.
+    const noDrawModel = { ...parents, models: { ...parents.models, draw: '' } };
+    expect(missingForCall('draw', callFor('draw', noDrawModel, { parentUse: true, drawPick }), noDrawModel, 'sk')).toBeNull();
   });
 });
 

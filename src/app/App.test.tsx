@@ -1077,6 +1077,40 @@ describe("the model picker of a parent's own chat", () => {
     expect(screen.queryByText('טוענים את רשימת המודלים…')).not.toBeInTheDocument();
   });
 
+  const withImages: Services['listModels'] = async (provider) =>
+    provider === 'venice'
+      ? [...(await list()), { id: 'flux-dev', name: 'Flux', kind: 'image' as const, privacy: 'private' as const, uncensored: false, tee: false, e2ee: false, webSearch: false, vision: false, functionCalling: false, maxImages: 1, price: null }]
+      : ppqList();
+
+  it('offers the picker in drawing too, with only image models, and a drawing pick changes only drawing', async () => {
+    open({ settings: { parentUse: true, models: { ...SETTINGS.models, draw: '' } }, listModels: withImages });
+    await userEvent.click(within(screen.getByRole('group', { name: 'מצב' })).getByRole('button', { name: /ציור/ }));
+    // No drawing model in the parent area: not set up, but the model can still be picked here.
+    expect(await screen.findByText(SETUP_MESSAGE)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    const sheet = screen.getByRole('dialog', { name: 'מודל לציור בשיחה הזאת' });
+    expect(within(sheet).queryByRole('tab')).not.toBeInTheDocument();
+    await userEvent.click(await within(sheet).findByRole('button', { name: /flux-dev/ }));
+    expect(screen.getByRole('button', { name: 'מודל: flux-dev, בלי חיפוש ברשת' })).toBeInTheDocument();
+    expect(screen.queryByText(SETUP_MESSAGE)).not.toBeInTheDocument();
+    // Back in chat, the parent area's chat model still answers.
+    await userEvent.click(screen.getByRole('button', { name: 'ציור' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'במה להשתמש עכשיו?' })).getByRole('button', { name: /שיחה/ }));
+    expect(screen.getByRole('button', { name: 'מודל: model-chat, בלי חיפוש ברשת' })).toBeInTheDocument();
+  });
+
+  it('answers the tools mode with the text pick, and says so when that model cannot use tools', async () => {
+    open({ settings: { parentUse: true }, listModels: both });
+    await userEvent.click(within(screen.getByRole('group', { name: 'מצב' })).getByRole('button', { name: /כלים/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
+    const sheet = screen.getByRole('dialog', { name: 'מודל לכלים בשיחה הזאת' });
+    expect(within(sheet).queryByRole('radio')).not.toBeInTheDocument();
+    await userEvent.click(await within(sheet).findByRole('button', { name: /glm-flash/ }));
+    expect(screen.getByRole('button', { name: 'מודל: glm-flash, בלי חיפוש ברשת' })).toBeInTheDocument();
+    expect(screen.getByText('המודל שנבחר לשיחה הזאת לא יכול להשתמש בכלים. אפשר לבחור מודל אחר.')).toBeInTheDocument();
+    expect(sendButton()).toBeDisabled();
+  });
+
   it('keeps no list once the app has changed hands', async () => {
     const settings: Partial<Settings> = { parentUse: true };
     const { state, listModels } = stalling();
