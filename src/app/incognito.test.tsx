@@ -359,9 +359,11 @@ describe('saving an incognito chat', () => {
       expect(hook.result.current.send('again')).toBe(false);
     });
     expect(hook.result.current.chat.messages.map((m) => m.text)).toEqual(['hers', 'half']);
-    // The parent's chat was saved all the same, as asked, and stays out of her list.
-    expect([...store.chats.values()].map((c) => [c.messages[0].text, c.parentUse])).toEqual([['grown-up', true]]);
-    expect((await hook.result.current.listChats()).map((c) => c.title)).toEqual([]);
+    // The parent's chat was saved all the same, as asked, beside hers, and stays out of her list.
+    const kept = [...store.chats.values()].map((c) => [c.messages[0].text, c.parentUse === true]);
+    expect(kept).toContainEqual(['grown-up', true]);
+    expect(kept).toContainEqual(['hers', false]);
+    expect((await hook.result.current.listChats()).map((c) => c.title)).toEqual(['hers']);
     act(() => hook.result.current.stop());
   });
 });
