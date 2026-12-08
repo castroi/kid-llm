@@ -15,6 +15,12 @@ describe('a chat', () => {
     expect(newChat('chat', 1).id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it("is incognito only when it is a parent's own chat", () => {
+    expect(newChat('chat', 1, 'p', true, true)).toMatchObject({ parentUse: true, incognito: true });
+    expect(newChat('chat', 1, 'k', false, true)).not.toHaveProperty('incognito');
+    expect(newChat('chat', 1, 'p', true)).not.toHaveProperty('incognito');
+  });
+
   it('is named after her first message, and keeps that name afterwards', () => {
     const first = withMessage(newChat('chat', 0, 'c1'), message('user', 'למה השמיים כחולים?'));
     expect(first.title).toBe('למה השמיים כחולים?');
@@ -132,6 +138,10 @@ describe('toProviderMessages with records it cannot trust', () => {
 
 describe('sanitizeChat', () => {
   const good = withMessage(newChat('math', 100, 'c1'), message('user', 'כמה זה 2+2?', { mode: 'math' }));
+
+  it('never keeps the incognito mark', () => {
+    expect(sanitizeChat({ ...good, parentUse: true, incognito: true })).not.toHaveProperty('incognito');
+  });
 
   it('leaves a good chat as it is', () => {
     expect(sanitizeChat(good)).toEqual(good);

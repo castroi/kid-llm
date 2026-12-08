@@ -28,6 +28,20 @@ describe('chat store', () => {
     expect(list[0]).not.toHaveProperty('messages');
   });
 
+  it('never writes an incognito chat, whichever way it is asked to', async () => {
+    const store = await openChatStore(new IDBFactory());
+    const secret: Chat = { ...chat('s', 100), parentUse: true, incognito: true };
+    await store.save(secret);
+    expect(await store.add(secret)).toBe(false);
+    expect(await store.update(secret)).toBe(false);
+    // Not even over a chat with the same id that is on the phone.
+    await store.save(chat('s', 50, 'kept'));
+    expect(await store.update(secret)).toBe(false);
+    expect((await store.get('s'))?.messages[0].text).toBe('kept');
+    expect((await store.list()).map((c) => c.id)).toEqual(['s']);
+    expect(await store.all()).toHaveLength(1);
+  });
+
   it("keeps the mark of a parent's own chat, in the chat and in the list", async () => {
     const store = await openChatStore(new IDBFactory());
     await store.save({ ...chat('p', 100), parentUse: true });

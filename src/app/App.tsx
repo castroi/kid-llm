@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { canAttachIn } from '../core/attachment';
-import { kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
+import { INCOGNITO_MESSAGE, kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
 import type { StoredMessage } from '../core/chat';
 import { isReady, MODES, modesFor, PARENT_CHAT_MODES, type ModeId } from '../core/modes';
 import { callFor, fileModelFor, isE2ee, missingFor, modelFor, pickGroupOf, pictureLimitFor } from '../storage/settings';
@@ -10,7 +10,7 @@ import { Conversation } from '../ui/Conversation';
 import { EnclavePanel } from '../ui/EnclavePanel';
 import { ReceiptPanel } from '../ui/ReceiptPanel';
 import { HistoryDrawer } from '../ui/HistoryDrawer';
-import { LockIcon, MenuIcon, ModeIcon, MoonIcon, PlusIcon, RetryIcon, SunIcon } from '../ui/icons';
+import { IncognitoIcon, LockIcon, MenuIcon, ModeIcon, MoonIcon, PlusIcon, RetryIcon, SunIcon } from '../ui/icons';
 import { ModeSheet } from '../ui/ModeSheet';
 import { ModelPickerSheet } from '../ui/ModelPickerSheet';
 import { ParentArea } from '../ui/ParentArea';
@@ -53,7 +53,7 @@ function readSetup(services: Services) {
 }
 
 export function App({ services, parent, updates }: { services: Services; parent: ParentServices; updates?: UpdateServices }) {
-  const { chat, mode, writing, notice, notSaved, setMode, send, stop, retry, startNewChat, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick } = useChat(services);
+  const { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick } = useChat(services);
   const newVersion = useUpdateCheck(updates);
   // Files older than two weeks are trimmed in the background, never in the chat on the screen.
   useFileTrim(services.trimOldFiles, chat.id, writing);
@@ -196,6 +196,12 @@ export function App({ services, parent, updates }: { services: Services; parent:
           <button type="button" className="icon-button" aria-label="מצב כהה" aria-pressed={theme === 'dark'} onClick={toggleTheme}>
             {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </button>
+          {/* A parent's own use only: an incognito chat is never kept. Pressed again, it is left for a new ordinary chat. */}
+          {setup.parentUse && (
+            <button type="button" className="icon-button" aria-label="שיחה בסתר" aria-pressed={incognito} onClick={incognito ? startNewChat : startIncognitoChat}>
+              <IncognitoIcon />
+            </button>
+          )}
           <button type="button" className="icon-button" aria-label="שיחה חדשה" onClick={startNewChat}>
             <PlusIcon />
           </button>
@@ -207,9 +213,15 @@ export function App({ services, parent, updates }: { services: Services; parent:
           {PARENT_USE_MESSAGE}
         </p>
       )}
+      {setup.parentUse && incognito && (
+        <p className="incognito-note" role="note">
+          {INCOGNITO_MESSAGE}
+        </p>
+      )}
       {/* Loading the new version reloads the app, so never while that would lose something: an
-          answer being written, a message she started, or a chat the phone couldn't save. */}
-      {newVersion.ready && !writing && !drafting && !notSaved && (
+          answer being written, a message she started, or a chat the phone couldn't save (an
+          incognito chat is never saved, so only while it is empty). */}
+      {newVersion.ready && !writing && !drafting && (!notSaved || (incognito && empty)) && (
         <div className="update-notice" role="status">
           <p>{UPDATE_MESSAGE}</p>
           <div className="update-actions">
@@ -264,7 +276,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
               )}
             </div>
           )}
-          {notSaved && <p className="notice">{NOT_SAVED_MESSAGE}</p>}
+          {/* An incognito chat says so under the top bar; it is not a failed save. */}
+          {notSaved && !incognito && <p className="notice">{NOT_SAVED_MESSAGE}</p>}
           {empty && !blocked && !notSaved && <p className="muted bottom-note">השיחות נשמרות רק באייפון הזה</p>}
         </div>
       </main>

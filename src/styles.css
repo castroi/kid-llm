@@ -177,6 +177,23 @@ input.visually-hidden {
   background: transparent;
 }
 
+/* The incognito button is pressed while the chat on the screen is incognito. */
+.icon-button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-tint);
+}
+
+/* Shown under the top bar while the chat on the screen is a parent's incognito chat. */
+.incognito-note {
+  margin: 0 12px 6px;
+  padding: 8px 14px;
+  font-size: 15px;
+  text-align: center;
+  color: var(--ink);
+  background: var(--accent-tint);
+  border-radius: 14px;
+}
+
 /* Shown under the top bar for as long as a parent has the child instructions switched off. */
 .parent-use {
   margin: 0 12px 6px;

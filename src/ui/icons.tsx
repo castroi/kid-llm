@@ -94,6 +94,16 @@ export const LockIcon = ({ size }: { size?: number }) => (
   </Icon>
 );
 
+/** A hat and glasses: a parent's incognito chat, which is never kept. */
+export const IncognitoIcon = () => (
+  <Icon>
+    <path d="M3 11h18M6 11l1.5-6h9L18 11" />
+    <circle cx="7.5" cy="16.5" r="2.5" />
+    <circle cx="16.5" cy="16.5" r="2.5" />
+    <path d="M10 16.5c1.3-.8 2.7-.8 4 0" />
+  </Icon>
+);
+
 export const MenuIcon = () => (
   <Icon>
     <path d="M4 7h16M4 12h16M4 17h16" />

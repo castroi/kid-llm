@@ -31,6 +31,8 @@ export const NOT_SAVED_MESSAGE = 'השיחה הזאת לא נשמרת באייפ
 export const UPDATE_MESSAGE = 'יש גרסה חדשה של האפליקציה.';
 /** On the chat screen for as long as a parent has the child instructions switched off, so it isn't left that way unnoticed. */
 export const PARENT_USE_MESSAGE = 'מצב הורים: הנחיות הבטיחות לילדים כבויות.';
+/** On the chat screen of a parent's incognito chat (only in a parent's own use; she never gets one). */
+export const INCOGNITO_MESSAGE = 'שיחה בסתר: לא נשמרת באייפון ולא מופיעה ברשימת השיחות. היא נמחקת כשעוברים לשיחה אחרת או כשסוגרים את האפליקציה.';
 
 /** What she is told when a file can't be attached: one friendly line, never the file's name or a technical reason. */
 export function attachmentMessage(problem: AttachmentProblem): string {
