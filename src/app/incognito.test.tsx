@@ -3,14 +3,15 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AiError, type ChatResult } from '../ai/providers';
 import type { ChatRequest } from '../ai/send';
-import type { ParentPick } from '../core/chat';
-import { INCOGNITO_MESSAGE, NOT_SAVED_MESSAGE } from '../core/kidMessages';
+import type { Chat, DrawPick, ParentPick, ToolsPick } from '../core/chat';
+import { INCOGNITO_ENDED_MESSAGE, INCOGNITO_MESSAGE, NOT_SAVED_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
 import type { LastPicks } from '../storage/lastPicks';
 import type { Settings } from '../storage/settings';
 import { fakeParent } from '../test/fakeParent';
 import { memoryStore } from '../test/memoryStore';
 import { App } from './App';
 import { useChat, type Services } from './useChat';
+import type { UpdateServices } from './useUpdateCheck';
 
 /*
  * A parent's incognito chat: a parent's own chat that is never written to the phone, so it is in
@@ -33,21 +34,30 @@ const hangs: Send = (request) =>
     request.signal?.addEventListener('abort', () => reject(new AiError('cancelled')));
   });
 
-function setUp(parentUse: boolean, send: Send = answersNow, saved: LastPicks = {}) {
-  const store = memoryStore();
+function setUp(parentUse: boolean, send: Send = answersNow, saved: LastPicks = {}, initial: Chat[] = []) {
+  const store = memoryStore(initial);
+  // Every chat the app asked the store to write, whether or not the store wrote it.
+  const asked: Chat[] = [];
+  for (const name of ['save', 'add', 'update'] as const) {
+    const write = store[name].bind(store) as (chat: Chat) => Promise<unknown>;
+    (store as unknown as Record<string, (chat: Chat) => Promise<unknown>>)[name] = (chat) => {
+      asked.push(chat);
+      return write(chat);
+    };
+  }
   const last = { picks: saved, saves: 0 };
   let id = 0;
-  const settings = {
+  const hands = { settings: {
     provider: 'venice',
     models: { chat: 'chat-model', search: '', math: 'chat-model', draw: '', tools: '' },
     systemPrompt: '',
     childName: '',
     dailyLimit: null,
     ...(parentUse ? { parentUse: true } : {}),
-  } as Settings;
+  } as Settings };
   const services: Services = {
     store,
-    loadSettings: () => settings,
+    loadSettings: () => hands.settings,
     loadApiKey: () => 'sk-test',
     sendChat: send,
     prepareAttachment: () => Promise.reject(new Error('no files here')),
@@ -63,7 +73,7 @@ function setUp(parentUse: boolean, send: Send = answersNow, saved: LastPicks = {
       last.saves += 1;
     },
   };
-  return { services, store, last };
+  return { services, store, last, asked, hands };
 }
 
 function hookFor(parentUse: boolean, send: Send = answersNow, saved: LastPicks = {}) {
@@ -101,7 +111,7 @@ describe("a parent's incognito chat", () => {
   });
 
   it("is a parent's own chat that answers like any other and is never written to the phone", async () => {
-    const { hook, store } = hookFor(true);
+    const { hook, store, asked } = hookFor(true);
     act(() => {
       expect(hook.result.current.startIncognitoChat()).toBe(true);
     });
@@ -112,11 +122,12 @@ describe("a parent's incognito chat", () => {
     expect(hook.result.current.chat.messages.map((m) => m.text)).toEqual(['a grown-up question', 'answer']);
     await settle();
     expect(store.chats.size).toBe(0);
+    expect(asked).toEqual([]);
     expect(await hook.result.current.listChats()).toEqual([]);
   });
 
   it('does not save half an answer when the app leaves the screen', async () => {
-    const { hook, store } = hookFor(true, hangs);
+    const { hook, store, asked } = hookFor(true, hangs);
     act(() => void hook.result.current.startIncognitoChat());
     act(() => {
       expect(hook.result.current.send('a long question')).toBe(true);
@@ -125,14 +136,17 @@ describe("a parent's incognito chat", () => {
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
     await settle();
-    expect(store.chats.size).toBe(0);
+    // Not even asked: a store that holds a chat with the same id would otherwise be written over.
+    expect(asked).toEqual([]);
     act(() => hook.result.current.stop());
     await waitFor(() => expect(hook.result.current.writing).toBe(false));
+    await settle();
+    expect(asked).toEqual([]);
     expect(store.chats.size).toBe(0);
   });
 
   it('starts with the last picks, and a pick made in it is not kept as a last pick', async () => {
-    const { hook, last, store } = hookFor(true, answersNow, { pick: PICK });
+    const { hook, last, asked } = hookFor(true, answersNow, { pick: PICK });
     act(() => void hook.result.current.startIncognitoChat());
     expect(hook.result.current.chat.pick).toEqual(PICK);
     await sendNow(hook, 'hi');
@@ -141,10 +155,17 @@ describe("a parent's incognito chat", () => {
       expect(hook.result.current.setPick(other)).toBe(true);
     });
     expect(hook.result.current.chat.pick).toEqual(other);
+    const draw: DrawPick = { provider: 'venice', model: 'flux-dev' };
+    const tools: ToolsPick = { provider: 'venice', model: 'qwen-tools', functionCalling: true };
+    act(() => {
+      expect(hook.result.current.setDrawPick(draw)).toBe(true);
+      expect(hook.result.current.setToolsPick(tools)).toBe(true);
+    });
+    expect(hook.result.current.chat).toMatchObject({ drawPick: draw, toolsPick: tools });
     expect(last.saves).toBe(0);
     expect(last.picks).toEqual({ pick: PICK });
     await settle();
-    expect(store.chats.size).toBe(0);
+    expect(asked).toEqual([]);
   });
 
   it('is gone once a new chat starts, and the new chat is kept as usual', async () => {
@@ -165,48 +186,128 @@ describe('the incognito button on the chat screen', () => {
   async function say(text: string) {
     await userEvent.type(screen.getByLabelText('הודעה'), text);
     await userEvent.click(screen.getByRole('button', { name: 'שליחה' }));
+    expect(await screen.findByText('answer')).toBeInTheDocument();
   }
 
+  function openApp(parentUse: boolean, initial: Chat[] = [], updates?: UpdateServices) {
+    const phone = setUp(parentUse, answersNow, {}, initial);
+    render(<App services={phone.services} parent={fakeParent().parent} updates={updates} />);
+    return phone;
+  }
+
+  const incognitoButton = () => screen.getByRole('button', { name: 'שיחה בסתר' });
+  const question = () => screen.queryByText(/למחוק את השיחה בסתר\?/);
+  const announced = () => screen.getAllByRole('status').find((region) => region.classList.contains('visually-hidden'))?.textContent;
+
   it('is not there in her use', () => {
-    const { services } = setUp(false);
-    render(<App services={services} parent={fakeParent().parent} />);
+    openApp(false);
     expect(screen.queryByRole('button', { name: 'שיחה בסתר' })).not.toBeInTheDocument();
   });
 
-  it('starts an incognito chat that says so, and is left out of the list of chats', async () => {
-    const { services, store } = setUp(true);
-    render(<App services={services} parent={fakeParent().parent} />);
-    const button = screen.getByRole('button', { name: 'שיחה בסתר' });
-    expect(button).toHaveAttribute('aria-pressed', 'false');
+  it('starts an incognito chat that says so, is announced, and is left out of the list of chats', async () => {
+    const { asked } = openApp(true);
+    expect(incognitoButton()).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByText(INCOGNITO_MESSAGE)).not.toBeInTheDocument();
 
-    await userEvent.click(button);
-    expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(INCOGNITO_MESSAGE)).toBeInTheDocument();
+    await userEvent.click(incognitoButton());
+    expect(incognitoButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByText(INCOGNITO_MESSAGE).length).toBeGreaterThan(0);
+    expect(announced()).toBe(INCOGNITO_MESSAGE);
     expect(screen.queryByText('השיחות נשמרות רק באייפון הזה')).not.toBeInTheDocument();
 
     await say('a secret question');
-    expect(await screen.findByText('answer')).toBeInTheDocument();
     // An incognito chat is not a failed save.
     expect(screen.queryByText(NOT_SAVED_MESSAGE)).not.toBeInTheDocument();
     await settle();
-    expect(store.chats.size).toBe(0);
+    expect(asked).toEqual([]);
 
     await userEvent.click(screen.getByRole('button', { name: 'השיחות שלי' }));
     const list = within(await screen.findByRole('dialog', { name: 'השיחות שלי' }));
     expect(list.queryByText('a secret question')).not.toBeInTheDocument();
   });
 
-  it('pressed again, leaves the incognito chat for a new ordinary one', async () => {
-    const { services } = setUp(true);
-    render(<App services={services} parent={fakeParent().parent} />);
-    const button = screen.getByRole('button', { name: 'שיחה בסתר' });
-    await userEvent.click(button);
-    await say('gone soon');
-    expect(await screen.findByText('answer')).toBeInTheDocument();
-    await userEvent.click(button);
-    expect(button).toHaveAttribute('aria-pressed', 'false');
+  it('leaves an empty incognito chat at once', async () => {
+    openApp(true);
+    await userEvent.click(incognitoButton());
+    await userEvent.click(incognitoButton());
+    expect(question()).not.toBeInTheDocument();
+    expect(incognitoButton()).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByText(INCOGNITO_MESSAGE)).not.toBeInTheDocument();
+    expect(announced()).toBe(INCOGNITO_ENDED_MESSAGE);
+  });
+
+  it('asks before deleting an incognito chat with a message, and keeps it on "cancel"', async () => {
+    openApp(true);
+    await userEvent.click(incognitoButton());
+    await say('gone soon');
+    await userEvent.click(incognitoButton());
+    expect(question()).toBeInTheDocument();
+    expect(question()).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'ביטול' }));
+    expect(question()).not.toBeInTheDocument();
+    // Focus goes back to the button that asked.
+    expect(incognitoButton()).toHaveFocus();
+    expect(incognitoButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByText('gone soon').length).toBeGreaterThan(0);
+
+    // "New chat" asks too, and "yes" deletes it.
+    await userEvent.click(screen.getByRole('button', { name: 'שיחה חדשה' }));
+    expect(question()).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'כן, למחוק' }));
+    expect(question()).not.toBeInTheDocument();
+    expect(incognitoButton()).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByText('gone soon')).not.toBeInTheDocument();
+    expect(announced()).toBe(INCOGNITO_ENDED_MESSAGE);
+  });
+
+  it('asks before opening a saved chat from the list, and opens it on "yes"', async () => {
+    const saved: Chat = {
+      id: 'kept',
+      title: 'a kept chat',
+      mode: 'chat',
+      createdAt: 1,
+      updatedAt: 2,
+      parentUse: true,
+      messages: [
+        { id: 'kq', role: 'user', text: 'a kept chat', at: 1, mode: 'chat' },
+        { id: 'ka', role: 'assistant', text: 'kept answer', at: 2, mode: 'chat' },
+      ],
+    };
+    openApp(true, [saved]);
+    await userEvent.click(incognitoButton());
+    await say('not kept');
+    await userEvent.click(screen.getByRole('button', { name: 'השיחות שלי' }));
+    const list = within(await screen.findByRole('dialog', { name: 'השיחות שלי' }));
+    await userEvent.click(await list.findByRole('button', { name: /^a kept chat/ }));
+    // The list closed, and the question is on the chat screen, with the incognito chat still there.
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'השיחות שלי' })).not.toBeInTheDocument());
+    await waitFor(() => expect(question()).toHaveFocus());
+    expect(screen.getAllByText('not kept').length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: 'כן, למחוק' }));
+    expect(await screen.findByText('kept answer')).toBeInTheDocument();
+    expect(screen.queryByText('not kept')).not.toBeInTheDocument();
+  });
+
+  it('is dropped without a question when the app changes hands', async () => {
+    const { hands } = openApp(true);
+    await userEvent.click(incognitoButton());
+    await say('a grown-up question');
+    await userEvent.click(incognitoButton());
+    expect(question()).toBeInTheDocument();
+    hands.settings = { ...hands.settings, parentUse: undefined };
+    act(() => void window.dispatchEvent(new Event('storage')));
+    expect(question()).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'שיחה בסתר' })).not.toBeInTheDocument();
+    expect(screen.queryByText('a grown-up question')).not.toBeInTheDocument();
+  });
+
+  it('keeps the update notice away while incognito, even while the chat is empty', async () => {
+    const updates: UpdateServices = { current: 'a'.repeat(40), deployed: async () => 'b'.repeat(40), reload: () => undefined, isOnline: () => true };
+    openApp(true, [], updates);
+    expect(await screen.findByText(UPDATE_MESSAGE)).toBeInTheDocument();
+    await userEvent.click(incognitoButton());
+    expect(screen.queryByText(UPDATE_MESSAGE)).not.toBeInTheDocument();
+    await userEvent.click(incognitoButton());
+    expect(await screen.findByText(UPDATE_MESSAGE)).toBeInTheDocument();
   });
 });

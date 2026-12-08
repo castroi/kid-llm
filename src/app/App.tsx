@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { canAttachIn } from '../core/attachment';
-import { INCOGNITO_MESSAGE, kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
+import { INCOGNITO_ENDED_MESSAGE, INCOGNITO_MESSAGE, kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
 import type { StoredMessage } from '../core/chat';
 import { isReady, MODES, modesFor, PARENT_CHAT_MODES, type ModeId } from '../core/modes';
 import { callFor, fileModelFor, isE2ee, missingFor, modelFor, pickGroupOf, pictureLimitFor } from '../storage/settings';
@@ -68,6 +68,14 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const [inParentArea, setInParentArea] = useState(false);
   // The parent's panel that checks the enclave of the mode's model (only in a parent's own use).
   const [checkingEnclave, setCheckingEnclave] = useState(false);
+  // What leaving the incognito chat on the screen would do, while the parent is asked whether to
+  // delete it (only when it holds a message: an empty one is left at once).
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  // Read out by VoiceOver when incognito starts or ends; the region is always on the screen, so iOS reads a change.
+  const [announcement, setAnnouncement] = useState('');
+  const leaveQuestion = useRef<HTMLParagraphElement>(null);
+  // What had focus when the question took it (the button that asked, or the list's button once the list closed): it gets it back after.
+  const beforeQuestion = useRef<HTMLElement | null>(null);
   // The answer whose PayPerQ receipt the parent opened (only in a parent's own use).
   const [receiptOf, setReceiptOf] = useState<StoredMessage | null>(null);
   // Read when the app opens and again when the parent area closes; every send reads the
@@ -86,6 +94,9 @@ export function App({ services, parent, updates }: { services: Services; parent:
     // over. She doesn't get a parent's chat to read or continue, and a parent starts a new one.
     if (next.parentUse !== parentUse.current) {
       parentUse.current = next.parentUse;
+      // An incognito chat goes without a question: the phone has changed hands.
+      setLeaving(null);
+      setAnnouncement('');
       startNewChat();
       // Nothing of a parent's model lists stays once the phone is hers again. The picker closes
       // first, so none is open while they are forgotten.
@@ -173,10 +184,55 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const empty = chat.messages.length === 0;
   const error = notice?.kind === 'error' ? kidMessage(notice.reason) : null;
 
+  // Leaving an incognito chat deletes it for good, so with a message in it the parent is asked first.
+  const holdsIncognito = incognito && !empty;
+  // The question goes once there is nothing to ask about (the chat ended some other way).
+  if (leaving !== null && !holdsIncognito) setLeaving(null);
+  const leaveThen = useCallback(
+    (go: () => void) => {
+      const run = () => {
+        go();
+        if (incognito) setAnnouncement(INCOGNITO_ENDED_MESSAGE);
+      };
+      if (holdsIncognito) setLeaving(() => run);
+      else run();
+    },
+    [holdsIncognito, incognito],
+  );
+  const newChat = useCallback(() => leaveThen(startNewChat), [leaveThen, startNewChat]);
+  const toggleIncognito = useCallback(() => {
+    if (incognito) return leaveThen(startNewChat);
+    if (startIncognitoChat()) setAnnouncement(INCOGNITO_MESSAGE);
+  }, [incognito, leaveThen, startNewChat, startIncognitoChat]);
+  // Opening a saved chat from the list: the list closes, and the question (if any) comes on the chat screen.
+  const openFromList = useCallback(
+    async (id: string): Promise<boolean> => {
+      if (id === chat.id) return true;
+      if (!holdsIncognito) return openChat(id);
+      leaveThen(() => void openChat(id));
+      return true;
+    },
+    [chat.id, holdsIncognito, leaveThen, openChat],
+  );
+  // The question takes focus as it appears, once the list of chats is closed, so it is read.
+  useEffect(() => {
+    if (leaving === null || inHistory) return;
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== leaveQuestion.current) beforeQuestion.current = document.activeElement;
+    leaveQuestion.current?.focus();
+  }, [leaving, inHistory]);
+  /** Closes the question, with focus back where it was, and does `then` (the leaving, on "yes"). */
+  const answerQuestion = (then?: (() => void) | null) => {
+    setLeaving(null);
+    then?.();
+    const back = beforeQuestion.current;
+    beforeQuestion.current = null;
+    if (back?.isConnected) back.focus();
+  };
+
   if (inParentArea) {
     return (
       <div className="screen">
-        <ParentArea parent={parent} onClose={closeParentArea} onChatsDeleted={startNewChat} />
+        <ParentArea parent={parent} onClose={closeParentArea} onChatsDeleted={() => { setLeaving(null); startNewChat(); }} />
       </div>
     );
   }
@@ -185,6 +241,9 @@ export function App({ services, parent, updates }: { services: Services; parent:
     <div className="screen">
       {/* While the mode picker or the list of chats is open, nothing behind it can be reached. */}
       <div className="screen-content" inert={pickingMode || pickingModel || inHistory || (canCheckEnclave && checkingEnclave) || receiptOf !== null}>
+      <p className="visually-hidden" role="status">
+        {announcement}
+      </p>
       <header className="top-bar">
         <div className="top-bar-group">
           <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>
@@ -198,11 +257,11 @@ export function App({ services, parent, updates }: { services: Services; parent:
           </button>
           {/* A parent's own use only: an incognito chat is never kept. Pressed again, it is left for a new ordinary chat. */}
           {setup.parentUse && (
-            <button type="button" className="icon-button" aria-label="שיחה בסתר" aria-pressed={incognito} onClick={incognito ? startNewChat : startIncognitoChat}>
+            <button type="button" className="icon-button incognito-button" aria-label="שיחה בסתר" aria-pressed={incognito} onClick={toggleIncognito}>
               <IncognitoIcon />
             </button>
           )}
-          <button type="button" className="icon-button" aria-label="שיחה חדשה" onClick={startNewChat}>
+          <button type="button" className="icon-button" aria-label="שיחה חדשה" onClick={newChat}>
             <PlusIcon />
           </button>
         </div>
@@ -218,10 +277,29 @@ export function App({ services, parent, updates }: { services: Services; parent:
           {INCOGNITO_MESSAGE}
         </p>
       )}
+      {setup.parentUse && leaving !== null && (
+        <div className="confirm incognito-leave">
+          <p ref={leaveQuestion} tabIndex={-1}>
+            למחוק את השיחה בסתר? היא לא נשמרה, ואי אפשר להחזיר אותה.
+          </p>
+          <div className="button-row">
+            <button
+              type="button"
+              className="button danger"
+              onClick={() => answerQuestion(leaving)}
+            >
+              כן, למחוק
+            </button>
+            <button type="button" className="button" onClick={() => answerQuestion()}>
+              ביטול
+            </button>
+          </div>
+        </div>
+      )}
       {/* Loading the new version reloads the app, so never while that would lose something: an
           answer being written, a message she started, or a chat the phone couldn't save (an
-          incognito chat is never saved, so only while it is empty). */}
-      {newVersion.ready && !writing && !drafting && (!notSaved || (incognito && empty)) && (
+          incognito chat is never saved: reloading would end it, even while it is empty). */}
+      {newVersion.ready && !writing && !drafting && !notSaved && (
         <div className="update-notice" role="status">
           <p>{UPDATE_MESSAGE}</p>
           <div className="update-actions">
@@ -335,9 +413,9 @@ export function App({ services, parent, updates }: { services: Services; parent:
           saved={services.store !== null}
           now={services.now}
           list={listChats}
-          onOpen={openChat}
+          onOpen={openFromList}
           onRename={renameChat}
-          onNew={startNewChat}
+          onNew={newChat}
           onParentArea={() => setInParentArea(true)}
           onClose={() => setInHistory(false)}
         />
