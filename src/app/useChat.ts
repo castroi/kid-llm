@@ -536,7 +536,9 @@ export function useChat(services: Services): ChatController {
     } catch {
       written = false;
     } finally {
-      busy.current = false;
+      // Only while this chat is still the one on the screen: if the app changed hands meanwhile,
+      // `leave()` already let go, and `busy` may now belong to an answer for the new chat.
+      if (shown.current.id === on.id) busy.current = false;
     }
     // Still the same incognito chat on the screen (the app may have changed hands meanwhile): it loses the mark.
     if (written && shown.current.id === on.id && shown.current.incognito === true) {

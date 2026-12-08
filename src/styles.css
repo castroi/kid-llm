@@ -191,8 +191,13 @@ input.visually-hidden {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-/* Shown under the top bar while the chat on the screen is a parent's incognito chat. */
+/* Shown under the top bar while the chat on the screen is a parent's incognito chat; it holds its text,
+   the save button and the save question, one under another, and wraps rather than overflows. */
 .incognito-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   margin: 0 12px 6px;
   padding: 8px 14px;
   font-size: 15px;
@@ -200,14 +205,6 @@ input.visually-hidden {
   color: var(--ink);
   background: var(--accent-tint);
   border-radius: 14px;
-}
-
-/* The note holds its text, the save button and the save question; it wraps rather than overflows. */
-.incognito-note {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
 }
 
 .incognito-note > p {
@@ -224,6 +221,8 @@ input.visually-hidden {
 .incognito-note .small-button[aria-disabled='true'],
 .incognito-leave .button[aria-disabled='true'] {
   color: var(--muted);
+  /* Not by colour alone: a dashed border too. */
+  border-style: dashed;
 }
 
 /* Why a save didn't happen, next to the button that was used. */

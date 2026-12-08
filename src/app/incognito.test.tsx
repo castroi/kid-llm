@@ -93,6 +93,20 @@ async function sendNow(hook: Hook, text: string) {
   await waitFor(() => expect(hook.result.current.writing).toBe(false));
 }
 
+/** Holds the store's next adds until `release` is called, as a slow phone would. */
+function holdAdd(store: ReturnType<typeof memoryStore>) {
+  const add = store.add.bind(store);
+  const waiting: (() => void)[] = [];
+  store.add = (chat) => new Promise<boolean>((resolve) => waiting.push(() => void add(chat).then(resolve)));
+  return {
+    release: () => act(async () => {
+      for (const go of waiting.splice(0)) go();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }),
+    pending: () => waiting.length,
+  };
+}
+
 /** Lets everything already started settle, to show that nothing more happens. */
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
 
@@ -318,6 +332,37 @@ describe('saving an incognito chat', () => {
     expect(calls).toHaveLength(1);
     expect(hook.result.current.chat).not.toHaveProperty('incognito');
     expect([...store.chats.values()][0]).not.toHaveProperty('incognito');
+  });
+
+  it('leaves the next answer\'s hold alone when the app changes hands during a save', async () => {
+    let calls = 0;
+    const firstAnswersThenHangs: Send = (request) => (++calls === 1 ? answersNow(request) : hangs(request));
+    const { hook, store, hands } = hookFor(true, firstAnswersThenHangs);
+    act(() => void hook.result.current.startIncognitoChat());
+    await sendNow(hook, 'grown-up');
+    const held = holdAdd(store);
+    let saving: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      saving = hook.result.current.saveIncognito();
+    });
+    // The phone is handed back to her (App.tsx starts a new chat), and she writes at once.
+    hands.settings = { ...hands.settings, parentUse: undefined };
+    act(() => hook.result.current.startNewChat());
+    act(() => {
+      expect(hook.result.current.send('hers')).toBe(true);
+    });
+    await waitFor(() => expect(hook.result.current.writing).toBe(true));
+    await held.release();
+    await act(async () => void (await saving));
+    // Her answer is still being written, so nothing else can start beside it.
+    act(() => {
+      expect(hook.result.current.send('again')).toBe(false);
+    });
+    expect(hook.result.current.chat.messages.map((m) => m.text)).toEqual(['hers', 'half']);
+    // The parent's chat was saved all the same, as asked, and stays out of her list.
+    expect([...store.chats.values()].map((c) => [c.messages[0].text, c.parentUse])).toEqual([['grown-up', true]]);
+    expect((await hook.result.current.listChats()).map((c) => c.title)).toEqual([]);
+    act(() => hook.result.current.stop());
   });
 });
 
@@ -600,5 +645,84 @@ describe('the incognito button on the chat screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' }));
     await userEvent.click(screen.getByRole('button', { name: 'לשמור' }));
     expect(await screen.findByText(UPDATE_MESSAGE)).toBeInTheDocument();
+  });
+  it('does nothing else in the leave question while the save is being written', async () => {
+    const { store } = openApp(true);
+    await userEvent.click(incognitoButton());
+    await say('slow phone');
+    const held = holdAdd(store);
+    await userEvent.click(screen.getByRole('button', { name: 'שיחה חדשה' }));
+    await userEvent.click(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' }));
+    const group = screen.getByRole('group', { name: /השיחה בסתר לא נשמרה/ });
+    expect(group).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'למחוק את השיחה' }));
+    await userEvent.click(screen.getByRole('button', { name: 'ביטול' }));
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' }));
+    expect(question()).toBeInTheDocument();
+    expect(held.pending()).toBe(1);
+    await held.release();
+    await waitFor(() => expect(question()).not.toBeInTheDocument());
+    await expectAnnounced(INCOGNITO_SAVED_MESSAGE);
+    expect(store.chats.size).toBe(1);
+  });
+
+  it('does nothing else in the note\'s question while the save is being written', async () => {
+    const { store } = openApp(true);
+    await userEvent.click(incognitoButton());
+    await say('slow again');
+    const held = holdAdd(store);
+    await userEvent.click(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' }));
+    await userEvent.click(screen.getByRole('button', { name: 'לשמור' }));
+    expect(screen.getByRole('group', { name: /לשמור את השיחה ברשימת השיחות\?/ })).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'ביטול' }));
+    await userEvent.click(screen.getByRole('button', { name: 'לשמור' }));
+    expect(held.pending()).toBe(1);
+    expect(screen.getByText(/לשמור את השיחה ברשימת השיחות\?/)).toBeInTheDocument();
+    // Leaving waits too.
+    await userEvent.click(incognitoButton());
+    expect(question()).not.toBeInTheDocument();
+    await held.release();
+    await waitFor(() => expect(incognitoButton()).toHaveAttribute('aria-pressed', 'false'));
+    expect(incognitoButton()).toHaveFocus();
+    expect(store.chats.size).toBe(1);
+  });
+
+  it('says and does nothing more on the screen when the app changed hands during the save', async () => {
+    const { store, hands } = openApp(true);
+    await userEvent.click(incognitoButton());
+    await say('handed back mid-save');
+    const held = holdAdd(store);
+    await userEvent.click(screen.getByRole('button', { name: 'שיחה חדשה' }));
+    await userEvent.click(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' }));
+    hands.settings = { ...hands.settings, parentUse: undefined };
+    act(() => void window.dispatchEvent(new Event('storage')));
+    await held.release();
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(announced()).not.toBe(INCOGNITO_SAVED_MESSAGE);
+    expect(screen.queryByText('השיחה הזאת כבר לא באייפון.')).not.toBeInTheDocument();
+    expect(screen.queryByText('handed back mid-save')).not.toBeInTheDocument();
+    // Saved as the parent asked, as a parent's own chat.
+    expect([...store.chats.values()].map((c) => c.parentUse)).toEqual([true]);
+  });
+
+  it('takes the "wait" line away once the answer has ended', async () => {
+    let finish: () => void = () => undefined;
+    const answersLater: Send = (request) =>
+      new Promise((resolve) => {
+        request.onDelta('slow answer');
+        finish = () => resolve({ text: 'slow answer', finishReason: 'stop' });
+      });
+    openApp(true, [], undefined, { send: answersLater });
+    await userEvent.click(incognitoButton());
+    await userEvent.type(screen.getByLabelText('הודעה'), 'waiting');
+    await userEvent.click(screen.getByRole('button', { name: 'שליחה' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'לשמור ברשימת השיחות' }));
+    expect(screen.getByText(INCOGNITO_SAVE_WAIT_MESSAGE, { selector: '.incognito-save-line' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' })).toHaveAccessibleDescription(INCOGNITO_SAVE_WAIT_MESSAGE);
+    await act(async () => finish());
+    await waitFor(() => expect(screen.queryByText(INCOGNITO_SAVE_WAIT_MESSAGE, { selector: '.incognito-save-line' })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'לשמור ברשימת השיחות' })).not.toHaveAttribute('aria-disabled');
   });
 });
