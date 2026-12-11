@@ -19,6 +19,15 @@ describe('AnswerText', () => {
     expect(screen.getByRole('region', { name: 'טבלה' })).toHaveAttribute('tabindex', '0');
   });
 
+  it('shows struck text crossed out without its tildes, with maths inside it left to right, in a line and in a cell', () => {
+    render(<AnswerText text={'התשובה ~~3 - 5 = 8~~ 3 - 5 = -2\n| שלב | תוצאה |\n|---|---|\n| ~~טעות~~ | 7 |'} />);
+    const struck = screen.getByText('3 - 5 = 8');
+    expect(struck.closest('bdi')).toHaveAttribute('dir', 'ltr');
+    expect(struck.closest('del')).not.toBeNull();
+    expect(within(screen.getByRole('table')).getByText('טעות').tagName).toBe('DEL');
+    expect(document.body.textContent).not.toContain('~');
+  });
+
   it('gives a Hebrew table its direction, and shows only a header while the rows are still being written', () => {
     render(<AnswerText text={'| נושא | תשובה |\n|---|---|'} />);
     const table = screen.getByRole('table');
