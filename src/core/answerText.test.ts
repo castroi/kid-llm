@@ -25,6 +25,30 @@ describe('parseInline', () => {
     expect(kinds('ראי https://example.com/a?b=1. וגם `print(1)`')).toEqual(['text:ראי ', 'link:https://example.com/a?b=1', 'text:. וגם ', 'code:print(1)']);
   });
 
+  it('marks text between "~~" as struck through, and leaves a single "~" alone', () => {
+    expect(kinds('How can I add ~~skills~~ skill support')).toEqual(['text:How can I add ', 'strike:skills', 'text: skill support']);
+    expect(kinds('בערך ~5 דקות')).toEqual(['text:בערך ~5 דקות']);
+  });
+
+  it('keeps maths and links inside struck text in their own direction', () => {
+    expect(parseInline('התשובה ~~3 - 5 = 8~~ 3 - 5 = -2')).toEqual([
+      { kind: 'text', text: 'התשובה ' },
+      { kind: 'strike', text: '3 - 5 = 8', parts: [{ kind: 'ltr', text: '3 - 5 = 8' }] },
+      { kind: 'text', text: ' ' },
+      { kind: 'ltr', text: '3 - 5 = -2' },
+    ]);
+    expect(parseInline('~~ראי https://a.com/x~~')[0]).toEqual({
+      kind: 'strike',
+      text: 'ראי https://a.com/x',
+      parts: [{ kind: 'text', text: 'ראי ' }, { kind: 'link', text: 'https://a.com/x', url: 'https://a.com/x' }],
+    });
+  });
+
+  it('strikes nothing when "~~" has a space just inside it', () => {
+    expect(kinds('a ~~ b ~~ c')).toEqual(['text:a ~~ b ~~ c']);
+    expect(kinds('~~a b~~')).toEqual(['strike:a b']);
+  });
+
   it('reads a markdown link as its label and its address', () => {
     expect(parseInline('לחצי [כאן לחיפוש](https://www.google.com/search?q=x+y) עכשיו')).toEqual([
       { kind: 'text', text: 'לחצי ' },
@@ -120,6 +144,7 @@ describe('a hostile or broken answer', () => {
 describe('plainText', () => {
   it('copies a labelled link with its address', () => {
     expect(plainText('ראי [כאן](https://a.com/x) ו-https://b.com')).toBe('ראי כאן (https://a.com/x) ו-https://b.com');
+    expect(plainText('המחיר ~~50 ₪~~ 40 ₪, ~~ראי [כאן](https://a.com/x)~~')).toBe('המחיר ~~50 ₪~~ 40 ₪, ~~ראי כאן (https://a.com/x)~~');
   });
 
   it('is the answer without the markdown signs, for copying', () => {

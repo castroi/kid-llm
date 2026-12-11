@@ -37,6 +37,12 @@ function Part({ part, links }: { part: Inline; links: boolean }) {
       return <Link part={part} links={links} />;
     case 'bold':
       return <strong>{part.text}</strong>;
+    case 'strike':
+      return (
+        <del>
+          <Parts parts={part.parts} links={links} />
+        </del>
+      );
     case 'code':
       return (
         <code dir="ltr" className="inline-code">
