@@ -82,6 +82,90 @@ async function reasonOf(promise: Promise<unknown>): Promise<AiError> {
 }
 
 describe('sendChat with tools', () => {
+  it('calls no tool and asks no more once the app changed hands', async () => {
+    const w = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
+    let same = true;
+    // The hands change while the first request is answered.
+    const fetch: FetchLike = (url, init) => {
+      if (url === CHAT) same = false;
+      return w.fetch(url, init);
+    };
+    const err = await reasonOf(sendChat(request(fetch, { stillSameHands: () => same })));
+    expect(err.reason).toBe('cancelled');
+    expect(w.toolCalls()).toEqual([]);
+    expect(w.chats).toHaveLength(1);
+  });
+
+  it('asks nothing at all when the hands changed before the answer started', async () => {
+    const w = world([[piece('הנה.'), DONE]]);
+    const err = await reasonOf(sendChat(request(w.fetch, { stillSameHands: () => false })));
+    expect(err.reason).toBe('cancelled');
+    expect(w.chats).toEqual([]);
+  });
+
+  it('asks no next round once the hands changed during the tool calls', async () => {
+    let same = true;
+    const w = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]], (body) => {
+      same = false;
+      return jsonRpc(body.id, { content: [{ type: 'text', text: 'Haifa' }] });
+    });
+    const err = await reasonOf(sendChat(request(w.fetch, { stillSameHands: () => same })));
+    expect(err.reason).toBe('cancelled');
+    expect(w.toolCalls()).toHaveLength(1);
+    expect(w.chats).toHaveLength(1);
+  });
+
+  it('sends no tools/call when the hands changed while the tool server was being opened', async () => {
+    const w = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
+    let same = true;
+    const fetch: FetchLike = (url, init) => {
+      if (url !== CHAT && String(init.body).includes('"initialize"')) same = false;
+      return w.fetch(url, init);
+    };
+    const err = await reasonOf(sendChat(request(fetch, { stillSameHands: () => same })));
+    expect(err.reason).toBe('cancelled');
+    expect(w.server.seen.map((s) => s.body.method)).toContain('initialize');
+    expect(w.toolCalls()).toEqual([]);
+  });
+
+  it('calls no tool the settings no longer offer, before or after the server is opened', async () => {
+    // Turned off before the call: refused without asking the server anything.
+    const off = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
+    const result = await sendChat(request(off.fetch, { toolsNow: () => [] }));
+    expect(result.text).toBe('הנה.');
+    expect(off.server.seen).toEqual([]);
+    expect(off.bodies()[1].messages.at(-1)).toMatchObject({ role: 'tool', content: TOOL_REFUSED });
+    expect(result.toolProblems).toEqual(['asked for a tool that is not on: geocode']);
+    // Still on, but on another server now: not the same tool.
+    const moved = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
+    await sendChat(request(moved.fetch, { toolsNow: () => [{ ...GEOCODE, server: 'https://other.foondy.uk/mcp' }] }));
+    expect(moved.server.seen).toEqual([]);
+
+    // Turned off while the server was being opened: nothing is called, and the model is told it failed.
+    const late = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
+    let offered: EnabledTool[] = [GEOCODE];
+    const fetch: FetchLike = (url, init) => {
+      if (url !== CHAT && String(init.body).includes('"initialize"')) offered = [];
+      return late.fetch(url, init);
+    };
+    const later = await sendChat(request(fetch, { toolsNow: () => offered }));
+    expect(late.toolCalls()).toEqual([]);
+    expect(late.bodies()[1].messages.at(-1)).toMatchObject({ role: 'tool', content: TOOL_FAILED });
+    expect(later.toolProblems?.[0]).toMatch(/turned off during the answer/);
+
+    // Still offered: called as usual.
+    const on = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
+    await sendChat(request(on.fetch, { toolsNow: () => [GEOCODE] }));
+    expect(on.toolCalls()).toHaveLength(1);
+  });
+
+  it('goes on as usual while the hands are the same', async () => {
+    const w = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
+    const result = await sendChat(request(w.fetch, { stillSameHands: () => true }));
+    expect(result.text).toBe('הנה.');
+    expect(w.toolCalls()).toHaveLength(1);
+  });
+
   it('offers the tools, calls the one the model asked for, sends its answer back and returns both', async () => {
     const w = world([[toolPiece(0, { id: 'call_a', name: 'geocode', args: '{"que' }), toolPiece(0, { args: 'ry":"חיפה"}' }), ASKED, DONE], [piece('יוצאים מתחנת חיפה מרכז', 'stop'), DONE]]);
     const req = request(w.fetch);

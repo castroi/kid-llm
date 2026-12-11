@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canAttachIn } from '../core/attachment';
 import { INCOGNITO_ENDED_MESSAGE, INCOGNITO_MESSAGE, INCOGNITO_SAVE_FAILED_MESSAGE, INCOGNITO_SAVE_WAIT_MESSAGE, INCOGNITO_SAVED_MESSAGE, INCOGNITO_STARTED_MESSAGE, kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
 import type { StoredMessage } from '../core/chat';
 import { isReady, MODES, modesFor, PARENT_CHAT_MODES, type ModeId } from '../core/modes';
 import { callFor, fileModelFor, isE2ee, missingFor, modelFor, pickGroupOf, pictureLimitFor, skillFor } from '../storage/settings';
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
-import { Composer } from '../ui/Composer';
+import { Composer, SKILL_NO_TOOLS_MESSAGE, SKILL_TOOLS_ONLY_MESSAGE } from '../ui/Composer';
 import { Conversation } from '../ui/Conversation';
 import { EnclavePanel } from '../ui/EnclavePanel';
 import { ReceiptPanel } from '../ui/ReceiptPanel';
@@ -69,7 +69,7 @@ export function readSetup(services: Services) {
 }
 
 export function App({ services, parent, updates }: { services: Services; parent: ParentServices; updates?: UpdateServices }) {
-  const { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick, setSkill } = useChat(services);
+  const { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick, setSkill, changedHands } = useChat(services);
   const newVersion = useUpdateCheck(updates);
   // Files older than two weeks are trimmed in the background, never in the chat on the screen.
   useFileTrim(services.trimOldFiles, chat.id, writing);
@@ -147,6 +147,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
     if (next.parentUse !== parentUse.current) {
       parentUse.current = next.parentUse;
       handChanges.current += 1;
+      changedHands();
       // An incognito chat goes without a question: the phone has changed hands.
       setLeaving(null);
       setOpenProblem(false);
@@ -163,7 +164,28 @@ export function App({ services, parent, updates }: { services: Services; parent:
       setCheckingEnclave(false);
     }
     setSetup(next);
-  }, [services, startNewChat, modelLists, announce]);
+  }, [services, startNewChat, modelLists, announce, changedHands]);
+  // The parent area saves the switch between her use and a parent's own at once, while an answer
+  // may still be written behind it: an answer that started in the other hands calls no more tools.
+  const parentArea = useMemo<ParentServices>(
+    () => ({
+      ...parent,
+      saveSettings: (settings) => {
+        const before = parent.loadSettings().parentUse === true;
+        const saved = parent.saveSettings(settings);
+        if (saved && (settings.parentUse === true) !== before) changedHands();
+        return saved;
+      },
+      // Forgetting the setup gives the phone back to her.
+      forgetSetup: () => {
+        const before = parent.loadSettings().parentUse === true;
+        const forgotten = parent.forgetSetup();
+        if (forgotten && before) changedHands();
+        return forgotten;
+      },
+    }),
+    [parent, changedHands],
+  );
   const closeParentArea = useCallback(() => {
     // The key or the provider may have changed there: the lists are asked for again.
     modelLists?.clear();
@@ -206,9 +228,11 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // The call a message here would make (`callFor`): in a parent's own chat with a pick, the pick's
   // provider and model; everywhere else exactly the parent area's, as `setup` says.
   const call = callFor(mode, setup.settings, chat);
-  // A picked model in the tools mode also needs a tool that is on.
-  const pickedWithoutTools = call.picked && mode === 'tools' && call.model !== '' && call.tools.length === 0;
-  const blocked = call.picked ? !setup.hasKey[call.provider] || call.model === '' || pickedWithoutTools : setup.notSetUp.includes(mode);
+  // The tools mode also needs a tool that is on and that this call may offer: in a parent's own
+  // chat, on a server of either mark (narrowed to the skill's servers when it names any); for her,
+  // only on servers marked hers, as `setup.notSetUp` says.
+  const withoutTools = mode === 'tools' && call.model !== '' && call.tools.length === 0;
+  const blocked = parentChat || call.picked ? !setup.hasKey[call.provider] || call.model === '' || withoutTools : setup.notSetUp.includes(mode);
   // The model behind each mode, as the mode picker shows it.
   const models = Object.fromEntries(MODES.map((m) => [m.id, callFor(m.id, setup.settings, chat).model])) as Record<ModeId, string>;
   // The model picker: a parent's own use, a parent's own chat, and a list to pick from; in every
@@ -223,6 +247,9 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // A parent's own chat in a parent's own use: the skill button, once a skill is written, and the attached skill's chip.
   const skills = parentChat ? (setup.settings.skills ?? []) : [];
   const attachedSkill = parentChat && chat.skillId ? (skillFor(setup.settings, chat)?.name ?? null) : undefined;
+  // A skill that names servers narrows the tools mode to them, and does nothing with them elsewhere: its chip says which.
+  const skillServers = parentChat ? (skillFor(setup.settings, chat)?.servers ?? []) : [];
+  const skillNote = skillServers.length === 0 ? undefined : mode !== 'tools' ? SKILL_TOOLS_ONLY_MESSAGE : withoutTools ? SKILL_NO_TOOLS_MESSAGE : undefined;
   // Closed when it can't be used, and while an answer is being written (a skill can't change then).
   if ((!parentChat || skills.length === 0 || writing) && pickingSkill) setPickingSkill(false);
   const pickSkill = (id: string | null) => {
@@ -424,7 +451,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
     return (
       <div className="screen">
         <ParentArea
-          parent={parent}
+          parent={parentArea}
           onClose={closeParentArea}
           onChatsDeleted={() => {
             setLeaving(null);
@@ -599,7 +626,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
         <div className="notices" role="status">
           {blocked && <p className="notice">{SETUP_MESSAGE}</p>}
           {/* A parent's own chat only, so a parent knows why the tools mode doesn't send. */}
-          {parentChat && pickedWithoutTools && (
+          {parentChat && withoutTools && skillServers.length === 0 && (
             <p className="notice">אין כלים פעילים. מפעילים אותם באזור ההורים.</p>
           )}
           {notice?.kind === 'limit' && <p className="notice">{LIMIT_MESSAGE}</p>}
@@ -642,6 +669,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
             ? {
                 canPick: skills.length > 0,
                 ...(attachedSkill !== undefined ? { attached: attachedSkill } : {}),
+                ...(skillNote !== undefined ? { note: skillNote } : {}),
                 onOpen: () => setPickingSkill(true),
                 onRemove: () => pickSkill(null),
               }

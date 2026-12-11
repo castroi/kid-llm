@@ -1790,3 +1790,28 @@ textarea.input {
 .model-chip > svg {
   flex: none;
 }
+
+.skill-chip-note {
+  display: block;
+  color: var(--muted);
+}
+
+/* Whose a tool server is: two choices in the server's part of the tools card. */
+.server-mark,
+.skill-servers {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.server-mark legend,
+.skill-servers legend {
+  padding: 0;
+  font-size: 17px;
+}
+
+.server-notes {
+  margin: 0;
+  padding-inline-start: 20px;
+}

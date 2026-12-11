@@ -51,13 +51,17 @@ export interface ComposerProps {
    * attached skill's chip, on the row of file chips. `attached`: the skill's name, null when the
    * settings no longer hold it, absent when none is attached. Absent in her use and on her chats.
    */
-  skills?: { canPick: boolean; attached?: string | null; onOpen: () => void; onRemove: () => void };
+  skills?: { canPick: boolean; attached?: string | null; note?: string; onOpen: () => void; onRemove: () => void };
   /** The skill button, for the skill sheet to send focus back to. */
   skillButtonRef?: RefObject<HTMLButtonElement | null>;
 }
 
 /** On the chip of a skill the settings no longer hold. */
 export const SKILL_GONE_MESSAGE = 'המיומנות נמחקה, ולא נשלח איתה דבר';
+/** On the chip of a skill that names tool servers, in a mode other than tools. */
+export const SKILL_TOOLS_ONLY_MESSAGE = 'הכלים של המיומנות פועלים רק במצב "כלים"';
+/** On the chip of a skill whose servers offer no tool that is on, in the tools mode. */
+export const SKILL_NO_TOOLS_MESSAGE = 'אין כלי פעיל בשרתים של המיומנות';
 
 const SEARCH_STATE: Record<SearchChoice, string> = { off: 'בלי חיפוש ברשת', auto: 'חיפוש ברשת: המודל מחליט', on: 'חיפוש ברשת: תמיד' };
 
@@ -211,6 +215,7 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
                 <span className="skill-chip-name">
                   <span className="visually-hidden">מיומנות: </span>
                   <bdi dir="auto">{skills.attached}</bdi>
+                  {skills.note !== undefined && <span className="skill-chip-note">{skills.note}</span>}
                 </span>
               )}
               <button

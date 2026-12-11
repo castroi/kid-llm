@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AiError } from '../ai/providers';
 import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, TOOLS_DOMAIN, toolServerUrl } from '../ai/tools';
 import type { ParentServices } from '../app/parentServices';
 import { parentMessage } from '../core/parentMessages';
-import type { ToolServer } from '../storage/settings';
+import { isKidServer, type ToolAudience, type ToolServer } from '../storage/settings';
 
 /** Loading one server's tools: on its way, done, or not loaded (with the reason, for this screen only). */
 type Status = { state: 'loading' } | { state: 'ok'; count: number } | { state: 'failed'; text: string; detail: string };
@@ -31,6 +31,14 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
   const [status, setStatus] = useState<Record<string, Status>>({});
   // Read once as the area opens: kept in memory only, so they are gone once the app was closed.
   const [problems] = useState(() => parent.recentToolProblems());
+  // The server whose "שלה" was chosen, while the card asks first; the mark changes only on "yes".
+  const [asking, setAsking] = useState<string | null>(null);
+  const question = useRef<HTMLParagraphElement>(null);
+  // Where focus goes after the question: the "שלה" choice of that server.
+  const kidChoice = useRef<Record<string, HTMLInputElement | null>>({});
+  useEffect(() => {
+    if (asking !== null) question.current?.focus();
+  }, [asking]);
 
   const load = async (url: string, serverToken: string) => {
     setStatus((current) => ({ ...current, [url]: { state: 'loading' } }));
@@ -52,7 +60,8 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
     if (servers.length >= MAX_TOOL_SERVERS) return setProblem(`אפשר להוסיף עד ${MAX_TOOL_SERVERS} שרתים.`);
     const typed = token.trim();
     if (typed !== '' && (typed.length > MAX_TOKEN_CHARS || !TOKEN.test(typed))) return setProblem('הטוקן יכול להכיל רק אותיות לטיניות, ספרות וסימנים, בלי רווחים.');
-    onChange((current) => [...current, { url, ...(typed ? { token: typed } : {}), tools: [], on: [] }]);
+    // A new server starts as a parent's own: only what the parent marks hers ever reaches her.
+    onChange((current) => [...current, { url, ...(typed ? { token: typed } : {}), tools: [], on: [], audience: 'parent' }]);
     setAddress('');
     setToken('');
     setProblem('');
@@ -62,7 +71,33 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
   const toggle = (url: string, name: string, on: boolean) =>
     onChange((current) => current.map((server) => (server.url === url ? { ...server, on: on ? [...server.on.filter((n) => n !== name), name] : server.on.filter((n) => n !== name) } : server)));
 
-  const remove = (url: string) => onChange((current) => current.filter((server) => server.url !== url));
+  const remove = (url: string) => {
+    if (asking === url) setAsking(null);
+    onChange((current) => current.filter((server) => server.url !== url));
+  };
+
+  const mark = (url: string, audience: ToolAudience) => onChange((current) => current.map((server) => (server.url === url ? { ...server, audience } : server)));
+
+  // Marking a server hers is asked first; marking it a parent's own is not.
+  const choose = (url: string, audience: ToolAudience) => {
+    if (audience === 'kid') {
+      // Asked again while the question is open: focus goes back to it.
+      if (asking === url) question.current?.focus();
+      return setAsking(url);
+    }
+    setAsking(null);
+    mark(url, 'parent');
+  };
+
+  const answer = (url: string, yes: boolean) => {
+    if (yes) mark(url, 'kid');
+    setAsking(null);
+    kidChoice.current[url]?.focus();
+  };
+
+  const unmarked = servers.some((server) => server.audience === undefined);
+  // A question for a server that is no longer in the list goes with it.
+  if (asking !== null && !servers.some((server) => server.url === asking)) setAsking(null);
 
   return (
     <section className="card">
@@ -70,7 +105,7 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
       <details className="more">
         <summary>איך הכלים עובדים, ומה נשלח לשרת</summary>
         <p className="hint">
-        במצב "כלים" המודל יכול להפעיל את הכלים שמסומנים כאן, למשל זמני רכבות ואוטובוסים. מה שהיא שואלת במצב הזה יכול להגיע לשרת הכלים: המודל כותב לכלי רק את מה שהכלי צריך (למשל שם של תחנה), עד 200 תווים לכל ערך. השיחות שלה, השם שלה, המפתח של הספק והמיקום של האייפון לא נשלחים לשרת. תשובות הכלים נשמרות
+        במצב "כלים" המודל יכול להפעיל את הכלים שמסומנים כאן, למשל זמני רכבות ואוטובוסים. כל שרת מסומן כשלה או של ההורים: במצב "כלים" שלה, ובשיחות שלה, מופעלים רק כלים משרתים שמסומנים כשלה. מה שהיא שואלת במצב הזה יכול להגיע לשרת כזה: המודל כותב לכלי רק את מה שהכלי צריך (למשל שם של תחנה), עד 200 תווים לכל ערך. השיחות שלה, השם שלה, המפתח של הספק והמיקום של האייפון לא נשלחים לשרת. תשובות הכלים נשמרות
         עם השיחה באייפון הזה ובגיבוי, ונשלחות שוב לספק עם ההודעות הבאות באותה שיחה. מתחת לכל תשובה מופיעים שמות הכלים שהיא השתמשה בהם.
       </p>
       <p className="hint">
@@ -79,8 +114,14 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
         </p>
       </details>
 
-      {servers.map((server) => {
+      {unmarked && (
+        <p className="notice">יש שרתים שעוד לא סומנו. שרת שלא סומן נחשב של ההורים: מצב "כלים" שלה לא משתמש בו עד שמסמנים אותו כשלה ושומרים.</p>
+      )}
+
+      {servers.map((server, index) => {
         const loading = status[server.url];
+        const hers = isKidServer(server);
+        const ids = `tool-server-${index}`;
         return (
           <div className="field" key={server.url}>
             <p>
@@ -94,6 +135,63 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
               <button type="button" className="button danger" onClick={() => remove(server.url)}>
                 הסרת השרת
               </button>
+            </div>
+            <fieldset className="server-mark" aria-describedby={`${ids}-mark-first`}>
+              <legend>של מי השרת</legend>
+              <label className="check">
+                <input
+                  ref={(element) => {
+                    kidChoice.current[server.url] = element;
+                  }}
+                  type="radio"
+                  name={`${ids}-mark`}
+                  checked={hers}
+                  onChange={() => choose(server.url, 'kid')}
+                />
+                <span>שלה</span>
+              </label>
+              <label className="check">
+                <input type="radio" name={`${ids}-mark`} checked={server.audience === 'parent'} onChange={() => choose(server.url, 'parent')} />
+                <span>של ההורים</span>
+              </label>
+            </fieldset>
+            {asking === server.url && (
+              <div
+                className="confirm"
+                role="group"
+                aria-labelledby={`${ids}-question`}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') answer(server.url, false);
+                }}
+              >
+                <p ref={question} id={`${ids}-question`} tabIndex={-1}>
+                  מה שהיא כותבת במצב "כלים" יכול להגיע לשרת הזה. לסמן אותו כשלה?
+                </p>
+                <div className="button-row">
+                  <button type="button" className="button" onClick={() => answer(server.url, true)}>
+                    לסמן כשלה
+                  </button>
+                  <button type="button" className="button" onClick={() => answer(server.url, false)}>
+                    ביטול
+                  </button>
+                </div>
+              </div>
+            )}
+            <div id={`${ids}-mark-note`}>
+              {hers ? (
+                <p className="hint" id={`${ids}-mark-first`}>
+                  מה שהיא שואלת במצב "כלים" יכול להגיע לשרת הזה.
+                </p>
+              ) : (
+                <ul className="hint server-notes">
+                  {server.audience === undefined && <li>השרת עוד לא סומן, ולכן הוא נחשב של ההורים.</li>}
+                  <li id={`${ids}-mark-first`}>רק שיחות של ההורים, בשימוש של הורה, מגיעות לשרת הזה.</li>
+                  <li>כל פתק שכלי קורא נשלח לספק של המודל, אף פעם לא בהצפנה מקצה לקצה (E2EE): קריאה עם כלים אף פעם לא מוצפנת כך. פתק הוא טקסט מבחוץ, כמו דף אינטרנט.</li>
+                  <li>מה שכלי קרא נשמר עם התשובה באייפון, נשלח שוב עם ההודעות הבאות באותה שיחה, ונכנס לגיבוי, שאינו מוצפן.</li>
+                  <li>כלי שכותב צריך רק להוסיף למקום אחד שההורה בודק (תיבת נכנסים), ולא לשנות או למחוק פתק. את זה השרת צריך לאכוף, לא האפליקציה, שלא יכולה לבדוק את זה. דף אינטרנט או תשובה של כלי יכולים לגרום למודל לכתוב שם.</li>
+                  <li>כדאי שלשרת כזה יהיה טוקן ארוך ואקראי, ושיגיע לתיקייה אחת בלבד.</li>
+                </ul>
+              )}
             </div>
             <div className="status" role="status">
               {loading?.state === 'loading' && <p>טוען את הכלים...</p>}

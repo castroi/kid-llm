@@ -23,6 +23,8 @@ import {
   toolsFor,
   callFor,
   missingForCall,
+  enabledTools,
+  isKidServer,
   type Settings,
 } from './settings';
 import type { ParentPick, ToolsPick } from '../core/chat';
@@ -104,11 +106,11 @@ describe("callFor: a parent's pick of model", () => {
 
   it("says what is missing for the pick's own provider", () => {
     const call = callFor('chat', parents, parentChat);
-    expect(missingForCall('chat', call, parents, '')).toBe('key');
-    expect(missingForCall('chat', call, parents, 'sk-ppq')).toBeNull();
-    expect(missingForCall('chat', callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'auto', search: 'off' } }), parents, 'sk-ppq')).toBe('model');
+    expect(missingForCall('chat', call, '')).toBe('key');
+    expect(missingForCall('chat', call, 'sk-ppq')).toBeNull();
+    expect(missingForCall('chat', callFor('chat', parents, { parentUse: true, pick: { provider: 'payperq', model: 'auto', search: 'off' } }), 'sk-ppq')).toBe('model');
     // Without a pick, as before.
-    expect(missingForCall('search', callFor('search', settings, {}), settings, 'sk')).toBe(missingFor('search', settings, 'sk'));
+    expect(missingForCall('search', callFor('search', settings, {}), 'sk')).toBe(missingFor('search', settings, 'sk'));
   });
 
   const geocode = { name: 'geocode', description: 'Finds a place', parameters: { type: 'object', properties: { q: { type: 'string' } } } };
@@ -118,7 +120,7 @@ describe("callFor: a parent's pick of model", () => {
     const toolsPick: ToolsPick = { provider: 'venice', model: 'glm', functionCalling: true };
     const call = callFor('tools', withTools, { parentUse: true, toolsPick, pick });
     expect(call).toEqual({ provider: 'venice', model: 'glm', search: 'off', fileModel: '', pictureLimit: 1, e2ee: false, zdr: false, picked: true, tools: [{ server: 'https://transit.foondy.uk/mcp', token: 'tok', spec: geocode }] });
-    expect(missingForCall('tools', call, withTools, 'sk')).toBeNull();
+    expect(missingForCall('tools', call, 'sk')).toBeNull();
     // Her use, or one of her chats: the parent area's model.
     expect(callFor('tools', { ...withTools, parentUse: undefined }, { parentUse: true, toolsPick })).toMatchObject({ model: 'tools-model', picked: false });
     expect(callFor('tools', withTools, { toolsPick })).toMatchObject({ model: 'tools-model', picked: false });
@@ -126,7 +128,7 @@ describe("callFor: a parent's pick of model", () => {
     expect(callFor('chat', withTools, { parentUse: true, toolsPick })).toMatchObject({ model: 'chat-model', picked: false, tools: [] });
     // No tool turned on: not set up.
     const none = callFor('tools', { ...withTools, toolServers: [{ ...withTools.toolServers![0], on: [] }] }, { parentUse: true, toolsPick });
-    expect(missingForCall('tools', none, withTools, 'sk')).toBe('model');
+    expect(missingForCall('tools', none, 'sk')).toBe('model');
     // A model that always searches is never called with tools, whatever a stored chat says; nor is a router.
     expect(callFor('tools', withTools, { parentUse: true, toolsPick: { provider: 'payperq', model: 'perplexity/sonar', functionCalling: true } }).model).toBe('');
     expect(callFor('tools', withTools, { parentUse: true, toolsPick: { provider: 'payperq', model: 'openrouter/auto', functionCalling: true } }).model).toBe('');
@@ -135,7 +137,7 @@ describe("callFor: a parent's pick of model", () => {
     expect(callFor('tools', withTools, { parentUse: true, toolsPick: { provider: 'venice', model: 'glm', functionCalling: true, zdr: true } }).zdr).toBe(false);
     // Picked for tools, whether or not the parent area set a tools model.
     const noToolsModel = { ...withTools, models: { ...withTools.models, tools: '' } };
-    expect(missingForCall('tools', callFor('tools', noToolsModel, { parentUse: true, toolsPick }), noToolsModel, 'sk')).toBeNull();
+    expect(missingForCall('tools', callFor('tools', noToolsModel, { parentUse: true, toolsPick }), 'sk')).toBeNull();
   });
 
   it("answers drawing with the drawing pick, only in a parent's own use and only from a provider that can draw", () => {
@@ -152,7 +154,7 @@ describe("callFor: a parent's pick of model", () => {
     expect(callFor('draw', parents, { parentUse: true, drawPick: { provider: 'venice', model: 'auto' } }).model).toBe('');
     // Picked for drawing, whether or not the parent area set a drawing model.
     const noDrawModel = { ...parents, models: { ...parents.models, draw: '' } };
-    expect(missingForCall('draw', callFor('draw', noDrawModel, { parentUse: true, drawPick }), noDrawModel, 'sk')).toBeNull();
+    expect(missingForCall('draw', callFor('draw', noDrawModel, { parentUse: true, drawPick }), 'sk')).toBeNull();
   });
 });
 
@@ -539,7 +541,7 @@ describe('tool servers', () => {
     ...DEFAULT_SETTINGS,
     models: { ...DEFAULT_SETTINGS.models, chat: 'tool-model' },
     functionCalling: ['tool-model'],
-    toolServers: [{ url: 'https://transit.foondy.uk/mcp', token: 'tok', tools: [geocode, directions], on: ['geocode'] }],
+    toolServers: [{ url: 'https://transit.foondy.uk/mcp', token: 'tok', tools: [geocode, directions], on: ['geocode'], audience: 'kid' }],
   };
 
   it('keep a server on the tools domain with its token, its cleaned tools and only listed tools on', () => {
@@ -573,17 +575,17 @@ describe('tool servers', () => {
 
   it('give a call only the tools that are on, and only for a model tagged as able to call tools', () => {
     expect(canCallTools('tool-model', WITH_TOOLS)).toBe(true);
-    expect(toolsFor('tool-model', WITH_TOOLS)).toEqual([{ server: 'https://transit.foondy.uk/mcp', token: 'tok', spec: geocode }]);
-    expect(toolsFor('other-model', WITH_TOOLS)).toEqual([]);
-    expect(toolsFor('', WITH_TOOLS)).toEqual([]);
+    expect(toolsFor('tool-model', WITH_TOOLS, 'kid')).toEqual([{ server: 'https://transit.foondy.uk/mcp', token: 'tok', spec: geocode }]);
+    expect(toolsFor('other-model', WITH_TOOLS, 'kid')).toEqual([]);
+    expect(toolsFor('', WITH_TOOLS, 'kid')).toEqual([]);
     expect(canCallTools('', WITH_TOOLS)).toBe(false);
-    expect(toolsFor('tool-model', { ...WITH_TOOLS, functionCalling: undefined })).toEqual([]);
+    expect(toolsFor('tool-model', { ...WITH_TOOLS, functionCalling: undefined }, 'kid')).toEqual([]);
   });
 
   it('give each tool name once, from the first server that has it on', () => {
     const second = { url: 'https://other.foondy.uk/mcp', tools: [geocode, directions], on: ['geocode', 'directions'] };
     const settings: Settings = { ...WITH_TOOLS, toolServers: [...(WITH_TOOLS.toolServers ?? []), second] };
-    expect(toolsFor('tool-model', settings)).toEqual([
+    expect(toolsFor('tool-model', settings, 'parent')).toEqual([
       { server: 'https://transit.foondy.uk/mcp', token: 'tok', spec: geocode },
       { server: 'https://other.foondy.uk/mcp', token: '', spec: directions },
     ]);
@@ -592,7 +594,7 @@ describe('tool servers', () => {
   it('offer at most 20 tools to one call', () => {
     const tools = Array.from({ length: 30 }, (_, i) => ({ name: `t${i}`, description: '', parameters: SCHEMA }));
     const settings: Settings = { ...WITH_TOOLS, toolServers: [{ url: 'https://many.foondy.uk/mcp', tools, on: tools.map((t) => t.name) }] };
-    expect(toolsFor('tool-model', settings)).toHaveLength(20);
+    expect(toolsFor('tool-model', settings, 'parent')).toHaveLength(20);
   });
 
   it('make the tools mode ready only with a tool-calling model and a tool that is on', () => {
@@ -607,5 +609,90 @@ describe('tool servers', () => {
 
   it('keep the tool-calling tags only for models that are chosen', () => {
     expect(sanitizeSettings({ ...WITH_TOOLS, functionCalling: ['tool-model', 'not-chosen', 'tool-model'] }).functionCalling).toEqual(['tool-model']);
+  });
+  describe('marked hers or a parent\'s own', () => {
+    const KID = 'https://transit.foondy.uk/mcp';
+    const PARENT = 'https://notes.foondy.uk/mcp';
+    const OTHER = 'https://other.foondy.uk/mcp';
+    const read = { name: 'read_note', description: 'Reads a note', parameters: SCHEMA };
+    const write = { name: 'add_to_inbox', description: 'Adds to the inbox', parameters: SCHEMA };
+    const MARKED: Settings = {
+      ...DEFAULT_SETTINGS,
+      models: { ...DEFAULT_SETTINGS.models, tools: 'tool-model' },
+      functionCalling: ['tool-model'],
+      parentUse: true,
+      toolServers: [
+        { url: KID, tools: [geocode], on: ['geocode'], audience: 'kid' },
+        { url: PARENT, token: 'notes-token', tools: [read], on: ['read_note'], audience: 'parent' },
+        { url: OTHER, tools: [write], on: ['add_to_inbox'] },
+      ],
+      skills: [
+        { id: 'notes', name: 'Notes', description: '', body: 'Use my notes.', servers: [PARENT] },
+        { id: 'kid-only', name: 'Hers', description: '', body: 'x', servers: [KID] },
+        { id: 'gone', name: 'Gone', description: '', body: 'x', servers: ['https://gone.foondy.uk/mcp'] },
+        { id: 'plain', name: 'Plain', description: '', body: 'x' },
+      ],
+    };
+    const names = (tools: { spec: { name: string } }[]) => tools.map((tool) => tool.spec.name);
+
+    it('count as hers only when marked exactly kid; anything else is no mark', () => {
+      const saved = sanitizeSettings({ toolServers: [{ url: KID, tools: [], audience: 'kid' }, { url: PARENT, tools: [], audience: 'parent' }, { url: OTHER, tools: [], audience: 'KID' }] }).toolServers ?? [];
+      expect(saved.map((server) => server.audience)).toEqual(['kid', 'parent', undefined]);
+      expect(saved.map(isKidServer)).toEqual([true, false, false]);
+      expect(sanitizeSettings({ toolServers: [{ url: KID, tools: [], audience: ['kid'] }] }).toolServers?.[0]).not.toHaveProperty('audience');
+    });
+
+    it('give her only tools on servers marked hers; a parent\'s own chat gets both marks', () => {
+      expect(names(enabledTools(MARKED, 'kid'))).toEqual(['geocode']);
+      expect(names(enabledTools(MARKED, 'parent'))).toEqual(['geocode', 'read_note', 'add_to_inbox']);
+      // A tool that is off is never offered, whoever the call is for.
+      const off: Settings = { ...MARKED, toolServers: MARKED.toolServers!.map((server) => ({ ...server, on: [] })) };
+      expect(enabledTools(off, 'parent')).toEqual([]);
+    });
+
+    it('narrow a parent\'s call to the skill\'s servers, only to a parent\'s own ones, and only to tools that are on', () => {
+      expect(names(enabledTools(MARKED, 'parent', [PARENT]))).toEqual(['read_note']);
+      expect(enabledTools(MARKED, 'parent', [PARENT])[0].token).toBe('notes-token');
+      // Her server, or an address the settings no longer hold, offers nothing.
+      expect(enabledTools(MARKED, 'parent', [KID])).toEqual([]);
+      expect(enabledTools(MARKED, 'parent', ['https://gone.foondy.uk/mcp'])).toEqual([]);
+      // An empty list narrows nothing; a skill never widens her call.
+      expect(names(enabledTools(MARKED, 'parent', []))).toEqual(['geocode', 'read_note', 'add_to_inbox']);
+      expect(names(enabledTools(MARKED, 'kid', [PARENT]))).toEqual(['geocode']);
+    });
+
+    it('callFor: her use and her chats get her servers only; a parent\'s own chat gets the skill\'s', () => {
+      expect(names(callFor('tools', { ...MARKED, parentUse: undefined }, { parentUse: true, skillId: 'notes' }).tools)).toEqual(['geocode']);
+      expect(names(callFor('tools', MARKED, {}).tools)).toEqual(['geocode']);
+      expect(names(callFor('tools', MARKED, { skillId: 'notes' }).tools)).toEqual(['geocode']);
+      expect(names(callFor('tools', MARKED, { parentUse: true }).tools)).toEqual(['geocode', 'read_note', 'add_to_inbox']);
+      expect(names(callFor('tools', MARKED, { parentUse: true, skillId: 'notes' }).tools)).toEqual(['read_note']);
+      expect(names(callFor('tools', MARKED, { parentUse: true, skillId: 'plain' }).tools)).toEqual(['geocode', 'read_note', 'add_to_inbox']);
+      expect(callFor('tools', MARKED, { parentUse: true, skillId: 'kid-only' }).tools).toEqual([]);
+      expect(callFor('tools', MARKED, { parentUse: true, skillId: 'gone' }).tools).toEqual([]);
+      // A skill the settings no longer hold narrows nothing.
+      expect(names(callFor('tools', MARKED, { parentUse: true, skillId: 'deleted' }).tools)).toEqual(['geocode', 'read_note', 'add_to_inbox']);
+      // Other modes carry no tools, with or without a skill.
+      expect(callFor('chat', { ...MARKED, models: { ...MARKED.models, chat: 'tool-model' } }, { parentUse: true, skillId: 'notes' }).tools).toEqual([]);
+      // The tools pick goes the same way.
+      const toolsPick: ToolsPick = { provider: 'venice', model: 'glm', functionCalling: true };
+      expect(names(callFor('tools', MARKED, { parentUse: true, toolsPick, skillId: 'notes' }).tools)).toEqual(['read_note']);
+      expect(missingForCall('tools', callFor('tools', MARKED, { parentUse: true, toolsPick, skillId: 'gone' }), 'sk')).toBe('model');
+    });
+
+    it('missingFor: her tools mode is not set up with only a parent\'s servers', () => {
+      const parentsOnly: Settings = { ...MARKED, parentUse: undefined, toolServers: MARKED.toolServers!.filter((server) => server.url !== KID) };
+      expect(missingFor('tools', parentsOnly, 'sk')).toBe('model');
+      expect(missingFor('tools', { ...MARKED, parentUse: undefined }, 'sk')).toBeNull();
+      expect(missingForCall('tools', callFor('tools', { ...parentsOnly, parentUse: true }, { parentUse: true }), 'sk')).toBeNull();
+      expect(missingForCall('tools', callFor('tools', parentsOnly, { parentUse: true }), 'sk')).toBe('model');
+    });
+
+    it('a skill keeps only tool-domain addresses, each once', () => {
+      const saved = sanitizeSettings({ skills: [{ id: 'a', name: 'A', body: 'b', servers: [PARENT, PARENT, 'https://evil.example.com/mcp', 3, OTHER] }] });
+      expect(saved.skills?.[0].servers).toEqual([PARENT, OTHER]);
+      expect(sanitizeSettings({ skills: [{ id: 'a', name: 'A', body: 'b', servers: ['nope'] }] }).skills?.[0]).not.toHaveProperty('servers');
+      expect(sanitizeSettings({ skills: [{ id: 'a', name: 'A', body: 'b', servers: 'x' }] }).skills?.[0]).not.toHaveProperty('servers');
+    });
   });
 });

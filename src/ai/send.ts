@@ -148,6 +148,18 @@ export interface ChatRequest {
    */
   tools?: EnabledTool[];
   toolTimeoutMs?: number;
+  /**
+   * Whether the app is still in the hands it was in when the answer started (src/app/useChat.ts).
+   * Asked before every request of the answer and before every tool call: once it says no, the
+   * answer ends as cancelled, with no tool called, so a phone handed over mid-answer calls nothing more.
+   */
+  stillSameHands?: () => boolean;
+  /**
+   * The tools the call may offer as the settings say now (src/app/useChat.ts): a tool the parent
+   * turned off, or whose server was marked otherwise, during the answer is not called. Absent =
+   * the tools the answer started with.
+   */
+  toolsNow?: () => readonly EnabledTool[];
   /** Called with each piece of the answer as it arrives, so she sees it being written. */
   onDelta: (text: string) => void;
   /** E2EE only: called once the enclave's attestation passed and the call leaves encrypted (providers.ts). Never for an ordinary call. */
@@ -238,6 +250,7 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   // Each pass asks the model once; with tools, at most MAX_TOOL_ROUNDS rounds run, and one more
   // pass gets the limit line. The tools stay offered on every pass, so the request stays valid.
   for (let pass = 0; ; pass++) {
+    sameHands(req);
     const result = await ask(conversation);
     if (result.finishReason === 'content_filter') throw new AiError('refused');
     text += result.text;
@@ -262,16 +275,28 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   }
 }
 
+/** The tool is still offered as the settings say now (`toolsNow`): the same name on the same server. */
+function stillOffered(req: ChatRequest, tool: EnabledTool): boolean {
+  return !req.toolsNow || req.toolsNow().some((now) => now.server === tool.server && now.spec.name === tool.spec.name);
+}
+
+/** Ends the answer as cancelled once the app changed hands (`stillSameHands`). */
+function sameHands(req: ChatRequest): void {
+  if (req.stillSameHands && !req.stillSameHands()) throw new AiError('cancelled', 'the app changed hands');
+}
+
 /**
  * Calls one tool the model asked for, and returns what the model gets back: the tool's answer,
  * or a fixed line when the call is refused (a tool that is not on, arguments that are not
- * what the tool takes: `limitArguments`) or fails. Only her "עצירה" ends the whole answer.
+ * what the tool takes: `limitArguments`) or fails. Only her "עצירה", or the app changing hands, ends the whole answer.
  */
 async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: Map<string, McpSession>, fetchFn: FetchLike, req: ChatRequest, problems: string[]): Promise<string> {
+  // Before anything else: a tool is never called for whoever holds the app now.
+  sameHands(req);
   // The model wrote this name: cleaned before the parent area shows it.
   const name = cleanText(call.name, 64);
   const tool = tools.find((t) => t.spec.name === call.name);
-  if (!tool) {
+  if (!tool || !stillOffered(req, tool)) {
     problems.push(`asked for a tool that is not on: ${name}`);
     return TOOL_REFUSED;
   }
@@ -293,7 +318,12 @@ async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: 
       sessions.set(tool.server, session);
     }
     const running = session;
-    const answer = await withDeadline(req.signal, req.toolTimeoutMs ?? TOOL_TIMEOUT_MS, (signal) => running.callTool(tool.spec.name, args, signal));
+    // Checked again once the session is open, right before the call goes out: opening it takes a round trip.
+    const beforeCall = () => {
+      sameHands(req);
+      if (!stillOffered(req, tool)) throw new AiError('bad-request', 'tool was turned off during the answer');
+    };
+    const answer = await withDeadline(req.signal, req.toolTimeoutMs ?? TOOL_TIMEOUT_MS, (signal) => running.callTool(tool.spec.name, args, signal, beforeCall));
     return answer.trim() === '' ? TOOL_EMPTY : answer;
   } catch (err) {
     if (err instanceof AiError && err.reason === 'cancelled') throw err;
