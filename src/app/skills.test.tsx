@@ -1,7 +1,7 @@
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import type { ChatResult } from '../ai/providers';
+import { AiError, type ChatResult } from '../ai/providers';
 import { sendChat, type ChatRequest } from '../ai/send';
 import { encodeChat, readBackup, backupHead } from '../core/backup';
 import { MAX_SKILL_NAME_CHARS, sanitizeChat, type Chat } from '../core/chat';
@@ -10,7 +10,7 @@ import { SKILL_GONE_MESSAGE } from '../ui/Composer';
 import { DEFAULT_SETTINGS, MAX_SKILLS, sanitizeSettings, instructionsFor, skillFor, type Settings, type Skill } from '../storage/settings';
 import { fakeParent } from '../test/fakeParent';
 import { memoryStore } from '../test/memoryStore';
-import { App } from './App';
+import { App, readSetup } from './App';
 import { useChat, type Services } from './useChat';
 
 /*
@@ -199,10 +199,13 @@ describe('the skill button and sheet', () => {
     render(<App services={phone.services} parent={fakeParent().parent} />);
     await user.click(screen.getByRole('button', { name: 'מיומנות' }));
     const sheet = screen.getByRole('dialog', { name: 'בחירת מיומנות' });
+    expect(document.querySelector('.screen-content')).toHaveAttribute('inert');
     expect(within(sheet).getByRole('button', { name: /בלי מיומנות/ })).toHaveAttribute('aria-pressed', 'true');
     expect(within(sheet).queryByText(/SKILL-BODY/)).not.toBeInTheDocument();
     await user.click(within(sheet).getByRole('button', { name: /Trip planner/ }));
     expect(screen.queryByRole('dialog', { name: 'בחירת מיומנות' })).not.toBeInTheDocument();
+    // Focus is back on the skill button, and the screen behind the sheet was inert while it was open.
+    expect(screen.getByRole('button', { name: 'מיומנות' })).toHaveFocus();
     const remove = screen.getByRole('button', { name: 'הסרת המיומנות Trip planner' });
     await user.click(remove);
     expect(screen.queryByRole('button', { name: /הסרת המיומנות/ })).not.toBeInTheDocument();
@@ -351,8 +354,80 @@ describe('the skills card in the parent area', () => {
     const user = userEvent.setup();
     const phone = await openArea({ ...DEFAULT_SETTINGS, models: { ...DEFAULT_SETTINGS.models }, skills: [TRIP] });
     expect(screen.getByLabelText('שם')).toHaveValue('Trip planner');
-    await user.click(screen.getByRole('button', { name: 'מחיקת המיומנות' }));
+    await user.click(screen.getByRole('button', { name: 'מחיקת מיומנות 1' }));
     await user.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.skills).toBeUndefined();
+  });
+});
+
+describe('a skill in the less common paths', () => {
+  function show(state: 'hidden' | 'visible') {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  }
+
+  /** The first call is cut as the app leaves the screen; every later one answers. */
+  function cutFirst(phone: ReturnType<typeof setUp>) {
+    let first = true;
+    phone.services.sendChat = async (request) => {
+      phone.requests.push(request);
+      if (first) {
+        first = false;
+        show('hidden');
+        throw new AiError('network');
+      }
+      request.onDelta('answer');
+      return { text: 'answer', finishReason: 'stop' };
+    };
+  }
+
+  it('asks again after a cut answer with the skill as the settings hold it then', async () => {
+    const phone = setUp(true);
+    cutFirst(phone);
+    const hook = renderHook(() => useChat(phone.services));
+    act(() => void hook.result.current.setSkill(TRIP.id));
+    act(() => void hook.result.current.send('plan'));
+    await waitFor(() => expect(phone.requests).toHaveLength(1));
+    phone.hands.settings = { ...phone.hands.settings, skills: [{ ...TRIP, body: 'CHANGED-BODY' }] };
+    show('visible');
+    await waitFor(() => expect(phone.requests).toHaveLength(2));
+    expect(phone.requests[1].skillPrompt).toBe('CHANGED-BODY');
+  });
+
+  it('never asks again once the app was handed to her, so no call of hers carries the skill', async () => {
+    const phone = setUp(true);
+    cutFirst(phone);
+    const hook = renderHook(() => useChat(phone.services));
+    act(() => void hook.result.current.setSkill(TRIP.id));
+    act(() => void hook.result.current.send('plan'));
+    await waitFor(() => expect(phone.requests).toHaveLength(1));
+    phone.hands.settings = { ...phone.hands.settings, parentUse: undefined };
+    show('visible');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(phone.requests).toHaveLength(1);
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  });
+
+  it('stays in memory in an incognito chat, and a save keeps it', async () => {
+    const { hook, store, requests } = hookOf(true);
+    act(() => void hook.result.current.startIncognitoChat());
+    act(() => void hook.result.current.setSkill(TRIP.id));
+    await sendText(hook, 'secret');
+    expect(requests[0].skillPrompt).toBe(TRIP.body);
+    expect(await store.list()).toHaveLength(0);
+    let saved = false;
+    await act(async () => {
+      saved = await hook.result.current.saveIncognito();
+    });
+    expect(saved).toBe(true);
+    expect((await store.get(hook.result.current.chat.id))?.skillId).toBe(TRIP.id);
+  });
+
+  it("gives the chat screen no skill's instructions, and in her use no skills at all", () => {
+    const parents = setUp(true);
+    const shown = readSetup(parents.services).settings.skills ?? [];
+    expect(shown.map((skill) => skill.name)).toEqual([TRIP.name, NOTES.name]);
+    expect(shown.every((skill) => skill.body === '')).toBe(true);
+    expect(readSetup(setUp(false).services).settings.skills).toBeUndefined();
   });
 });

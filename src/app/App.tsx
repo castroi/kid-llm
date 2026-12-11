@@ -35,7 +35,7 @@ const ANNOUNCE_AFTER_FOCUS_MS = 700;
 
 /** The chat screen: the opening with the modes, then the conversation, with the composer below. */
 /** What the screen needs to know about the setup: her name, which modes are ready and the model behind each, never the key itself. */
-function readSetup(services: Services) {
+export function readSetup(services: Services) {
   const settings = services.loadSettings();
   const apiKey = services.loadApiKey(settings.provider);
   const notSetUp = MODES.filter((m) => missingFor(m.id, settings, apiKey) !== null).map((m) => m.id);
@@ -219,6 +219,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // a pick can't change then, and the sheet must not look as if it did.
   if ((!canPickModel || writing) && pickingModel) setPickingModel(false);
   const modelButton = useRef<HTMLButtonElement>(null);
+  const skillButton = useRef<HTMLButtonElement>(null);
   // A parent's own chat in a parent's own use: the skill button, once a skill is written, and the attached skill's chip.
   const skills = parentChat ? (setup.settings.skills ?? []) : [];
   const attachedSkill = parentChat && chat.skillId ? (skillFor(setup.settings, chat)?.name ?? null) : undefined;
@@ -441,7 +442,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
       <p className="visually-hidden" role="status">
         {announcement}
       </p>
-      <div className="screen-content" inert={pickingMode || pickingModel || inHistory || (canCheckEnclave && checkingEnclave) || receiptOf !== null}>
+      <div className="screen-content" inert={pickingMode || pickingModel || pickingSkill || inHistory || (canCheckEnclave && checkingEnclave) || receiptOf !== null}>
       <header className="top-bar">
         <div className="top-bar-group">
           <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>
@@ -635,6 +636,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
         pictureLimit={call.pictureLimit}
         modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true) } : undefined}
         modelButtonRef={modelButton}
+        skillButtonRef={skillButton}
         skills={
           parentChat
             ? {
@@ -678,7 +680,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
         />
       )}
       {parentChat && pickingSkill && skills.length > 0 && (
-        <SkillSheet skills={skills} {...(chat.skillId ? { attached: chat.skillId } : {})} onPick={pickSkill} onClose={() => setPickingSkill(false)} />
+        <SkillSheet skills={skills} {...(chat.skillId ? { attached: chat.skillId } : {})} onPick={pickSkill} onClose={() => setPickingSkill(false)} returnTo={skillButton} />
       )}
       {inHistory && (
         <HistoryDrawer

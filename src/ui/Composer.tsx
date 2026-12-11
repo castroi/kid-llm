@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Ref } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Ref, type RefObject } from 'react';
 import { AttachmentError, limitFor, MAX_DOCUMENTS, withinLimits, type Attachment, type AttachmentProblem, type LimitProblem } from '../core/attachment';
 import { MAX_MESSAGE_CHARS, type SearchChoice } from '../core/chat';
 import { limitMessage, NO_MORE_FILES_MESSAGE, PREPARING_FILES_MESSAGE, pickMessage } from '../core/kidMessages';
@@ -52,6 +52,8 @@ export interface ComposerProps {
    * settings no longer hold it, absent when none is attached. Absent in her use and on her chats.
    */
   skills?: { canPick: boolean; attached?: string | null; onOpen: () => void; onRemove: () => void };
+  /** The skill button, for the skill sheet to send focus back to. */
+  skillButtonRef?: RefObject<HTMLButtonElement | null>;
 }
 
 /** On the chip of a skill the settings no longer hold. */
@@ -60,7 +62,7 @@ export const SKILL_GONE_MESSAGE = 'המיומנות נמחקה, ולא נשלח 
 const SEARCH_STATE: Record<SearchChoice, string> = { off: 'בלי חיפוש ברשת', auto: 'חיפוש ברשת: המודל מחליט', on: 'חיפוש ברשת: תמיד' };
 
 /** Where she writes. Enter makes a new line, as on any phone keyboard; the button sends. */
-export function Composer({ mode, model, writing, blocked, attach, pictureLimit = 1, onSend, onStop, onPickMode, onDraftChange, modelPicker, modelButtonRef, skills }: ComposerProps) {
+export function Composer({ mode, model, writing, blocked, attach, pictureLimit = 1, onSend, onStop, onPickMode, onDraftChange, modelPicker, modelButtonRef, skills, skillButtonRef }: ComposerProps) {
   const [text, setText] = useState('');
   const [items, setItems] = useState<readonly Item[]>([]);
   const [problem, setProblem] = useState('');
@@ -68,7 +70,9 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
   const picker = useRef<HTMLInputElement>(null);
   const attachButton = useRef<HTMLButtonElement>(null);
   const chips = useRef<HTMLUListElement>(null);
-  const skillButton = useRef<HTMLButtonElement>(null);
+  const ownSkillButton = useRef<HTMLButtonElement>(null);
+  const skillButton = skillButtonRef ?? ownSkillButton;
+  const modeButton = useRef<HTMLButtonElement>(null);
   // The files as they are now, for the work that makes picked files ready one after another.
   const current = useRef<readonly Item[]>([]);
   const nextId = useRef(0);
@@ -182,8 +186,9 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
   const skillShown = skills !== undefined && (skills.canPick || skills.attached !== undefined);
   const removeSkill = () => {
     skills?.onRemove();
-    // The chip goes: focus goes to the skill button, or to the message box when there is none.
-    (skillButton.current ?? box.current)?.focus();
+    // The chip goes: focus goes to the skill button, or to the mode button when there is none
+    // (never to the message box, which would bring up the iPhone's keyboard).
+    (skillButton.current ?? modeButton.current)?.focus();
   };
 
   return (
@@ -277,7 +282,7 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
       )}
       <div className="composer-row">
         <div className="composer-tools">
-          <button type="button" className="mode-chip" onClick={onPickMode} aria-haspopup="dialog">
+          <button ref={modeButton} type="button" className="mode-chip" onClick={onPickMode} aria-haspopup="dialog">
             <ModeIcon mode={mode} size={20} />
             <span>{modeName(mode)}</span>
             <ChevronDownIcon />

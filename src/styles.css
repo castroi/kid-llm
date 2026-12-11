@@ -800,6 +800,11 @@ input.visually-hidden {
   gap: 6px;
 }
 
+/* The files wrap beside the skill's chip, one by one, not as one block. */
+.composer-chips .attachment-chips {
+  display: contents;
+}
+
 .skill-button {
   display: inline-flex;
   flex: none;

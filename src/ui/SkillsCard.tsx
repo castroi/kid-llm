@@ -55,7 +55,7 @@ export function SkillsCard({ skills, onChange, newId = () => crypto.randomUUID()
           <label htmlFor={`skill-body-${skill.id}`}>ההנחיות</label>
           <textarea id={`skill-body-${skill.id}`} className="input" rows={5} dir="auto" maxLength={MAX_SKILL_BODY_CHARS} value={skill.body} onChange={(event) => edit(skill.id, { body: event.target.value })} />
           <div className="button-row">
-            <button type="button" className="button danger" onClick={() => remove(skill.id)}>
+            <button type="button" className="button danger" aria-label={`מחיקת מיומנות ${index + 1}`} onClick={() => remove(skill.id)}>
               מחיקת המיומנות
             </button>
           </div>
