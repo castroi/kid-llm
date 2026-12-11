@@ -72,7 +72,7 @@ async function send(request: Partial<ChatRequest>, options: { webSearch?: boolea
 /** What is stored on the phone (as it is, unchecked) becomes a call, the way the app makes one. */
 function fromPhone(stored: unknown, options: { webSearch?: boolean; withFile?: boolean } = {}): Promise<Sent> {
   const settings = loadSettings(memory({ [SETTINGS_KEY]: JSON.stringify(stored) }));
-  return send(instructionsFor(settings), options);
+  return send(instructionsFor(settings, {}), options);
 }
 
 const BOTH = { provider: 'venice', models: { chat: 'some-model' }, systemPrompt: KID, parentSystemPrompt: ADULT };
@@ -224,37 +224,37 @@ describe('instructionsFor', () => {
   const base: Settings = { ...hersOnly, parentSystemPrompt: ADULT };
 
   it("gives a child's call her text and nothing of a parent's", () => {
-    expect(instructionsFor(base)).toEqual({ systemPrompt: KID });
-    expect(JSON.stringify(instructionsFor(base))).not.toContain(ADULT_MARK);
+    expect(instructionsFor(base, {})).toEqual({ systemPrompt: KID });
+    expect(JSON.stringify(instructionsFor(base, {}))).not.toContain(ADULT_MARK);
   });
 
   it("gives a parent's own use the parent's text, the mark that leaves the child baseline out, and nothing of hers", () => {
-    expect(instructionsFor({ ...base, parentUse: true })).toEqual({ kidUse: false, systemPrompt: '', parentSystemPrompt: ADULT });
-    expect(JSON.stringify(instructionsFor({ ...base, parentUse: true }))).not.toContain(KID_MARK);
+    expect(instructionsFor({ ...base, parentUse: true }, {})).toEqual({ kidUse: false, systemPrompt: '', parentSystemPrompt: ADULT });
+    expect(JSON.stringify(instructionsFor({ ...base, parentUse: true }, {}))).not.toContain(KID_MARK);
   });
 
   it('gives an empty text, not the other one, when nothing was written for that side', () => {
-    expect(instructionsFor({ ...base, systemPrompt: '' })).toEqual({ systemPrompt: '' });
-    expect(instructionsFor({ ...hersOnly, parentUse: true })).toEqual({ kidUse: false, systemPrompt: '', parentSystemPrompt: '' });
+    expect(instructionsFor({ ...base, systemPrompt: '' }, {})).toEqual({ systemPrompt: '' });
+    expect(instructionsFor({ ...hersOnly, parentUse: true }, {})).toEqual({ kidUse: false, systemPrompt: '', parentSystemPrompt: '' });
   });
 
   it("counts settings that were never checked as a child's unless `parentUse` is exactly true", () => {
     for (const parentUse of NOT_A_PARENT) {
-      const given = instructionsFor({ ...base, parentUse } as unknown as Settings);
+      const given = instructionsFor({ ...base, parentUse } as unknown as Settings, {});
       expect(given, JSON.stringify(parentUse)).toEqual({ systemPrompt: KID });
     }
   });
 
   it('gives no text at all for a field that does not hold text', () => {
-    expect(instructionsFor({ ...base, systemPrompt: { text: ADULT } } as unknown as Settings)).toEqual({ systemPrompt: '' });
-    expect(instructionsFor({ ...base, parentUse: true, parentSystemPrompt: [KID] } as unknown as Settings)).toEqual({ kidUse: false, systemPrompt: '', parentSystemPrompt: '' });
+    expect(instructionsFor({ ...base, systemPrompt: { text: ADULT } } as unknown as Settings, {})).toEqual({ systemPrompt: '' });
+    expect(instructionsFor({ ...base, parentUse: true, parentSystemPrompt: [KID] } as unknown as Settings, {})).toEqual({ kidUse: false, systemPrompt: '', parentSystemPrompt: '' });
   });
 
   it('never gives both texts at once, for any mix of what is saved', () => {
     for (const parentUse of [true, ...NOT_A_PARENT]) {
       for (const systemPrompt of [KID, '']) {
         for (const parentSystemPrompt of [ADULT, '', undefined]) {
-          const given = JSON.stringify(instructionsFor({ ...base, systemPrompt, parentSystemPrompt, parentUse } as unknown as Settings));
+          const given = JSON.stringify(instructionsFor({ ...base, systemPrompt, parentSystemPrompt, parentUse } as unknown as Settings, {}));
           const parent = parentUse === true;
           expect(given.includes(KID_MARK)).toBe(!parent && systemPrompt === KID);
           expect(given.includes(ADULT_MARK)).toBe(parent && parentSystemPrompt === ADULT);

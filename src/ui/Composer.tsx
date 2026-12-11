@@ -46,12 +46,21 @@ export interface ComposerProps {
   modelPicker?: { search: SearchChoice; onOpen: () => void };
   /** The model button, for the picker to send focus back to. Apart from `modelPicker`: a ref is not render data. */
   modelButtonRef?: Ref<HTMLButtonElement>;
+  /**
+   * A parent's own chat only: the skill button (`canPick`: at least one skill is written) and the
+   * attached skill's chip, on the row of file chips. `attached`: the skill's name, null when the
+   * settings no longer hold it, absent when none is attached. Absent in her use and on her chats.
+   */
+  skills?: { canPick: boolean; attached?: string | null; onOpen: () => void; onRemove: () => void };
 }
+
+/** On the chip of a skill the settings no longer hold. */
+export const SKILL_GONE_MESSAGE = 'המיומנות נמחקה, ולא נשלח איתה דבר';
 
 const SEARCH_STATE: Record<SearchChoice, string> = { off: 'בלי חיפוש ברשת', auto: 'חיפוש ברשת: המודל מחליט', on: 'חיפוש ברשת: תמיד' };
 
 /** Where she writes. Enter makes a new line, as on any phone keyboard; the button sends. */
-export function Composer({ mode, model, writing, blocked, attach, pictureLimit = 1, onSend, onStop, onPickMode, onDraftChange, modelPicker, modelButtonRef }: ComposerProps) {
+export function Composer({ mode, model, writing, blocked, attach, pictureLimit = 1, onSend, onStop, onPickMode, onDraftChange, modelPicker, modelButtonRef, skills }: ComposerProps) {
   const [text, setText] = useState('');
   const [items, setItems] = useState<readonly Item[]>([]);
   const [problem, setProblem] = useState('');
@@ -59,6 +68,7 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
   const picker = useRef<HTMLInputElement>(null);
   const attachButton = useRef<HTMLButtonElement>(null);
   const chips = useRef<HTMLUListElement>(null);
+  const skillButton = useRef<HTMLButtonElement>(null);
   // The files as they are now, for the work that makes picked files ready one after another.
   const current = useRef<readonly Item[]>([]);
   const nextId = useRef(0);
@@ -169,42 +179,82 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
     picker.current?.click();
   };
 
+  const skillShown = skills !== undefined && (skills.canPick || skills.attached !== undefined);
+  const removeSkill = () => {
+    skills?.onRemove();
+    // The chip goes: focus goes to the skill button, or to the message box when there is none.
+    (skillButton.current ?? box.current)?.focus();
+  };
+
   return (
     <form className="composer" onSubmit={submit}>
-      {shown.length > 0 && (
-        <ul ref={chips} className="attachment-chips" aria-label="הקבצים שצירפתי">
-          {shown.map((item, index) => {
-            const number = index + 1;
-            const { attachment } = item;
-            return (
-              <li key={item.id} className={attachment?.kind === 'image' ? 'attachment-chip picture' : 'attachment-chip'}>
-                <span className="attachment-number" aria-hidden="true">
-                  {number}
+      {/* One row for the skill and the files: the skill button first, then the skill's chip, then the files. */}
+      {(skillShown || shown.length > 0) && (
+        <div className="composer-chips">
+          {skillShown && skills.canPick && (
+            // Not while an answer is being written: the skill it started with is the one it is saved with.
+            <button ref={skillButton} type="button" className="skill-button" aria-haspopup="dialog" disabled={writing} onClick={skills.onOpen}>
+              <span>מיומנות</span>
+              <ChevronDownIcon />
+            </button>
+          )}
+          {skillShown && skills.attached !== undefined && (
+            <div className="skill-chip">
+              {skills.attached === null ? (
+                <span className="skill-chip-name">{SKILL_GONE_MESSAGE}</span>
+              ) : (
+                <span className="skill-chip-name">
+                  <span className="visually-hidden">מיומנות: </span>
+                  <bdi dir="auto">{skills.attached}</bdi>
                 </span>
-                {attachment === null ? (
-                  <span className="attachment-waiting">
-                    <span className="spinner" aria-hidden="true" />
-                    <span className="visually-hidden">קובץ {number}: מכינה</span>
-                  </span>
-                ) : attachment.kind === 'image' ? (
-                  <>
-                    <BlobImage bytes={attachment.bytes} type="image/jpeg" className="attachment-thumb" alt="" />
-                    <span className="visually-hidden">{fileLabel(attachment, number)}</span>
-                  </>
-                ) : (
-                  <>
-                    <FileIcon />
-                    <span className="visually-hidden">קובץ {number}: </span>
-                    <FileName attachment={attachment} />
-                  </>
-                )}
-                <button type="button" className="icon-button" aria-label={`הסרת קובץ ${number}`} data-remove={item.id} onClick={() => remove(item.id)}>
-                  <CloseIcon />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+              )}
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={skills.attached === null ? 'הסרת המיומנות שנמחקה' : `הסרת המיומנות ${skills.attached}`}
+                disabled={writing}
+                onClick={removeSkill}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+          )}
+          {shown.length > 0 && (
+            <ul ref={chips} className="attachment-chips" aria-label="הקבצים שצירפתי">
+              {shown.map((item, index) => {
+                const number = index + 1;
+                const { attachment } = item;
+                return (
+                  <li key={item.id} className={attachment?.kind === 'image' ? 'attachment-chip picture' : 'attachment-chip'}>
+                    <span className="attachment-number" aria-hidden="true">
+                      {number}
+                    </span>
+                    {attachment === null ? (
+                      <span className="attachment-waiting">
+                        <span className="spinner" aria-hidden="true" />
+                        <span className="visually-hidden">קובץ {number}: מכינה</span>
+                      </span>
+                    ) : attachment.kind === 'image' ? (
+                      <>
+                        <BlobImage bytes={attachment.bytes} type="image/jpeg" className="attachment-thumb" alt="" />
+                        <span className="visually-hidden">{fileLabel(attachment, number)}</span>
+                      </>
+                    ) : (
+                      <>
+                        <FileIcon />
+                        <span className="visually-hidden">קובץ {number}: </span>
+                        <FileName attachment={attachment} />
+                      </>
+                    )}
+                    <button type="button" className="icon-button" aria-label={`הסרת קובץ ${number}`} data-remove={item.id} onClick={() => remove(item.id)}>
+                      <CloseIcon />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       )}
       <label htmlFor="message" className="visually-hidden">
         הודעה

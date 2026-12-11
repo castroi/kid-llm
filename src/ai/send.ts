@@ -110,6 +110,11 @@ export interface ChatRequest {
   /** What the parent wrote for a parent's own use; may be empty or missing. Sent only when `kidUse` is false: never for a child. */
   parentSystemPrompt?: string;
   /**
+   * The skill attached to a parent's own chat (src/storage/settings.ts `instructionsFor`); may be
+   * missing. Sent after `parentSystemPrompt`, and only when `kidUse` is false: never for a child.
+   */
+  skillPrompt?: string;
+  /**
    * False only when a parent switched the app to their own use in the parent area: the
    * child baseline is then left out. Anything else, also when it is missing, means a child.
    */
@@ -195,7 +200,8 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   // One switch picks the built-in lines and the written ones, so a child's call can't carry
   // what was written for a parent, and a parent's can't carry what was written for her.
   const kidUse = req.kidUse !== false;
-  const written = kidUse ? req.systemPrompt : (req.parentSystemPrompt ?? '');
+  // A skill is a parent's, like what was written for a parent: left out here for a child, whatever the caller gave.
+  const written = kidUse ? req.systemPrompt : [req.parentSystemPrompt ?? '', req.skillPrompt ?? ''].map((part) => part.trim()).filter((part) => part !== '').join('\n\n');
   const systemPrompt = systemPromptFor(written, searching, withFile, kidUse, req.now ?? new Date(), withTools);
   const fetchFn = req.fetch ?? defaultFetch;
   const ask = (conversation: ChatMessage[]) => {

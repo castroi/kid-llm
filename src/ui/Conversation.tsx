@@ -98,6 +98,17 @@ function ModelName({ model }: { model?: string }) {
   );
 }
 
+/** After the model's name, on an answer in a parent's own chat written with a skill. A label only. */
+function SkillName({ name }: { name?: string }) {
+  if (!name) return null;
+  return (
+    <>
+      {' · מיומנות: '}
+      <bdi dir="auto">{name}</bdi>
+    </>
+  );
+}
+
 /**
  * After the model's name, on an answer that came encrypted after the app checked the enclave
  * itself: "מוצפן" for Venice's E2EE (to the model's own enclave), "מוצפן עד PayPerQ" for an
@@ -136,6 +147,7 @@ function Answer({ message, writing, last, onRetry, copyText, links, onReceipt }:
         <p className="answer-meta">
           {modeName(message.mode)}
           <ModelName model={message.model} />
+          <SkillName name={message.skillName} />
           <EncryptedMark message={message} /> · {message.mode === 'draw' ? 'זה לוקח כמה שניות' : 'כותבת עכשיו'}
         </p>
       ) : (
@@ -157,6 +169,7 @@ function Answer({ message, writing, last, onRetry, copyText, links, onReceipt }:
           <span className="answer-meta">
             {modeName(message.mode)}
             <ModelName model={message.model} />
+            <SkillName name={message.skillName} />
             <ToolNames message={message} />
             <EncryptedMark message={message} /> · <bdi dir="ltr">{clock.format(message.at)}</bdi>
             {message.state === 'stopped' && ' · עצרת כאן'}

@@ -2,7 +2,7 @@ import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, isModelId, isRouterModel, looksUncensored, MAX_LISTED_IMAGES, mayBeOpus48 } from '../ai/models';
 import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
 import { MAX_PICTURES } from '../core/attachment';
-import { canSearchAuto, type Chat, type SearchChoice } from '../core/chat';
+import { canSearchAuto, isSkillId, MAX_SKILL_NAME_CHARS, skillNameOf, type Chat, type SearchChoice } from '../core/chat';
 import { MODES, type ModeId } from '../core/modes';
 import { cut } from '../core/text';
 import { LAST_PICKS_KEY } from './lastPicks';
@@ -17,6 +17,22 @@ export interface ToolServer {
   tools: ToolSpec[];
   /** The names of the tools the parent turned on; a new tool starts off. */
   on: string[];
+}
+
+/**
+ * A skill a parent wrote: instructions attached to one of their own chats (`skillId` on the chat),
+ * sent with its calls after what the parent wrote for a parent, and only in a parent's own use
+ * (`instructionsFor`). A setting: never in a chat's text or a backup.
+ */
+export interface Skill {
+  /** Made by the parent area (`crypto.randomUUID`); what a chat keeps. */
+  id: string;
+  /** One line, at most `MAX_SKILL_NAME_CHARS`; never empty. */
+  name: string;
+  /** One line, at most `MAX_SKILL_DESCRIPTION_CHARS`; may be empty. */
+  description: string;
+  /** The instructions, at most `MAX_SKILL_BODY_CHARS`; never empty. */
+  body: string;
 }
 
 /**
@@ -89,6 +105,8 @@ export interface Settings {
   functionCalling?: string[];
   /** The tool servers the parent added, at most `MAX_TOOL_SERVERS`. Absent = none. */
   toolServers?: ToolServer[];
+  /** The skills a parent wrote, at most `MAX_SKILLS`. Absent = none. */
+  skills?: Skill[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -106,6 +124,11 @@ export const MAX_SYSTEM_PROMPT_CHARS = 4_000;
 export const MAX_NAME_CHARS = 30;
 export const MAX_MODEL_CHARS = 200;
 export const MAX_DAILY_LIMIT = 1_000;
+export const MAX_SKILLS = 20;
+export { MAX_SKILL_NAME_CHARS };
+export const MAX_SKILL_DESCRIPTION_CHARS = 120;
+/** A skill's instructions, counted apart from the system prompt: the owner chose no cap for the two together. */
+export const MAX_SKILL_BODY_CHARS = 4_000;
 
 type KeyValue = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -134,6 +157,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   const calling = marks(value.functionCalling);
   const functionCalling = [...chosen].filter((model) => calling.includes(model));
   const toolServers = sanitizeToolServers(value.toolServers);
+  const skills = sanitizeSkills(value.skills);
   const images = value.fileModelImages;
   const fileModelImages = fileModel && typeof images === 'number' && Number.isInteger(images) && images >= 1 ? Math.min(images, MAX_LISTED_IMAGES) : undefined;
   // Read from its own field only: what was written for her is never taken for a parent's, or the other way round.
@@ -154,7 +178,25 @@ export function sanitizeSettings(raw: unknown): Settings {
     ...(zdr.length > 0 ? { zdr } : {}),
     ...(functionCalling.length > 0 ? { functionCalling } : {}),
     ...(toolServers.length > 0 ? { toolServers } : {}),
+    ...(skills.length > 0 ? { skills } : {}),
   };
+}
+
+/** Skills as they may be used: each id once and as the parent area makes it, with a name and instructions, texts cut. */
+function sanitizeSkills(raw: unknown): Skill[] {
+  const skills: Skill[] = [];
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    if (skills.length >= MAX_SKILLS) break;
+    if (!entry || typeof entry !== 'object') continue;
+    const value = entry as Record<string, unknown>;
+    if (!isSkillId(value.id) || skills.some((skill) => skill.id === value.id)) continue;
+    const name = skillNameOf(value.name);
+    const body = text(value.body, MAX_SKILL_BODY_CHARS);
+    if (name === '' || body.trim() === '') continue;
+    const description = typeof value.description === 'string' ? cut(value.description.replace(/\s+/g, ' ').trim(), MAX_SKILL_DESCRIPTION_CHARS).trim() : '';
+    skills.push({ id: value.id, name, description, body });
+  }
+  return skills;
 }
 
 /** A token as it may be sent in a header: printable ASCII only, of a sane length; '' otherwise. */
@@ -315,18 +357,35 @@ export function pictureLimitFor(settings: Settings): number {
 }
 
 /** The written instructions of a chat call, as `sendChat` takes them (src/ai/send.ts). */
-export type Instructions = { systemPrompt: string } | { kidUse: false; systemPrompt: ''; parentSystemPrompt: string };
+export type Instructions = { systemPrompt: string } | { kidUse: false; systemPrompt: ''; parentSystemPrompt: string; skillPrompt?: string };
 
 /**
- * What the parent wrote, for whoever holds the app now. Every chat call takes its written
- * instructions from here, so the two texts can't be mixed: for a child, only what was written
- * for her; in a parent's own use (saved as exactly `true`), only what was written for a
- * parent, together with the mark that leaves the child baseline out. An empty text is sent
- * as empty: the other one never fills in for it.
+ * The skill attached to a chat, as the settings hold it now: only in a parent's own use and on a
+ * parent's own chat, and only while the settings still hold its id. Otherwise none, whatever the
+ * chat holds.
  */
-export function instructionsFor(settings: Settings): Instructions {
+export function skillFor(settings: Settings, chat: Pick<Chat, 'parentUse' | 'skillId'>): Skill | undefined {
+  if (settings.parentUse !== true || chat.parentUse !== true || !isSkillId(chat.skillId)) return undefined;
+  return (Array.isArray(settings.skills) ? settings.skills : []).find((skill) => skill.id === chat.skillId);
+}
+
+/**
+ * What the parent wrote, for whoever holds the app now and the chat the call is for. Every chat
+ * call takes its written instructions from here, so the texts can't be mixed: for a child, only
+ * what was written for her; in a parent's own use (saved as exactly `true`), only what was written
+ * for a parent, with the skill attached to the chat when it is a parent's own (`skillFor`),
+ * together with the mark that leaves the child baseline out. An empty text is sent as empty: the
+ * other one never fills in for it.
+ */
+export function instructionsFor(settings: Settings, chat: Pick<Chat, 'parentUse' | 'skillId'>): Instructions {
   if (settings.parentUse !== true) return { systemPrompt: typeof settings.systemPrompt === 'string' ? settings.systemPrompt : '' };
-  return { kidUse: false, systemPrompt: '', parentSystemPrompt: typeof settings.parentSystemPrompt === 'string' ? settings.parentSystemPrompt : '' };
+  const skill = skillFor(settings, chat);
+  return {
+    kidUse: false,
+    systemPrompt: '',
+    parentSystemPrompt: typeof settings.parentSystemPrompt === 'string' ? settings.parentSystemPrompt : '',
+    ...(skill && typeof skill.body === 'string' ? { skillPrompt: skill.body } : {}),
+  };
 }
 
 /**

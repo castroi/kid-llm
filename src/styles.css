@@ -792,6 +792,58 @@ input.visually-hidden {
   color: var(--muted);
 }
 
+/* One row above the message box for a parent's skill and the files: the skill button, the skill's chip, then the files. */
+.composer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.skill-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+  padding: 0 12px;
+  font-size: 16px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.skill-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 48px;
+  padding-inline-start: 10px;
+  font-size: 15px;
+  background: var(--accent-tint);
+  border-radius: 14px;
+}
+
+.skill-chip-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.skill-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.skill-fields legend {
+  padding: 0;
+  font-weight: 500;
+}
+
 /* The files waiting to be sent with the message: they wrap onto a second line rather than scroll out of sight. */
 .attachment-chips {
   display: flex;
