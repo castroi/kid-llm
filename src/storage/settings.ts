@@ -17,6 +17,20 @@ export interface ToolServer {
   tools: ToolSpec[];
   /** The names of the tools the parent turned on; a new tool starts off. */
   on: string[];
+  /**
+   * Whose server it is: `kid` = hers (her tools mode may use it), `parent` = a parent's own (only a
+   * parent's own chats in a parent's own use reach it). Absent = not marked yet, which counts as a
+   * parent's own (`isKidServer`): only what the parent marked hers ever reaches her.
+   */
+  audience?: ToolAudience;
+}
+
+/** Who a tool server is for, and who a call is for (`enabledTools`). */
+export type ToolAudience = 'kid' | 'parent';
+
+/** A server counts as hers only when it is marked exactly `kid`. */
+export function isKidServer(server: Pick<ToolServer, 'audience'>): boolean {
+  return server.audience === 'kid';
 }
 
 /**
@@ -33,6 +47,12 @@ export interface Skill {
   description: string;
   /** The instructions, at most `MAX_SKILL_BODY_CHARS`; never empty. */
   body: string;
+  /**
+   * The addresses of a parent's own tool servers the skill uses: in the tools mode, the call then
+   * offers only tools that are on, on these servers (`enabledTools`). Absent or empty = it narrows
+   * nothing. An address that is not a parent's server now offers nothing.
+   */
+  servers?: string[];
 }
 
 /**
@@ -194,7 +214,12 @@ function sanitizeSkills(raw: unknown): Skill[] {
     const body = text(value.body, MAX_SKILL_BODY_CHARS);
     if (name === '' || body.trim() === '') continue;
     const description = typeof value.description === 'string' ? cut(value.description.replace(/\s+/g, ' ').trim(), MAX_SKILL_DESCRIPTION_CHARS).trim() : '';
-    skills.push({ id: value.id, name, description, body });
+    const servers: string[] = [];
+    for (const address of Array.isArray(value.servers) ? value.servers : []) {
+      const url = toolServerUrl(address);
+      if (url && !servers.includes(url) && servers.length < MAX_TOOL_SERVERS) servers.push(url);
+    }
+    skills.push({ id: value.id, name, description, body, ...(servers.length > 0 ? { servers } : {}) });
   }
   return skills;
 }
@@ -218,7 +243,9 @@ function sanitizeToolServers(raw: unknown): ToolServer[] {
     const names = new Set(tools.map((tool) => tool.name));
     const on = Array.isArray(value.on) ? [...new Set(value.on.filter((name): name is string => typeof name === 'string' && names.has(name)))] : [];
     const token = cleanToken(value.token);
-    servers.push({ url, ...(token ? { token } : {}), tools, on });
+    // Only the two exact marks are kept; anything else is no mark, which counts as a parent's own.
+    const audience = value.audience === 'kid' || value.audience === 'parent' ? value.audience : undefined;
+    servers.push({ url, ...(token ? { token } : {}), tools, on, ...(audience ? { audience } : {}) });
   }
   return servers;
 }
@@ -289,23 +316,31 @@ export function canCallTools(model: string, settings: Settings): boolean {
 }
 
 /**
- * The tools a call to `model` may offer: those the parent turned on, each with its server and
- * token, each name once (the first server wins), at most `MAX_TOOLS_OFFERED` and
- * `MAX_TOOLS_OFFERED_CHARS` of definitions, in the order of the servers. None when the model
- * can't call tools.
+ * The tools a call to `model` may offer, as `enabledTools` gives them for whom the call is for.
+ * None when the model can't call tools.
  */
-export function toolsFor(model: string, settings: Settings): EnabledTool[] {
-  return canCallTools(model, settings) ? enabledTools(settings) : [];
+export function toolsFor(model: string, settings: Settings, audience: ToolAudience, onlyServers?: readonly string[]): EnabledTool[] {
+  return canCallTools(model, settings) ? enabledTools(settings, audience, onlyServers) : [];
 }
 
 /**
- * The tools the parent turned on, as `toolsFor` gives them, whatever the model: for a parent's
- * pick, whose ability to call tools comes from the provider's list saved with the pick.
+ * The tools the parent turned on that a call for `audience` may offer, whatever the model (a
+ * parent's pick takes its ability to call tools from the provider's list saved with the pick):
+ * for her (`kid`: her use, and her chats in a parent's own use) only those on servers marked hers;
+ * for a parent's own chat in a parent's own use (`parent`), those on servers of either mark. A
+ * skill's servers (`onlyServers`, not empty) narrow a parent's call to those of a parent's own
+ * servers; an address that is not one offers nothing. Each with its server and token, each name
+ * once (the first server wins), at most `MAX_TOOLS_OFFERED` and `MAX_TOOLS_OFFERED_CHARS` of
+ * definitions, in the order of the servers.
  */
-export function enabledTools(settings: Settings): EnabledTool[] {
+export function enabledTools(settings: Settings, audience: ToolAudience, onlyServers?: readonly string[]): EnabledTool[] {
+  const narrowed = audience === 'parent' && onlyServers !== undefined && onlyServers.length > 0;
+  const servers = (settings.toolServers ?? []).filter((server) =>
+    audience === 'kid' ? isKidServer(server) : !narrowed || (!isKidServer(server) && onlyServers.includes(server.url)),
+  );
   const tools: EnabledTool[] = [];
   let size = 0;
-  for (const server of settings.toolServers ?? []) {
+  for (const server of servers) {
     for (const spec of server.tools) {
       if (!server.on.includes(spec.name) || tools.some((tool) => tool.spec.name === spec.name)) continue;
       const length = JSON.stringify(spec).length;
@@ -440,9 +475,13 @@ export interface Call {
  * left to the model (so a parent's "off" means off). An uncensored model may answer, since only
  * a parent's own use gets here.
  */
-export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'parentUse' | 'pick' | 'drawPick' | 'toolsPick'>): Call {
+export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'parentUse' | 'pick' | 'drawPick' | 'toolsPick' | 'skillId'>): Call {
   const group = pickGroupOf(mode);
   const parentChat = settings.parentUse === true && chat.parentUse === true;
+  // Whom the tools mode's tools are for: a parent's servers only on a parent's own chat in a
+  // parent's own use, narrowed to the servers of the chat's skill when it names any.
+  const audience: ToolAudience = parentChat ? 'parent' : 'kid';
+  const skillServers = parentChat ? skillFor(settings, chat)?.servers : undefined;
   const pick = parentChat && group === 'text' ? chat.pick : undefined;
   const drawPick = parentChat && group === 'draw' ? chat.drawPick : undefined;
   const toolsPick = parentChat && group === 'tools' ? chat.toolsPick : undefined;
@@ -465,7 +504,7 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
       zdr: model !== '' && toolsPick.zdr === true && toolsPick.provider === 'payperq',
       picked: true,
       // By the provider's tag saved with the pick; which tools are on is the parent area's.
-      tools: model !== '' && toolsPick.functionCalling === true ? enabledTools(settings) : [],
+      tools: model !== '' && toolsPick.functionCalling === true ? enabledTools(settings, audience, skillServers) : [],
     };
   }
   if (!pick) {
@@ -479,7 +518,7 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
       e2ee: isE2ee(model, settings),
       zdr: isZdr(model, settings),
       picked: false,
-      tools: mode === 'tools' ? toolsFor(model, settings) : [],
+      tools: mode === 'tools' ? toolsFor(model, settings, audience, skillServers) : [],
     };
   }
   // The search mode searches, whatever the pick says; elsewhere the pick decides, as far as its provider can.
@@ -508,21 +547,21 @@ export function callFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'pare
 }
 
 /** Why a message in `mode` can't be sent in this chat yet; null when it is ready. `apiKey` is the key of the call's provider. */
-export function missingForCall(mode: ModeId, call: Call, settings: Settings, apiKey: string): 'key' | 'model' | null {
-  if (!call.picked) return missingFor(mode, settings, apiKey);
+export function missingForCall(mode: ModeId, call: Call, apiKey: string): 'key' | 'model' | null {
   if (!apiKey) return 'key';
   if (!call.model) return 'model';
-  // The tools mode needs at least one tool the parent turned on.
+  // The tools mode needs at least one tool the parent turned on that this call may offer
+  // (a model that can call tools, a server of the right mark, the skill's servers).
   return mode === 'tools' && call.tools.length === 0 ? 'model' : null;
 }
 
-/** Why she can't chat in a mode yet, for the "ask a parent" screen; null when it is ready. */
+/** Why she can't chat in a mode yet (her tools: servers marked hers only), for the "ask a parent" screen; null when it is ready. */
 export function missingFor(mode: ModeId, settings: Settings, apiKey: string): 'key' | 'model' | null {
   if (!apiKey) return 'key';
   const model = modelFor(mode, settings);
   if (!model) return 'model';
   // The tools mode needs a model that can call tools, and at least one tool the parent turned on.
-  if (mode === 'tools' && toolsFor(model, settings).length === 0) return 'model';
+  if (mode === 'tools' && toolsFor(model, settings, 'kid').length === 0) return 'model';
   return null;
 }
 

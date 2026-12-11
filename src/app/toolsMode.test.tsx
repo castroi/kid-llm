@@ -23,7 +23,7 @@ const SETTINGS: Settings = {
   childName: '',
   dailyLimit: null,
   functionCalling: ['tool-model'],
-  toolServers: [{ url: SERVER, token: 'tok', tools: [GEOCODE, DIRECTIONS], on: ['geocode', 'directions'] }],
+  toolServers: [{ url: SERVER, token: 'tok', tools: [GEOCODE, DIRECTIONS], on: ['geocode', 'directions'], audience: 'kid' }],
 };
 
 /** What the provider and the tools did for one answer: a geocode, then the answer. */

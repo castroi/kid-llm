@@ -967,7 +967,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
           </div>
         </section>
 
-        <SkillsCard skills={draft.skills ?? []} onChange={changeSkills} />
+        <SkillsCard skills={draft.skills ?? []} servers={draft.toolServers ?? []} onChange={changeSkills} />
 
         {/* Stays at the bottom of the screen while the settings above it scroll. */}
         <div className="save-bar">

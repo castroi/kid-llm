@@ -157,6 +157,12 @@ export interface ChatController {
    * last pick: a new chat starts with none.
    */
   setSkill: (id: string | null) => boolean;
+  /**
+   * The screen says the app changed hands (a parent's own use switched on or off, or the setup
+   * forgotten): an answer being written calls no more tools and asks no more (src/ai/send.ts),
+   * and an answer cut meanwhile is not asked again.
+   */
+  changedHands: () => void;
 }
 
 /**
@@ -227,6 +233,15 @@ export function useChat(services: Services): ChatController {
   // written then is cut; nothing in a web page can keep it going.
   /** How many times the app left the screen or came back. */
   const flips = useRef(0);
+  /**
+   * How many times the app changed hands (a parent's own use switched on or off), as the screen
+   * tells it (`changedHands`). An answer compares it with the count at its start, so a change
+   * undone during the answer still counts.
+   */
+  const hands = useRef(0);
+  const changedHands = useCallback(() => {
+    hands.current += 1;
+  }, []);
   /** Saves what was written so far, for the answer being written now. */
   const onHide = useRef<(() => void) | null>(null);
   /** Calls waiting for the app to be back on the screen. */
@@ -257,6 +272,11 @@ export function useChat(services: Services): ChatController {
    */
   const attempt = useCallback(
     async (base: Chat, forMode: ModeId, settings: Settings, call: Call, apiKey: string, replaced: readonly StoredMessage[], countOnFirstPiece: boolean, mayResume: boolean): Promise<Cut | null> => {
+      // Whose hands the app is in now: once that changes, sendChat calls no more tools and asks no more.
+      const handsAtStart = hands.current;
+      const parentUseAtStart = settings.parentUse === true;
+      // Read from the stored settings too: the parent area saves the switch at once, before the screen hears of it.
+      const stillSameHands = () => hands.current === handsAtStart && (services.loadSettings().parentUse === true) === parentUseAtStart;
       // What a chat call carries. A search call carries only what she wrote in search mode (and
       // its answers): what she said in other modes of the same chat is not handed to a search engine.
       // Pictures go only as many as the model for files reads now (the parent may have picked another since).
@@ -354,6 +374,7 @@ export function useChat(services: Services): ChatController {
             // Only the tools mode offers tools: those the parent turned on, for a model that can call them.
             // (`callFor`: the parent area's model, or a parent's pick the provider's list said can call them.)
             ...(forMode === 'tools' ? { tools: call.tools } : {}),
+            stillSameHands,
             // By the provider's tag saved with the choice (or with the pick); send.ts leaves it off for a search or a file.
             ...((call.picked ? call.e2ee : isE2ee(model, settings)) ? { e2ee: true } : {}),
             // By PayPerQ's `zdr` tag saved with the choice (or with the pick): the call asks for zero data retention.
@@ -433,6 +454,7 @@ export function useChat(services: Services): ChatController {
     async (base: Chat, forMode: ModeId, settings: Settings, call: Call, apiKey: string, replaced: readonly StoredMessage[] = [], countOnFirstPiece = false) => {
       // Whose hands the app was in when this was asked: a re-ask never goes out in other hands.
       const parentUse = settings.parentUse === true;
+      const handsAtStart = hands.current;
       for (let resumes = 0; ; resumes++) {
         const cut = await attempt(base, forMode, settings, call, apiKey, replaced, countOnFirstPiece, resumes < MAX_RESUMES);
         if (!cut) return;
@@ -450,8 +472,8 @@ export function useChat(services: Services): ChatController {
         // The app changed hands while she was away (a parent's own use switched on or off). The
         // chat on the screen is about to be replaced by a new one (App.tsx), and its question must
         // not be asked again with the other instructions, or saved into the other person's chat.
-        if ((settings.parentUse === true) !== parentUse) return;
-        if (!isReady(forMode) || missingForCall(forMode, call, settings, apiKey)) {
+        if ((settings.parentUse === true) !== parentUse || hands.current !== handsAtStart) return;
+        if (!isReady(forMode) || missingForCall(forMode, call, apiKey)) {
           // Nothing to ask with any more: she gets the usual notice, and what was cut stays.
           setNotice({ kind: 'error', reason: cut.reason });
           return;
@@ -482,7 +504,7 @@ export function useChat(services: Services): ChatController {
       const call = callFor(mode, settings, shown.current);
       // The key of the provider this call goes to: a pick of the other provider uses that provider's key.
       const apiKey = services.loadApiKey(call.provider);
-      if (missingForCall(mode, call, settings, apiKey)) return false;
+      if (missingForCall(mode, call, apiKey)) return false;
       // Files go only in the modes that take them, only when the parent chose a model for files,
       // and only as many as one message can carry.
       if (attachments.length > 0 && (!canAttachIn(mode) || !call.fileModel)) return false;
@@ -514,7 +536,7 @@ export function useChat(services: Services): ChatController {
     const settings = services.loadSettings();
     const call = callFor(forMode, settings, shown.current);
     const apiKey = services.loadApiKey(call.provider);
-    if (missingForCall(forMode, call, settings, apiKey)) return;
+    if (missingForCall(forMode, call, apiKey)) return;
     // The answers after her last message are replaced by the new one, once it starts to arrive.
     const base = { ...shown.current, messages: messages.slice(0, last + 1) };
     const replaced = messages.slice(last + 1);
@@ -694,5 +716,5 @@ export function useChat(services: Services): ChatController {
 
   const incognito = chat.incognito === true;
   const notSaved = services.store === null || unsavedId === chat.id || incognito;
-  return { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick, setSkill };
+  return { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick, setSkill, changedHands };
 }

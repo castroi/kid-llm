@@ -68,7 +68,7 @@ describe('tool servers in the parent area', () => {
     expect(directions).not.toBeChecked();
     await userEvent.click(directions);
     await save();
-    expect(phone.settings.toolServers).toEqual([{ url: SERVER, token: 'tok-123', tools: [GEOCODE, DIRECTIONS], on: ['directions'] }]);
+    expect(phone.settings.toolServers).toEqual([{ url: SERVER, token: 'tok-123', tools: [GEOCODE, DIRECTIONS], on: ['directions'], audience: 'parent' }]);
 
     await userEvent.click(directions);
     await save();
@@ -103,10 +103,111 @@ describe('tool servers in the parent area', () => {
 
   it('says what leaves the phone, and shows recent tool problems', async () => {
     await openSettings({ toolProblems: ['geocode: timeout'] });
-    expect(card().getByText(/מה שהיא שואלת במצב הזה יכול להגיע לשרת הכלים/)).toBeInTheDocument();
+    expect(card().getByText(/מה שהיא שואלת במצב הזה יכול להגיע לשרת כזה/)).toBeInTheDocument();
     expect(card().getByText(/המפתח של הספק והמיקום של האייפון לא נשלחים לשרת/)).toBeInTheDocument();
     expect(card().getByText(/מודל E2EE נקרא בו בלי הצפנה/)).toBeInTheDocument();
     expect(card().getByText('geocode: timeout')).toBeInTheDocument();
+  });
+
+  it('starts a new server as a parent\'s own, and says what that means', async () => {
+    const phone = await openSettings({ toolLists: { [SERVER]: [GEOCODE] } });
+    await addServer(SERVER);
+    expect(card().getByRole('radio', { name: 'של ההורים' })).toBeChecked();
+    expect(card().getByRole('radio', { name: 'שלה' })).not.toBeChecked();
+    expect(card().getByText('רק שיחות של ההורים, בשימוש של הורה, מגיעות לשרת הזה.')).toBeInTheDocument();
+    expect(card().getByText(/אף פעם לא בהצפנה מקצה לקצה/)).toBeInTheDocument();
+    expect(card().getByText(/ונכנס לגיבוי, שאינו מוצפן/)).toBeInTheDocument();
+    expect(card().getByText(/את זה השרת צריך לאכוף, לא האפליקציה/)).toBeInTheDocument();
+    expect(card().getByText(/טוקן ארוך ואקראי/)).toBeInTheDocument();
+    await save();
+    expect(phone.settings.toolServers?.[0].audience).toBe('parent');
+  });
+
+  it('asks before marking a server hers; cancel and Escape leave the mark as it was', async () => {
+    const phone = await openSettings({ settings: { ...fakeParent().phone.settings, toolServers: [{ url: SERVER, tools: [GEOCODE], on: ['geocode'], audience: 'parent' }] } });
+    const hers = card().getByRole('radio', { name: 'שלה' });
+    await userEvent.click(hers);
+    const question = card().getByText('מה שהיא כותבת במצב "כלים" יכול להגיע לשרת הזה. לסמן אותו כשלה?');
+    expect(question).toHaveFocus();
+    expect(hers).not.toBeChecked();
+    await userEvent.click(card().getByRole('button', { name: 'ביטול' }));
+    expect(card().queryByText(/לסמן אותו כשלה\?/)).toBeNull();
+    expect(hers).toHaveFocus();
+    expect(card().getByRole('radio', { name: 'של ההורים' })).toBeChecked();
+
+    await userEvent.click(hers);
+    await userEvent.keyboard('{Escape}');
+    expect(card().queryByText(/לסמן אותו כשלה\?/)).toBeNull();
+    expect(hers).not.toBeChecked();
+
+    await userEvent.click(hers);
+    await userEvent.click(card().getByRole('button', { name: 'לסמן כשלה' }));
+    expect(hers).toBeChecked();
+    expect(hers).toHaveFocus();
+    expect(card().getByText('מה שהיא שואלת במצב "כלים" יכול להגיע לשרת הזה.')).toBeInTheDocument();
+    await save();
+    expect(phone.settings.toolServers?.[0].audience).toBe('kid');
+
+    // Back to a parent's own: asked nothing.
+    await userEvent.click(card().getByRole('radio', { name: 'של ההורים' }));
+    expect(card().queryByText(/לסמן אותו כשלה\?/)).toBeNull();
+    await save();
+    expect(phone.settings.toolServers?.[0].audience).toBe('parent');
+  });
+
+  it('says at the top while a server has no mark, which counts as a parent\'s own', async () => {
+    await openSettings({ settings: { ...fakeParent().phone.settings, toolServers: [{ url: SERVER, tools: [GEOCODE], on: ['geocode'] }] } });
+    expect(card().getByText(/יש שרתים שעוד לא סומנו/)).toBeInTheDocument();
+    expect(card().getByText('השרת עוד לא סומן, ולכן הוא נחשב של ההורים.')).toBeInTheDocument();
+    expect(card().getByRole('radio', { name: 'שלה' })).not.toBeChecked();
+    expect(card().getByRole('radio', { name: 'של ההורים' })).not.toBeChecked();
+    await userEvent.click(card().getByRole('radio', { name: 'של ההורים' }));
+    expect(card().queryByText(/יש שרתים שעוד לא סומנו/)).toBeNull();
+  });
+
+  it('a removed server takes its open question with it', async () => {
+    await openSettings({ settings: { ...fakeParent().phone.settings, toolServers: [{ url: SERVER, tools: [GEOCODE], on: [], audience: 'parent' }] } });
+    await userEvent.click(card().getByRole('radio', { name: 'שלה' }));
+    await userEvent.click(card().getByRole('button', { name: 'הסרת השרת' }));
+    expect(card().queryByText(/לסמן אותו כשלה\?/)).toBeNull();
+  });
+
+  it('the backup card says a parent\'s notes can end up in a backup', async () => {
+    await openSettings();
+    const backup = within(screen.getByRole('heading', { name: 'גיבוי השיחות' }).closest('section') as HTMLElement);
+    expect(backup.getByText(/פתקים ששרת כלים של ההורים קרא יכולים להגיע לקובץ הגיבוי/)).toBeInTheDocument();
+  });
+
+  it('lets a skill name a parent\'s own servers only, and saves them by address', async () => {
+    const NOTES = 'https://notes.foondy.uk/mcp';
+    const GONE = 'https://gone.foondy.uk/mcp';
+    const phone = await openSettings({
+      settings: {
+        ...fakeParent().phone.settings,
+        toolServers: [
+          { url: SERVER, tools: [GEOCODE], on: ['geocode'], audience: 'kid' },
+          { url: NOTES, tools: [DIRECTIONS], on: ['directions'], audience: 'parent' },
+        ],
+        skills: [{ id: 'skill-a', name: 'Notes', description: '', body: 'Use my notes.', servers: [GONE] }],
+      },
+    });
+    const skills = within(screen.getByRole('heading', { name: 'מיומנויות' }).closest('section') as HTMLElement);
+    const group = skills.getByRole('group', { name: 'שרתי הכלים של ההורים שהמיומנות משתמשת בהם' });
+    // Her server is never offered; an address that is no longer a parent's server says so.
+    expect(within(group).queryByRole('checkbox', { name: new RegExp(SERVER.replace(/[./]/g, '\\$&')) })).toBeNull();
+    const gone = within(group).getByRole('checkbox', { name: /gone\.foondy\.uk.*כבר לא שרת של ההורים/ });
+    expect(gone).toBeChecked();
+    const notes = within(group).getByRole('checkbox', { name: /notes\.foondy\.uk/ });
+    expect(notes).not.toBeChecked();
+
+    await userEvent.click(notes);
+    await userEvent.click(gone);
+    await save();
+    expect(phone.settings.skills?.[0].servers).toEqual([NOTES]);
+
+    await userEvent.click(notes);
+    await save();
+    expect(phone.settings.skills?.[0]).not.toHaveProperty('servers');
   });
 
   it('shows the built-in tool lines word for word', async () => {

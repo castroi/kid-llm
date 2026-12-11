@@ -82,6 +82,46 @@ async function reasonOf(promise: Promise<unknown>): Promise<AiError> {
 }
 
 describe('sendChat with tools', () => {
+  it('calls no tool and asks no more once the app changed hands', async () => {
+    const w = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
+    let same = true;
+    // The hands change while the first request is answered.
+    const fetch: FetchLike = (url, init) => {
+      if (url === CHAT) same = false;
+      return w.fetch(url, init);
+    };
+    const err = await reasonOf(sendChat(request(fetch, { stillSameHands: () => same })));
+    expect(err.reason).toBe('cancelled');
+    expect(w.toolCalls()).toEqual([]);
+    expect(w.chats).toHaveLength(1);
+  });
+
+  it('asks nothing at all when the hands changed before the answer started', async () => {
+    const w = world([[piece('הנה.'), DONE]]);
+    const err = await reasonOf(sendChat(request(w.fetch, { stillSameHands: () => false })));
+    expect(err.reason).toBe('cancelled');
+    expect(w.chats).toEqual([]);
+  });
+
+  it('asks no next round once the hands changed during the tool calls', async () => {
+    let same = true;
+    const w = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]], (body) => {
+      same = false;
+      return jsonRpc(body.id, { content: [{ type: 'text', text: 'Haifa' }] });
+    });
+    const err = await reasonOf(sendChat(request(w.fetch, { stillSameHands: () => same })));
+    expect(err.reason).toBe('cancelled');
+    expect(w.toolCalls()).toHaveLength(1);
+    expect(w.chats).toHaveLength(1);
+  });
+
+  it('goes on as usual while the hands are the same', async () => {
+    const w = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
+    const result = await sendChat(request(w.fetch, { stillSameHands: () => true }));
+    expect(result.text).toBe('הנה.');
+    expect(w.toolCalls()).toHaveLength(1);
+  });
+
   it('offers the tools, calls the one the model asked for, sends its answer back and returns both', async () => {
     const w = world([[toolPiece(0, { id: 'call_a', name: 'geocode', args: '{"que' }), toolPiece(0, { args: 'ry":"חיפה"}' }), ASKED, DONE], [piece('יוצאים מתחנת חיפה מרכז', 'stop'), DONE]]);
     const req = request(w.fetch);
