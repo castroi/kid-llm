@@ -4,7 +4,7 @@
  * code are marked left-to-right, because inside Hebrew text "3 + 5 = 8" would otherwise
  * be shown in the opposite order.
  */
-export type Inline = { kind: 'text' | 'bold' | 'code' | 'ltr'; text: string } | LinkPart;
+export type Inline = { kind: 'text' | 'bold' | 'strike' | 'code' | 'ltr'; text: string } | LinkPart;
 
 /**
  * A web address the model wrote: bare, or as a markdown link "[label](address)". `text` is
@@ -32,7 +32,7 @@ const NUMBER = String.raw`[-+]?(?:[\d(][\d.,()]{0,30}[a-zA-Z]?|[a-zA-Z](?![a-zA-
 const EXPRESSION = String.raw`${NUMBER}(?:\s*[-+*/÷×=<>^]\s*${NUMBER})+%?`;
 /** "-5", "+3", "50%", "12 km", "30°", "23 °F". */
 const SIGNED_OR_UNIT = String.raw`[-+]\d[\d.,]{0,30}%?|\d[\d.,]{0,30}\s?(?:%|°[a-zA-Z]?|[a-zA-Z]{1,12}\b)`;
-const INLINE = new RegExp(String.raw`\x60([^\x60\n]+)\x60|\*\*([^*\n]+)\*\*|\[([^\]\n]{1,300})\]\((https?:\/\/(?:[^\s()]|\([^\s()]{0,200}\)){1,2000})\)|(https?:\/\/\S+)|(${EXPRESSION}|${SIGNED_OR_UNIT})`, 'g');
+const INLINE = new RegExp(String.raw`\x60([^\x60\n]+)\x60|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\[([^\]\n]{1,300})\]\((https?:\/\/(?:[^\s()]|\([^\s()]{0,200}\)){1,2000})\)|(https?:\/\/\S+)|(${EXPRESSION}|${SIGNED_OR_UNIT})`, 'g');
 
 /** What may follow an address without being part of it. */
 const ADDRESS_END = ';:!?\'"*\u05F4';
@@ -52,7 +52,7 @@ export function forgetParsed(): void {
   seen.clear();
 }
 
-/** One line's text, split into plain text, bold, code and left-to-right runs. */
+/** One line's text, split into plain text, bold, struck-through, code and left-to-right runs. */
 export function parseInline(line: string): Inline[] {
   if (line.length > MAX_INLINE_CHARS) return [{ kind: 'text', text: line }];
   const known = seen.get(line);
@@ -65,7 +65,7 @@ export function parseInline(line: string): Inline[] {
 
 function splitInline(line: string): Inline[] {
   const parts: Inline[] = [];
-  const push = (kind: 'text' | 'bold' | 'code' | 'ltr', text: string) => {
+  const push = (kind: 'text' | 'bold' | 'strike' | 'code' | 'ltr', text: string) => {
     if (!text) return;
     const last = parts[parts.length - 1];
     if (kind === 'text' && last?.kind === 'text') last.text += text;
@@ -73,11 +73,12 @@ function splitInline(line: string): Inline[] {
   };
   let from = 0;
   for (const match of line.matchAll(INLINE)) {
-    const [whole, code, bold, label, labelled, link, maths] = match;
+    const [whole, code, bold, strike, label, labelled, link, maths] = match;
     push('text', line.slice(from, match.index));
     from = match.index + whole.length;
     if (code !== undefined) push('code', code);
     else if (bold !== undefined) push('bold', bold);
+    else if (strike !== undefined) push('strike', strike);
     else if (labelled !== undefined) parts.push({ kind: 'link', text: label.trim() || labelled, url: labelled });
     // Part of a word ("src=x"), not maths. Checked here and not with a look-behind in the
     // pattern, which older iPhones (before iOS 16.4) can't read at all.

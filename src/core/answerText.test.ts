@@ -25,6 +25,11 @@ describe('parseInline', () => {
     expect(kinds('ראי https://example.com/a?b=1. וגם `print(1)`')).toEqual(['text:ראי ', 'link:https://example.com/a?b=1', 'text:. וגם ', 'code:print(1)']);
   });
 
+  it('marks text between "~~" as struck through, and leaves a single "~" alone', () => {
+    expect(kinds('How can I add ~~skills~~ skill support')).toEqual(['text:How can I add ', 'strike:skills', 'text: skill support']);
+    expect(kinds('בערך ~5 דקות')).toEqual(['text:בערך ~5 דקות']);
+  });
+
   it('reads a markdown link as its label and its address', () => {
     expect(parseInline('לחצי [כאן לחיפוש](https://www.google.com/search?q=x+y) עכשיו')).toEqual([
       { kind: 'text', text: 'לחצי ' },
