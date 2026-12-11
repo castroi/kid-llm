@@ -135,7 +135,10 @@ describe('tool servers in the parent area', () => {
     expect(hers).toHaveFocus();
     expect(card().getByRole('radio', { name: 'של ההורים' })).toBeChecked();
 
+    // Asked again while the question is open: focus goes back to the question.
     await userEvent.click(hers);
+    await userEvent.click(hers);
+    expect(card().getByText(/לסמן אותו כשלה\?/)).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(card().queryByText(/לסמן אותו כשלה\?/)).toBeNull();
     expect(hers).not.toBeChecked();
@@ -202,6 +205,10 @@ describe('tool servers in the parent area', () => {
 
     await userEvent.click(notes);
     await userEvent.click(gone);
+    // Unticked, it stays on the screen with focus until the area closes.
+    expect(gone).toBeInTheDocument();
+    expect(gone).toHaveFocus();
+    expect(gone).not.toBeChecked();
     await save();
     expect(phone.settings.skills?.[0].servers).toEqual([NOTES]);
 

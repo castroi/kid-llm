@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { isKidServer, MAX_SKILL_BODY_CHARS, MAX_SKILL_DESCRIPTION_CHARS, MAX_SKILL_NAME_CHARS, MAX_SKILLS, type Skill, type ToolServer } from '../storage/settings';
 
 export interface SkillsCardProps {
@@ -20,6 +20,9 @@ export function SkillsCard({ skills, onChange, servers = [], newId = () => crypt
   const edit = (id: string, patch: Partial<Skill>) => onChange((current) => current.map((skill) => (skill.id === id ? { ...skill, ...patch } : skill)));
   // Only a parent's own servers can be named: her servers are never narrowed by a parent's skill.
   const parentServers = servers.filter((server) => !isKidServer(server)).map((server) => server.url);
+  // The addresses each skill named as the card opened stay listed until it closes, so unticking one
+  // that is no longer a parent's server doesn't take the focused checkbox off the screen.
+  const [named] = useState(() => new Map(skills.map((skill) => [skill.id, skill.servers ?? []])));
   const toggleServer = (id: string, url: string, on: boolean) =>
     onChange((current) =>
       current.map((skill) => {
@@ -73,9 +76,9 @@ export function SkillsCard({ skills, onChange, servers = [], newId = () => crypt
             <fieldset className="skill-servers" aria-describedby={`skill-servers-hint-${skill.id}`}>
               <legend>שרתי הכלים של ההורים שהמיומנות משתמשת בהם</legend>
               <p className="hint" id={`skill-servers-hint-${skill.id}`}>
-                לא חובה. בלי סימון, המיומנות לא משנה אילו כלים מופעלים. עם סימון, במצב "כלים" מופעלים רק הכלים הפעילים בשרתים המסומנים. במצבים אחרים השרתים לא מופעלים.
+                לא חובה. בלי סימון, המיומנות לא משנה אילו כלים מופעלים. עם סימון, במצב "כלים" מופעלים רק הכלים הפעילים בשרתים המסומנים. בשאר המצבים אין כלים, והסימון לא משנה דבר.
               </p>
-              {[...new Set([...parentServers, ...(skill.servers ?? [])])].map((url) => {
+              {[...new Set([...parentServers, ...(named.get(skill.id) ?? []), ...(skill.servers ?? [])])].map((url) => {
                 const gone = !parentServers.includes(url);
                 return (
                   <label className="check" key={url}>

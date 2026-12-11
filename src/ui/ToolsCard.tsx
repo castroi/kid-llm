@@ -80,7 +80,11 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
 
   // Marking a server hers is asked first; marking it a parent's own is not.
   const choose = (url: string, audience: ToolAudience) => {
-    if (audience === 'kid') return setAsking(url);
+    if (audience === 'kid') {
+      // Asked again while the question is open: focus goes back to it.
+      if (asking === url) question.current?.focus();
+      return setAsking(url);
+    }
     setAsking(null);
     mark(url, 'parent');
   };
@@ -92,6 +96,8 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
   };
 
   const unmarked = servers.some((server) => server.audience === undefined);
+  // A question for a server that is no longer in the list goes with it.
+  if (asking !== null && !servers.some((server) => server.url === asking)) setAsking(null);
 
   return (
     <section className="card">
@@ -130,7 +136,7 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
                 הסרת השרת
               </button>
             </div>
-            <fieldset className="server-mark" aria-describedby={`${ids}-mark-note`}>
+            <fieldset className="server-mark" aria-describedby={`${ids}-mark-first`}>
               <legend>של מי השרת</legend>
               <label className="check">
                 <input
@@ -173,11 +179,13 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
             )}
             <div id={`${ids}-mark-note`}>
               {hers ? (
-                <p className="hint">מה שהיא שואלת במצב "כלים" יכול להגיע לשרת הזה.</p>
+                <p className="hint" id={`${ids}-mark-first`}>
+                  מה שהיא שואלת במצב "כלים" יכול להגיע לשרת הזה.
+                </p>
               ) : (
                 <ul className="hint server-notes">
                   {server.audience === undefined && <li>השרת עוד לא סומן, ולכן הוא נחשב של ההורים.</li>}
-                  <li>רק שיחות של ההורים, בשימוש של הורה, מגיעות לשרת הזה.</li>
+                  <li id={`${ids}-mark-first`}>רק שיחות של ההורים, בשימוש של הורה, מגיעות לשרת הזה.</li>
                   <li>כל פתק שכלי קורא נשלח לספק של המודל, אף פעם לא בהצפנה מקצה לקצה (E2EE): קריאה עם כלים אף פעם לא מוצפנת כך. פתק הוא טקסט מבחוץ, כמו דף אינטרנט.</li>
                   <li>מה שכלי קרא נשמר עם התשובה באייפון, נשלח שוב עם ההודעות הבאות באותה שיחה, ונכנס לגיבוי, שאינו מוצפן.</li>
                   <li>כלי שכותב צריך רק להוסיף למקום אחד שההורה בודק (תיבת נכנסים), ולא לשנות או למחוק פתק. את זה השרת צריך לאכוף, לא האפליקציה, שלא יכולה לבדוק את זה. דף אינטרנט או תשובה של כלי יכולים לגרום למודל לכתוב שם.</li>
