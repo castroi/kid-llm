@@ -10,8 +10,9 @@ import type { AppVersion } from '../core/version';
 import { PIN_PATTERN, type PinResult } from '../storage/pin';
 import { BackupCard } from './BackupCard';
 import { ModelField } from './ModelField';
+import { SkillsCard } from './SkillsCard';
 import { ToolsCard } from './ToolsCard';
-import { DEFAULT_SETTINGS, MAX_DAILY_LIMIT, MAX_MODEL_CHARS, MAX_NAME_CHARS, MAX_SYSTEM_PROMPT_CHARS, type Settings, type ToolServer } from '../storage/settings';
+import { DEFAULT_SETTINGS, MAX_DAILY_LIMIT, MAX_MODEL_CHARS, MAX_NAME_CHARS, MAX_SYSTEM_PROMPT_CHARS, type Settings, type Skill, type ToolServer } from '../storage/settings';
 
 export interface ParentAreaProps {
   parent: ParentServices;
@@ -455,6 +456,13 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     });
     setSaveStatus('');
   };
+  const changeSkills = (update: (skills: Skill[]) => Skill[]) => {
+    setDraft((current) => {
+      const skills = update(current.skills ?? []);
+      return { ...current, skills: skills.length > 0 ? skills : undefined };
+    });
+    setSaveStatus('');
+  };
 
   const checkKey = async () => {
     if (!keyText.trim() && !keySaved) return setCheck({ state: 'failed', text: 'צריך להזין מפתח קודם.', detail: '' });
@@ -486,6 +494,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
       return setSaveStatus('לא נשמר: צריך לתקן את מספר ההודעות ביום.');
     }
     setLimitError('');
+    // A skill with no name or no instructions would not be saved: nothing is saved until it has both.
+    if ((draft.skills ?? []).some((skill) => skill.name.trim() === '' || skill.body.trim() === '')) return setSaveStatus('לא נשמר: לכל מיומנות צריך שם והנחיות.');
     // Which chosen models are uncensored is saved with them: the chat screen has no list to ask.
     const chosen = [...Object.values(draft.models), draft.fileModel ?? ''].map((model) => model.trim());
     const marks = [...new Set(chosen.filter(uncensored))];
@@ -956,6 +966,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
             )}
           </div>
         </section>
+
+        <SkillsCard skills={draft.skills ?? []} onChange={changeSkills} />
 
         {/* Stays at the bottom of the screen while the settings above it scroll. */}
         <div className="save-bar">

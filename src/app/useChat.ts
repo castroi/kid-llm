@@ -12,7 +12,7 @@ import { cut } from '../core/text';
 import { DEFAULT_MODE, isReady, type ModeId } from '../core/modes';
 import type { ChatStore } from '../storage/chatStore';
 import type { LastPicks } from '../storage/lastPicks';
-import { callFor, instructionsFor, isE2ee, isZdr, missingForCall, type Call, type Settings } from '../storage/settings';
+import { callFor, instructionsFor, isE2ee, isZdr, missingForCall, skillFor, type Call, type Settings } from '../storage/settings';
 
 /** A chat with the picks of model of `from` (or none), and everything else as it was. */
 function withPicks(chat: Chat, from: LastPicks): Chat {
@@ -21,6 +21,13 @@ function withPicks(chat: Chat, from: LastPicks): Chat {
   void _drawPick;
   void _toolsPick;
   return { ...rest, ...(from.pick ? { pick: from.pick } : {}), ...(from.drawPick ? { drawPick: from.drawPick } : {}), ...(from.toolsPick ? { toolsPick: from.toolsPick } : {}) };
+}
+
+/** A chat with the skill `skillId` attached (none when absent), and everything else as it was. */
+function withSkill(chat: Chat, skillId: string | undefined): Chat {
+  const { skillId: _skillId, ...rest } = chat;
+  void _skillId;
+  return skillId ? { ...rest, skillId } : rest;
 }
 
 /** Everything the chat needs from outside, so tests can stand in for the phone and the provider. */
@@ -143,6 +150,13 @@ export interface ChatController {
   setDrawPick: (pick: DrawPick | null) => boolean;
   /** As `setPick`, for the tools mode (`toolsPick` on the chat): only a model that can call tools. */
   setToolsPick: (pick: ToolsPick | null) => boolean;
+  /**
+   * A parent's own use only: attaches one of the parent's skills to the chat on the screen
+   * (`skillId` on the chat), or takes it away (null). False when nothing changed: the app or the
+   * chat is hers, an answer is being written, or the settings hold no skill with that id. Never a
+   * last pick: a new chat starts with none.
+   */
+  setSkill: (id: string | null) => boolean;
 }
 
 /**
@@ -258,8 +272,20 @@ export function useChat(services: Services): ChatController {
       // A call with files never searches: the files are what was asked about, and a search call sends no files.
       // The newest files of a chat go again with later messages, so those go without search too.
       const webSearch = withFile || call.search === 'off' ? false : call.search === 'auto' ? ('auto' as const) : true;
-      // In a parent's own chat the answer keeps which provider wrote it (a label only).
-      const reply: StoredMessage = { id: services.newId(), role: 'assistant', text: '', at: services.now(), mode: forMode, ...(model ? { model } : {}), ...(base.parentUse === true ? { provider: call.provider } : {}) };
+      // The skill this call goes with, as the settings hold it now: only in a parent's own use and
+      // on a parent's own chat, and never with a picture request.
+      const skill = forMode === 'draw' ? undefined : skillFor(settings, base);
+      // In a parent's own chat the answer keeps which provider wrote it, and with which skill (labels only).
+      const reply: StoredMessage = {
+        id: services.newId(),
+        role: 'assistant',
+        text: '',
+        at: services.now(),
+        mode: forMode,
+        ...(model ? { model } : {}),
+        ...(base.parentUse === true ? { provider: call.provider } : {}),
+        ...(skill ? { skillName: skill.name } : {}),
+      };
       let current = withMessage(base, reply);
       let text = '';
       let image: GeneratedImage | undefined;
@@ -318,8 +344,9 @@ export function useChat(services: Services): ChatController {
             provider: call.provider,
             model,
             // What the parent wrote for whoever holds the app now, and never the other text. In a
-            // parent's own use it comes with the mark that leaves the child baseline out.
-            ...instructionsFor(settings),
+            // parent's own use it comes with the mark that leaves the child baseline out, and with
+            // the skill attached to a parent's own chat, read from the settings now.
+            ...instructionsFor(settings, base),
             // A call without a file sends no file; tool turns go as they are (send.ts sends them only with tools).
             messages: withFile ? talk : talk.map(({ role, content, toolCalls, toolCallId }) => ({ role, content, ...(toolCalls ? { toolCalls } : {}), ...(toolCallId !== undefined ? { toolCallId } : {}) })),
             apiKey,
@@ -416,7 +443,8 @@ export function useChat(services: Services): ChatController {
         // A new call, so it goes with the settings, the pick and the key as they are now: a parent
         // may have changed the provider, the model or the instructions, or taken the key away, meanwhile.
         settings = services.loadSettings();
-        base = withPicks(base, shown.current);
+        // The picks and the skill as the chat holds them now.
+        base = withSkill(withPicks(base, shown.current), shown.current.skillId);
         call = callFor(forMode, settings, base);
         apiKey = services.loadApiKey(call.provider);
         // The app changed hands while she was away (a parent's own use switched on or off). The
@@ -645,7 +673,26 @@ export function useChat(services: Services): ChatController {
     [putPicks],
   );
 
+  const setSkill = useCallback(
+    (id: string | null): boolean => {
+      // Not while an answer is being written: its end would be saved with the skill it started with.
+      if (busy.current) return false;
+      const on = shown.current;
+      const settings = services.loadSettings();
+      // A parent's own use and a parent's own chat only: her chats never hold a skill.
+      if (settings.parentUse !== true || on.parentUse !== true) return false;
+      if (id !== null && !skillFor(settings, { parentUse: true, skillId: id })) return false;
+      const next = withSkill(on, id ?? undefined);
+      show(next);
+      // A chat with no message yet is saved with its first one; one that is on the phone is updated
+      // now (an incognito chat never is: `keep` skips it).
+      if (next.messages.length > 0) keep(next, false, true);
+      return true;
+    },
+    [services, show, keep],
+  );
+
   const incognito = chat.incognito === true;
   const notSaved = services.store === null || unsavedId === chat.id || incognito;
-  return { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick };
+  return { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick, setSkill };
 }

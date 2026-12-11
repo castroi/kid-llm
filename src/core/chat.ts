@@ -69,6 +69,22 @@ export interface StoredMessage {
    * encrypted or sealed (`e2ee`, `ppqSealed` and `ppqReceipt` are set by the call itself).
    */
   provider?: AiProviderId;
+  /**
+   * The name of the skill this answer was written with, kept only on answers in a parent's own
+   * chat. A label only, shown under the answer: never sent, and an imported chat brings none.
+   */
+  skillName?: string;
+}
+
+/** A skill's id, as the parent area makes it (`crypto.randomUUID`) and a chat refers to it. */
+const SKILL_ID = /^[A-Za-z0-9-]{1,64}$/;
+export const isSkillId = (value: unknown): value is string => typeof value === 'string' && SKILL_ID.test(value);
+/** The longest name of a skill, on the chip and under an answer. Its own limit, not the one for her name. */
+export const MAX_SKILL_NAME_CHARS = 40;
+
+/** A skill's name as it may be shown: one line, at most `MAX_SKILL_NAME_CHARS`; '' when there is none. */
+export function skillNameOf(value: unknown): string {
+  return typeof value === 'string' ? cut(value.replace(/\s+/g, ' ').trim(), MAX_SKILL_NAME_CHARS).trim() : '';
 }
 
 /**
@@ -249,6 +265,12 @@ export interface Chat {
   drawPick?: DrawPick;
   /** A parent's own chat only: the model picked for the tools mode in it (`ToolsPick`). Absent = the parent area's. */
   toolsPick?: ToolsPick;
+  /**
+   * A parent's own chat only: the id of the skill attached to it (src/storage/settings.ts `Skill`).
+   * Only the id: its text is read from the settings at every call (`instructionsFor`), so an id the
+   * settings no longer hold means no skill. Never in a backup, never a last pick.
+   */
+  skillId?: string;
   /**
    * A parent's own chat in incognito: kept in memory only, never written to the phone, so it is in
    * no list of chats and no backup, and is gone once it leaves the screen or the app closes.
@@ -456,6 +478,9 @@ export function sanitizeChat(raw: unknown): Chat | null {
     if (receipt) message.ppqReceipt = receipt;
     // Only on an answer of a parent's own chat, and only a provider the app knows.
     if (m.role === 'assistant' && value.parentUse === true && isProvider(m.provider)) message.provider = m.provider;
+    // A skill is a parent's: its name only on an answer of a parent's own chat.
+    const skillName = m.role === 'assistant' && value.parentUse === true ? skillNameOf(m.skillName) : '';
+    if (skillName) message.skillName = skillName;
     messages.push(message);
   }
   return {
@@ -471,6 +496,7 @@ export function sanitizeChat(raw: unknown): Chat | null {
     ...(value.parentUse === true && pick ? { pick } : {}),
     ...(value.parentUse === true && drawPick ? { drawPick } : {}),
     ...(value.parentUse === true && toolsPick ? { toolsPick } : {}),
+    ...(value.parentUse === true && isSkillId(value.skillId) ? { skillId: value.skillId } : {}),
   };
 }
 

@@ -3,7 +3,7 @@ import { canAttachIn } from '../core/attachment';
 import { INCOGNITO_ENDED_MESSAGE, INCOGNITO_MESSAGE, INCOGNITO_SAVE_FAILED_MESSAGE, INCOGNITO_SAVE_WAIT_MESSAGE, INCOGNITO_SAVED_MESSAGE, INCOGNITO_STARTED_MESSAGE, kidMessage, LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';
 import type { StoredMessage } from '../core/chat';
 import { isReady, MODES, modesFor, PARENT_CHAT_MODES, type ModeId } from '../core/modes';
-import { callFor, fileModelFor, isE2ee, missingFor, modelFor, pickGroupOf, pictureLimitFor } from '../storage/settings';
+import { callFor, fileModelFor, isE2ee, missingFor, modelFor, pickGroupOf, pictureLimitFor, skillFor } from '../storage/settings';
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
 import { Composer } from '../ui/Composer';
 import { Conversation } from '../ui/Conversation';
@@ -13,6 +13,7 @@ import { HistoryDrawer } from '../ui/HistoryDrawer';
 import { IncognitoIcon, LockIcon, MenuIcon, ModeIcon, MoonIcon, PlusIcon, RetryIcon, SunIcon } from '../ui/icons';
 import { ModeSheet } from '../ui/ModeSheet';
 import { ModelPickerSheet } from '../ui/ModelPickerSheet';
+import { SkillSheet } from '../ui/SkillSheet';
 import { ParentArea } from '../ui/ParentArea';
 import { createModelListCache } from './modelLists';
 import type { ParentServices } from './parentServices';
@@ -34,7 +35,7 @@ const ANNOUNCE_AFTER_FOCUS_MS = 700;
 
 /** The chat screen: the opening with the modes, then the conversation, with the composer below. */
 /** What the screen needs to know about the setup: her name, which modes are ready and the model behind each, never the key itself. */
-function readSetup(services: Services) {
+export function readSetup(services: Services) {
   const settings = services.loadSettings();
   const apiKey = services.loadApiKey(settings.provider);
   const notSetUp = MODES.filter((m) => missingFor(m.id, settings, apiKey) !== null).map((m) => m.id);
@@ -56,14 +57,19 @@ function readSetup(services: Services) {
     parentUse: settings.parentUse === true,
     // For a parent's own chat with a pick (`callFor`): the settings without the tool servers' tokens,
     // which the screen has no use for (it only asks whether any tool is on), and which providers
-    // have a key, never the key itself.
-    settings: { ...settings, toolServers: (settings.toolServers ?? []).map((server) => ({ ...server, token: '' })) },
+    // have a key, never the key itself. Nor the skills' instructions: the screen shows a skill's
+    // name and description, and only in a parent's own use; every call reads the instructions itself.
+    settings: {
+      ...settings,
+      toolServers: (settings.toolServers ?? []).map((server) => ({ ...server, token: '' })),
+      skills: settings.parentUse === true ? (settings.skills ?? []).map((skill) => ({ ...skill, body: '' })) : undefined,
+    },
     hasKey: Object.fromEntries(Object.keys(AI_PROVIDERS).map((id) => [id, services.loadApiKey(id as AiProviderId) !== ''])) as Record<AiProviderId, boolean>,
   };
 }
 
 export function App({ services, parent, updates }: { services: Services; parent: ParentServices; updates?: UpdateServices }) {
-  const { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick } = useChat(services);
+  const { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick, setSkill } = useChat(services);
   const newVersion = useUpdateCheck(updates);
   // Files older than two weeks are trimmed in the background, never in the chat on the screen.
   useFileTrim(services.trimOldFiles, chat.id, writing);
@@ -75,6 +81,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const [inHistory, setInHistory] = useState(false);
   const [pickingMode, setPickingMode] = useState(false);
   const [pickingModel, setPickingModel] = useState(false);
+  const [pickingSkill, setPickingSkill] = useState(false);
   const [inParentArea, setInParentArea] = useState(false);
   // The parent's panel that checks the enclave of the mode's model (only in a parent's own use).
   const [checkingEnclave, setCheckingEnclave] = useState(false);
@@ -148,8 +155,9 @@ export function App({ services, parent, updates }: { services: Services; parent:
       announce('');
       startNewChat();
       // Nothing of a parent's model lists stays once the phone is hers again. The picker closes
-      // first, so none is open while they are forgotten.
+      // first, so none is open while they are forgotten. So does the skill sheet, with the parent's skills in it.
       setPickingModel(false);
+      setPickingSkill(false);
       modelLists?.clear();
       // The parent's encryption panel closes, and doesn't come back by itself.
       setCheckingEnclave(false);
@@ -211,6 +219,18 @@ export function App({ services, parent, updates }: { services: Services; parent:
   // a pick can't change then, and the sheet must not look as if it did.
   if ((!canPickModel || writing) && pickingModel) setPickingModel(false);
   const modelButton = useRef<HTMLButtonElement>(null);
+  const skillButton = useRef<HTMLButtonElement>(null);
+  // A parent's own chat in a parent's own use: the skill button, once a skill is written, and the attached skill's chip.
+  const skills = parentChat ? (setup.settings.skills ?? []) : [];
+  const attachedSkill = parentChat && chat.skillId ? (skillFor(setup.settings, chat)?.name ?? null) : undefined;
+  // Closed when it can't be used, and while an answer is being written (a skill can't change then).
+  if ((!parentChat || skills.length === 0 || writing) && pickingSkill) setPickingSkill(false);
+  const pickSkill = (id: string | null) => {
+    if (id === (chat.skillId ?? null)) return;
+    const name = id === null ? undefined : skills.find((skill) => skill.id === id)?.name;
+    // Read out after focus is back on the skill button.
+    if (setSkill(id)) announce(name === undefined ? 'המיומנות הוסרה מהשיחה' : `המיומנות נוספה לשיחה: ${name}`, ANNOUNCE_AFTER_FOCUS_MS);
+  };
   // Offered only in a parent's own use: she never opens it, and never sees the bar.
   const checkEnclave = services.checkEnclave;
   const enclaveModel = call.model;
@@ -422,7 +442,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
       <p className="visually-hidden" role="status">
         {announcement}
       </p>
-      <div className="screen-content" inert={pickingMode || pickingModel || inHistory || (canCheckEnclave && checkingEnclave) || receiptOf !== null}>
+      <div className="screen-content" inert={pickingMode || pickingModel || pickingSkill || inHistory || (canCheckEnclave && checkingEnclave) || receiptOf !== null}>
       <header className="top-bar">
         <div className="top-bar-group">
           <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>
@@ -616,6 +636,17 @@ export function App({ services, parent, updates }: { services: Services; parent:
         pictureLimit={call.pictureLimit}
         modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true) } : undefined}
         modelButtonRef={modelButton}
+        skillButtonRef={skillButton}
+        skills={
+          parentChat
+            ? {
+                canPick: skills.length > 0,
+                ...(attachedSkill !== undefined ? { attached: attachedSkill } : {}),
+                onOpen: () => setPickingSkill(true),
+                onRemove: () => pickSkill(null),
+              }
+            : undefined
+        }
         onSend={send}
         onStop={stop}
         onPickMode={() => setPickingMode(true)}
@@ -647,6 +678,9 @@ export function App({ services, parent, updates }: { services: Services; parent:
           onClose={() => setPickingModel(false)}
           returnTo={modelButton}
         />
+      )}
+      {parentChat && pickingSkill && skills.length > 0 && (
+        <SkillSheet skills={skills} {...(chat.skillId ? { attached: chat.skillId } : {})} onPick={pickSkill} onClose={() => setPickingSkill(false)} returnTo={skillButton} />
       )}
       {inHistory && (
         <HistoryDrawer

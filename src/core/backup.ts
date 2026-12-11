@@ -66,16 +66,19 @@ export function encodeChat(chat: Chat): ArrayBuffer[] {
   // PayPerQ's receipts stay off the file: their request ids could tie a shared backup to
   // PayPerQ's records of the account and the phone's address, and an import drops them anyway.
   // A parent's picks of model stay off too: an import drops them, so they have no use in the file.
+  // So does a parent's skill: the id of the one attached, and its name under each answer.
   const unpicked = { ...checked };
   delete unpicked.pick;
   delete unpicked.drawPick;
   delete unpicked.toolsPick;
+  delete unpicked.skillId;
   const clean = {
     ...unpicked,
     messages: checked.messages.map((m) => {
-      if (!m.ppqReceipt) return m;
+      if (!m.ppqReceipt && !m.skillName) return m;
       const copy = { ...m };
       delete copy.ppqReceipt;
+      delete copy.skillName;
       return copy;
     }),
   };
@@ -213,20 +216,22 @@ export async function readBackup(file: BackupSource, onRecord: (chat: Chat | nul
  * encrypted mark nor a PayPerQ receipt; only this phone keeps them, from the call itself. Nor
  * does it bring a parent's picks of model (text, drawing and tools): their tags (E2EE, uncensored) come
  * from the provider's list, and a file could write any. The chat then answers with the parent
- * area's models until a parent picks again.
+ * area's models until a parent picks again. Nor does it bring a parent's skill (the id attached, or
+ * the name under an answer): skills are settings, never in a backup.
  */
 function withoutPhoneMarks(chat: Chat | null): Chat | null {
   if (!chat) return chat;
-  const { pick, drawPick, toolsPick, ...rest } = chat;
-  if (!pick && !drawPick && !toolsPick && !chat.messages.some((m) => m.e2ee || m.ppqSealed || m.ppqReceipt)) return chat;
+  const { pick, drawPick, toolsPick, skillId, ...rest } = chat;
+  if (!pick && !drawPick && !toolsPick && !skillId && !chat.messages.some((m) => m.e2ee || m.ppqSealed || m.ppqReceipt || m.skillName)) return chat;
   return {
     ...rest,
     messages: chat.messages.map((m) => {
-      if (!m.e2ee && !m.ppqSealed && !m.ppqReceipt) return m;
+      if (!m.e2ee && !m.ppqSealed && !m.ppqReceipt && !m.skillName) return m;
       const copy = { ...m };
       delete copy.e2ee;
       delete copy.ppqSealed;
       delete copy.ppqReceipt;
+      delete copy.skillName;
       return copy;
     }),
   };
