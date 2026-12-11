@@ -362,9 +362,14 @@ export class McpSession {
     return sanitizeTools(all);
   }
 
-  /** Calls one tool and returns its answer as text for the model. A result the tool marks as an error is a failure. */
-  async callTool(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
+  /**
+   * Calls one tool and returns its answer as text for the model. A result the tool marks as an
+   * error is a failure. `beforeCall` runs once the session is open, right before the call is
+   * sent, and may throw to send nothing (the first call of an answer waits for `initialize`).
+   */
+  async callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, beforeCall?: () => void): Promise<string> {
     await this.connect(signal);
+    beforeCall?.();
     const result = await this.request('tools/call', { name, arguments: args }, signal);
     if (result.isError === true) throw new AiError('bad-request', `tool ${name} said it failed`);
     // A server that echoes its token must not get it sent to the model, or kept in her chat.

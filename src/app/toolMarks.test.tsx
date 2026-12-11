@@ -156,6 +156,30 @@ describe('an answer when the phone changes hands', () => {
     await act(async () => release?.());
   });
 
+  it('reads which tools are offered again during the answer, so a server marked a parent\'s own is not called for her', async () => {
+    let settings: Settings = SETTINGS;
+    const phone = services(
+      () => settings,
+      () => new Promise(() => undefined),
+    );
+    render(<App services={phone.services} parent={fakeParent().parent} />);
+    await pickMode(/כלים/);
+    await say('איך מגיעים?');
+    await waitFor(() => expect(phone.requests).toHaveLength(1));
+    const now = phone.requests[0].toolsNow!;
+    expect(now().map((tool) => tool.server)).toEqual([KID]);
+    settings = { ...SETTINGS, toolServers: SETTINGS.toolServers!.map((server) => ({ ...server, audience: 'parent' as const })) };
+    expect(now()).toEqual([]);
+  });
+
+  it('gives no tools list to a call outside the tools mode', async () => {
+    const phone = services(() => SETTINGS);
+    render(<App services={phone.services} parent={fakeParent().parent} />);
+    await say('שלום');
+    await waitFor(() => expect(phone.requests).toHaveLength(1));
+    expect(phone.requests[0]).not.toHaveProperty('toolsNow');
+  });
+
   it('the parent area\'s switch counts as a change of hands at once, while the answer is still being written', async () => {
     const { parent, phone: stored } = fakeParent({ pin: '2468', apiKey: 'sk-test' });
     stored.settings = { ...SETTINGS, parentUse: true };

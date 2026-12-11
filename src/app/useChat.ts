@@ -375,6 +375,8 @@ export function useChat(services: Services): ChatController {
             // (`callFor`: the parent area's model, or a parent's pick the provider's list said can call them.)
             ...(forMode === 'tools' ? { tools: call.tools } : {}),
             stillSameHands,
+            // A tool turned off, or a server marked otherwise, during the answer is not called.
+            ...(forMode === 'tools' ? { toolsNow: () => callFor(forMode, services.loadSettings(), base).tools } : {}),
             // By the provider's tag saved with the choice (or with the pick); send.ts leaves it off for a search or a file.
             ...((call.picked ? call.e2ee : isE2ee(model, settings)) ? { e2ee: true } : {}),
             // By PayPerQ's `zdr` tag saved with the choice (or with the pick): the call asks for zero data retention.
