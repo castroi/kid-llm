@@ -15,6 +15,7 @@ import { exportChats, handOver, importChats } from './storage/backup';
 import { openChatStore, requestPersistence, type ChatStore } from './storage/chatStore';
 import { checkPin, hasPin, lockedFor, setPin } from './storage/pin';
 import { clearLastPicks, loadLastPicks, saveLastPicks } from './storage/lastPicks';
+import { loadStarredModels, saveStarredModels } from './storage/starredModels';
 import { forgetSetup, hasSetup, loadApiKey, loadSettings, saveApiKey, saveSettings } from './storage/settings';
 import { applyTheme, loadTheme } from './storage/theme';
 import { trimOldFiles } from './storage/trimFiles';
@@ -102,6 +103,9 @@ function browserServices(store: ChatStore | null): Services {
     // A parent's last picks of model, for the next new parent's own chat (src/storage/lastPicks.ts).
     loadLastPicks: () => loadLastPicks(),
     saveLastPicks: (picks) => saveLastPicks(picks),
+    // The models a parent starred in the model picker (src/storage/starredModels.ts).
+    loadStarredModels: () => loadStarredModels(),
+    saveStarredModels: (starred) => saveStarredModels(starred),
     // The small copy of an old picture is drawn the same way as any picture she attaches: only what is seen.
     ...(store
       ? {

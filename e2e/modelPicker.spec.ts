@@ -77,3 +77,24 @@ test('when the new list no longer has the focused model, focus goes to the sheet
   await expect(sheet).toBeFocused();
   await expect(sheet.getByLabel('סינון לפי שם או תג')).not.toBeFocused();
 });
+
+test('a starred model is shown first from the next opening, and stays starred after the app is opened again', async ({ page }) => {
+  const { sheet, release } = await openParentChat(page);
+  release();
+  const options = sheet.locator('.model-option .model-id');
+  await expect(options).toHaveText(['private/alpha', 'beta/model']);
+  const star = sheet.getByRole('button', { name: 'כוכב: Beta' });
+  const box = (await star.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(48);
+  expect(box.height).toBeGreaterThanOrEqual(48);
+  await star.tap();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  // Not moved from under the finger.
+  await expect(options).toHaveText(['private/alpha', 'beta/model']);
+  await sheet.getByRole('button', { name: 'סגירה' }).tap();
+
+  await page.reload();
+  await page.getByRole('button', { name: /^מודל:/ }).tap();
+  await expect(options).toHaveText(['beta/model', 'private/alpha']);
+  await expect(sheet.getByRole('button', { name: 'כוכב: Beta' })).toHaveAttribute('aria-pressed', 'true');
+});
