@@ -16,6 +16,20 @@ describe('parseInline', () => {
     expect(kinds('כלומר 87.5%.')).toEqual(['text:כלומר ', 'ltr:87.5%', 'text:.']);
   });
 
+  it('reads a hyphen after a Hebrew prefix as part of the word, not as a minus', () => {
+    expect(kinds('עכשיו חסרי מ-14:20 עוד 5 שעות.')).toEqual(['text:עכשיו חסרי מ-14:20 עוד 5 שעות.']);
+    expect(kinds('נוסיף ל-9:20:')).toEqual(['text:נוסיף ל-9:20:']);
+    expect(kinds('ב-15:00 וגם ש-14:20')).toEqual(['text:ב-15:00 וגם ש-14:20']);
+    expect(kinds('נסענו ל-12 km')).toEqual(['text:נסענו ל-', 'ltr:12 km']);
+    expect(kinds('נוסיף ל-9 + 3 = 12')).toEqual(['text:נוסיף ל-', 'ltr:9 + 3 = 12']);
+    expect(kinds('בערך ב-+3')).toEqual(['text:בערך ב-', 'ltr:+3']);
+  });
+
+  it('still keeps a real minus after a space with its number', () => {
+    expect(kinds('פחות -5 מעלות')).toEqual(['text:פחות ', 'ltr:-5', 'text: מעלות']);
+    expect(kinds('~~מ-14:20~~')).toEqual(['strike:מ-14:20']);
+  });
+
   it('leaves plain numbers in a sentence alone', () => {
     expect(kinds('בשנת 2026 היו 3 חתולים')).toEqual(['text:בשנת 2026 היו 3 חתולים']);
   });

@@ -44,6 +44,9 @@ const EXPRESSION = String.raw`${NUMBER}(?:\s*[-+*/÷×=<>^]\s*${NUMBER})+%?`;
 const SIGNED_OR_UNIT = String.raw`[-+]\d[\d.,]{0,30}%?|\d[\d.,]{0,30}\s?(?:%|°[a-zA-Z]?|[a-zA-Z]{1,12}\b)`;
 const INLINE = new RegExp(String.raw`\x60([^\x60\n]+)\x60|\*\*([^*\n]+)\*\*|~~([^~\s](?:[^~\n]*[^~\s])?)~~|\[([^\]\n]{1,300})\]\((https?:\/\/(?:[^\s()]|\([^\s()]{0,200}\)){1,2000})\)|(https?:\/\/\S+)|(${EXPRESSION}|${SIGNED_OR_UNIT})`, 'g');
 
+/** A Hebrew letter, final forms included (U+05D0–U+05EA). */
+const HEBREW_LETTER = /[א-ת]/;
+
 /** What may follow an address without being part of it. */
 const ADDRESS_END = ';:!?\'"*\u05F4';
 
@@ -82,8 +85,16 @@ function splitInline(line: string): Inline[] {
     else parts.push({ kind, text });
   };
   let from = 0;
-  for (const match of line.matchAll(INLINE)) {
+  // Its own copy: struck text is split again inside this loop, which would move a shared one's place.
+  const inline = new RegExp(INLINE.source, 'g');
+  for (let match = inline.exec(line); match; match = inline.exec(line)) {
     const [whole, code, bold, strike, label, labelled, link, maths] = match;
+    // "מ-14:20", "ל-12 km": a hyphen after a Hebrew letter joins a prefix to the number, it is
+    // not a minus. It stays with the word, and what follows it is matched again on its own.
+    if (maths !== undefined && /^[-+]/.test(whole) && HEBREW_LETTER.test(line[match.index - 1] ?? '')) {
+      inline.lastIndex = match.index + 1;
+      continue;
+    }
     push('text', line.slice(from, match.index));
     from = match.index + whole.length;
     if (code !== undefined) push('code', code);
