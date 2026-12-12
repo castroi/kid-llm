@@ -248,13 +248,22 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
   };
 
   const toggleStar = (model: string) => {
-    if (!starred || !stars) return;
-    const on = !starred[tab].includes(model);
-    if (on && starred[tab].length >= MAX_STARRED_PER_PROVIDER) {
+    if (!stars) return;
+    // Read again, so a star changed meanwhile in another tab of the site isn't written over.
+    let now = stars.load();
+    const on = !now[tab].includes(model);
+    // A star on a model the provider no longer lists can't be taken away here (it has no button):
+    // once the list came for this opening, such stars make room for a new one.
+    if (on && now[tab].length >= MAX_STARRED_PER_PROVIDER && fresh && entry.models) {
+      const listed = new Set(entry.models.map((m) => m.id));
+      now = { ...now, [tab]: now[tab].filter((id) => listed.has(id)) };
+    }
+    if (on && now[tab].length >= MAX_STARRED_PER_PROVIDER) {
+      setStarred(now);
       setStarsFull(true);
       return;
     }
-    const next = withStar(starred, tab, model, on);
+    const next = withStar(now, tab, model, on);
     setStarsFull(false);
     setStarred(next);
     stars.save(next);
@@ -491,7 +500,7 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
                       </button>
                       {/* Picks nothing, so it works also from a list that hasn't come again for this opening, and without a key. */}
                       {starred && (
-                        <button type="button" className="icon-button star-button" aria-pressed={starred[tab].includes(m.id)} aria-label={`כוכב: ${m.name}`} onClick={() => toggleStar(m.id)}>
+                        <button type="button" className="icon-button star-button" aria-pressed={starred[tab].includes(m.id)} aria-label={`כוכב: ${m.id}`} onClick={() => toggleStar(m.id)}>
                           <StarIcon filled={starred[tab].includes(m.id)} />
                         </button>
                       )}

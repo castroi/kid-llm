@@ -571,7 +571,8 @@ describe('a list kept from an earlier opening', () => {
       const user = userEvent.setup();
       const full = Array.from({ length: MAX_STARRED_PER_PROVIDER }, (_, i) => `other-${i}`);
       const starred = starring({ venice: full, payperq: [] });
-      open({ stars: starred.stars });
+      // Every starred model is still listed, so none makes room.
+      open({ stars: starred.stars }, (provider) => Promise.resolve(provider === 'venice' ? [...VENICE, ...full.map((id) => model(id))] : PPQ));
       await screen.findByText('glm-flash', { selector: '.model-id' });
       await user.click(star('glm-flash'));
       expect(starred.save).not.toHaveBeenCalled();
@@ -579,6 +580,29 @@ describe('a list kept from an earlier opening', () => {
       expect(screen.getByText(new RegExp(`עד ${MAX_STARRED_PER_PROVIDER} מודלים`))).toBeInTheDocument();
       await user.click(screen.getByRole('tab', { name: 'PayPerQ' }));
       expect(screen.queryByText(new RegExp(`עד ${MAX_STARRED_PER_PROVIDER} מודלים`))).not.toBeInTheDocument();
+    });
+
+    it("makes room for a new star by taking away those on models the provider no longer lists", async () => {
+      const user = userEvent.setup();
+      const gone = Array.from({ length: MAX_STARRED_PER_PROVIDER - 1 }, (_, i) => `gone-${i}`);
+      const starred = starring({ venice: ['venice-uncensored', ...gone], payperq: ['private/deepseek'] });
+      open({ stars: starred.stars });
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      await waitFor(() => expect(document.querySelector('.model-option[aria-disabled]')).toBeNull());
+      await user.click(star('glm-flash'));
+      expect(starred.kept()).toEqual({ venice: ['venice-uncensored', 'glm-flash'], payperq: ['private/deepseek'] });
+      expect(star('glm-flash')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it("doesn't write over a star changed elsewhere while the picker is open", async () => {
+      const user = userEvent.setup();
+      const starred = starring();
+      open({ stars: starred.stars });
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      // Another tab of the site stars a PayPerQ model meanwhile.
+      starred.stars.save({ venice: [], payperq: ['private/deepseek'] });
+      await user.click(star('glm-flash'));
+      expect(starred.kept()).toEqual({ venice: ['glm-flash'], payperq: ['private/deepseek'] });
     });
 
     it('offers no stars where nothing keeps them', async () => {

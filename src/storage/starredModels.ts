@@ -10,8 +10,8 @@ import { isModelId } from '../ai/models';
  */
 export const STARRED_MODELS_KEY = 'kid-llm.starredModels.v1';
 
-/** More than anyone stars; a longer list kept on the phone is cut here. */
-export const MAX_STARRED_PER_PROVIDER = 50;
+/** Half of the models the picker shows, so starred models never crowd out the rest; a longer list kept on the phone is cut here. */
+export const MAX_STARRED_PER_PROVIDER = 20;
 
 export type StarredModels = Readonly<Record<AiProviderId, readonly string[]>>;
 
