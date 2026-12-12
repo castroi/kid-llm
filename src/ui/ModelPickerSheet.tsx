@@ -248,12 +248,13 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
   };
 
   const toggleStar = (model: string) => {
-    if (!stars) return;
-    // Read again, so a star changed meanwhile in another tab of the site isn't written over.
+    if (!stars || !starred) return;
+    // What the button shows is what the tap does; the stars are read again, so one changed meanwhile
+    // in another tab of the site isn't written over.
+    const on = !starred[tab].includes(model);
     let now = stars.load();
-    const on = !now[tab].includes(model);
-    // A star on a model the provider no longer lists can't be taken away here (it has no button):
-    // once the list came for this opening, such stars make room for a new one.
+    // A star on a model the list doesn't show (the provider no longer lists it, or it is offline now)
+    // can't be taken away here, having no button: once the list came for this opening, such stars make room for a new one.
     if (on && now[tab].length >= MAX_STARRED_PER_PROVIDER && fresh && entry.models) {
       const listed = new Set(entry.models.map((m) => m.id));
       now = { ...now, [tab]: now[tab].filter((id) => listed.has(id)) };
@@ -434,7 +435,7 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
               {/* Always there, so VoiceOver announces it when it appears inside it. */}
               {starred && (
                 <div className="status" role="status">
-                  {starsFull && <p className="hint warning">אפשר לסמן בכוכב עד {MAX_STARRED_PER_PROVIDER} מודלים של {name}. מסירים כוכב ממודל אחר כדי להוסיף.</p>}
+                  {starsFull && <p className="hint warning">אפשר לסמן בכוכב עד {MAX_STARRED_PER_PROVIDER} מודלים של {name}. מסירים כוכב ממודל אחר כדי להוסיף.{!fresh && ' כוכבים של מודלים שכבר לא ברשימה יפנו מקום כשהרשימה תתעדכן.'}</p>}
                 </div>
               )}
               {/* Always there, hidden once the list came, so the list below doesn't move when it does. */}

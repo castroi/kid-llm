@@ -605,6 +605,17 @@ describe('a list kept from an earlier opening', () => {
       expect(starred.kept()).toEqual({ venice: ['glm-flash'], payperq: ['private/deepseek'] });
     });
 
+    it('does what the star showed, also when another tab changed that star meanwhile', async () => {
+      const user = userEvent.setup();
+      const starred = starring();
+      open({ stars: starred.stars });
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      starred.stars.save({ venice: ['glm-flash'], payperq: [] });
+      await user.click(star('glm-flash'));
+      expect(starred.kept()).toEqual({ venice: ['glm-flash'], payperq: [] });
+      expect(star('glm-flash')).toHaveAttribute('aria-pressed', 'true');
+    });
+
     it('offers no stars where nothing keeps them', async () => {
       open();
       await screen.findByText('glm-flash', { selector: '.model-id' });
