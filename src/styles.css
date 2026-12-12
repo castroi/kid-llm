@@ -1227,6 +1227,28 @@ textarea.input {
   list-style: none;
 }
 
+/* A model with its star button beside it. */
+.model-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.model-row > .model-option {
+  flex: 1;
+  min-width: 0;
+}
+
+.star-button {
+  flex: none;
+  color: var(--muted);
+}
+
+/* Filled as well as coloured, so a starred model shows without telling colours apart. */
+.star-button[aria-pressed='true'] {
+  color: var(--accent);
+}
+
 .model-option {
   display: flex;
   flex-direction: column;

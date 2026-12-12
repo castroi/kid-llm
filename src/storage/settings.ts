@@ -6,6 +6,7 @@ import { canSearchAuto, isSkillId, MAX_SKILL_NAME_CHARS, skillNameOf, type Chat,
 import { MODES, type ModeId } from '../core/modes';
 import { cut } from '../core/text';
 import { LAST_PICKS_KEY } from './lastPicks';
+import { STARRED_MODELS_KEY } from './starredModels';
 
 /** A tool server the parent added (src/ai/tools.ts): its address, its token, its tools as last loaded, and which are on. */
 export interface ToolServer {
@@ -578,6 +579,8 @@ export function forgetSetup(storage: KeyValue = localStorage): boolean {
     storage.removeItem(SETTINGS_KEY);
     // A parent's last picks of model go with the setup they were made with.
     storage.removeItem(LAST_PICKS_KEY);
+    // So do the models starred in the model picker.
+    storage.removeItem(STARRED_MODELS_KEY);
     return true;
   } catch {
     return false;

@@ -3,7 +3,8 @@ import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, filterModels, mayBeOpus48, type ModelInfo } from '../ai/models';
 import { canSearchAuto, type DrawPick, type ParentPick, type SearchChoice, type ToolsPick } from '../core/chat';
 import type { ModelListCache } from '../app/modelLists';
-import { CheckIcon, CloseIcon } from './icons';
+import { MAX_STARRED_PER_PROVIDER, starredFirst, withStar, type StarredModels } from '../storage/starredModels';
+import { CheckIcon, CloseIcon, StarIcon } from './icons';
 import { MAX_SHOWN_MODELS, ModelTags } from './ModelField';
 
 const PROVIDERS: readonly AiProviderId[] = ['venice', 'payperq'];
@@ -90,6 +91,11 @@ export interface ModelPickerSheetProps {
    * button on a tap, so the element focused before opening can't be relied on.
    */
   returnTo?: RefObject<HTMLElement | null>;
+  /**
+   * The models the parent starred (src/storage/starredModels.ts): read when the sheet opens, saved
+   * at each tap of a star. Absent where nothing is kept; then no stars are offered.
+   */
+  stars?: { load: () => StarredModels; save: (starred: StarredModels) => void };
 }
 
 /**
@@ -121,7 +127,7 @@ export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchC
  * Names, tags and prices are the provider's, shown left to right. From drawing it sets the drawing
  * pick, from the tools mode the tools pick, and from a text mode the text pick, with its web search.
  */
-export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, toolsPick, provider, model, hasKey, hasMessages, lists, onPick, onDrawPick, onToolsPick, onClose, returnTo }: ModelPickerSheetProps) {
+export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, toolsPick, provider, model, hasKey, hasMessages, lists, onPick, onDrawPick, onToolsPick, onClose, returnTo, stars }: ModelPickerSheetProps) {
   const sheet = useRef<HTMLElement>(null);
   const ids = useId();
   const drawing = group === 'draw';
@@ -143,6 +149,13 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
   // contradicts the count that is seen.
   const [said, setSaid] = useState<{ text: string; of: readonly ModelInfo[] | null }>({ text: '', of: null });
   const tabs = useRef<Partial<Record<AiProviderId, HTMLButtonElement | null>>>({});
+  // The stars as they are now, shown on each model's star button.
+  const [starred, setStarred] = useState<StarredModels | null>(() => stars?.load() ?? null);
+  // The order is the one the stars had when the sheet opened: a model starred now doesn't jump from
+  // under the finger (or take focus with it); it is shown first from the next opening.
+  const [starredAtOpen] = useState(starred);
+  // Said once a star can't be added: the list is full.
+  const [starsFull, setStarsFull] = useState(false);
 
   // Focus goes into the sheet when it opens, and back to the button that opened it when it closes.
   useEffect(() => {
@@ -188,7 +201,7 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
   const fresh = endedNow && !entry.failed;
   const refreshFailed = endedNow && entry.failed;
   const text = entry.models ? modelsFor(group, entry.models) : [];
-  const matching = filterModels(text, typed);
+  const matching = starredFirst(filterModels(text, typed), starredAtOpen?.[tab] ?? []);
   const canPick = hasKey[tab] && fresh;
 
   // A list that came in the background keeps every option it still has (they are keyed by name). If
@@ -234,10 +247,34 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
     if (pickHere) onPick({ ...pickHere, search: searchFor(tab, pickHere.model, next) });
   };
 
+  const toggleStar = (model: string) => {
+    if (!stars || !starred) return;
+    // What the button shows is what the tap does; the stars are read again, so one changed meanwhile
+    // in another tab of the site isn't written over.
+    const on = !starred[tab].includes(model);
+    let now = stars.load();
+    // A star on a model the list doesn't show (the provider no longer lists it, or it is offline now)
+    // can't be taken away here, having no button: once the list came for this opening, such stars make room for a new one.
+    if (on && now[tab].length >= MAX_STARRED_PER_PROVIDER && fresh && entry.models) {
+      const listed = new Set(entry.models.map((m) => m.id));
+      now = { ...now, [tab]: now[tab].filter((id) => listed.has(id)) };
+    }
+    if (on && now[tab].length >= MAX_STARRED_PER_PROVIDER) {
+      setStarred(now);
+      setStarsFull(true);
+      return;
+    }
+    const next = withStar(now, tab, model, on);
+    setStarsFull(false);
+    setStarred(next);
+    stars.save(next);
+  };
+
   const moveTab = (from: AiProviderId, step: number) => {
     const next = providers[(providers.indexOf(from) + step + providers.length) % providers.length];
     setTab(next);
     setTyped('');
+    setStarsFull(false);
     focusedOption.current = null;
     tabs.current[next]?.focus();
   };
@@ -279,6 +316,7 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
                 onClick={() => {
                   setTab(id);
                   setTyped('');
+                  setStarsFull(false);
                   focusedOption.current = null;
                 }}
                 onKeyDown={(event) => {
@@ -393,6 +431,13 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
               />
               {/* Seen, not announced: it follows the list, which may change in the background. */}
               <p className="hint model-count">{countText(matching.length)}</p>
+              {starred && <p className="hint">מודלים שסומנו בכוכב מוצגים ראשונים. כוכב חדש מזיז את המודל לראש הרשימה מהפתיחה הבאה.</p>}
+              {/* Always there, so VoiceOver announces it when it appears inside it. */}
+              {starred && (
+                <div className="status" role="status">
+                  {starsFull && <p className="hint warning">אפשר לסמן בכוכב עד {MAX_STARRED_PER_PROVIDER} מודלים של {name}. מסירים כוכב ממודל אחר כדי להוסיף.{!fresh && ' כוכבים של מודלים שכבר לא ברשימה יפנו מקום כשהרשימה תתעדכן.'}</p>}
+                </div>
+              )}
               {/* Always there, hidden once the list came, so the list below doesn't move when it does. */}
               <p id={`${ids}-updating`} className="hint model-updating" aria-hidden={fresh || refreshFailed || !hasKey[tab] || undefined}>
                 הרשימה מתעדכנת; אפשר לבחור ממנה כשתתעדכן.
@@ -410,7 +455,7 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
                   }}
                 >
                   {matching.slice(0, MAX_SHOWN_MODELS).map((m) => (
-                    <li key={m.id}>
+                    <li key={m.id} className="model-row">
                       <button
                         type="button"
                         className="model-option"
@@ -454,6 +499,12 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
                           </span>
                         )}
                       </button>
+                      {/* Picks nothing, so it works also from a list that hasn't come again for this opening, and without a key. */}
+                      {starred && (
+                        <button type="button" className="icon-button star-button" aria-pressed={starred[tab].includes(m.id)} aria-label={`כוכב: ${m.id}`} onClick={() => toggleStar(m.id)}>
+                          <StarIcon filled={starred[tab].includes(m.id)} />
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>

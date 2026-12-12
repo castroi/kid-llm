@@ -5,6 +5,7 @@ import type { AiProviderId } from '../ai/catalog';
 import type { ModelInfo } from '../ai/models';
 import type { ParentPick } from '../core/chat';
 import { createModelListCache } from '../app/modelLists';
+import { MAX_STARRED_PER_PROVIDER, type StarredModels } from '../storage/starredModels';
 import { ModelPickerSheet, modelsFor, pickOf, searchFor, toolsPickOf, type ModelPickerSheetProps } from './ModelPickerSheet';
 
 function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
@@ -500,5 +501,125 @@ describe('a list kept from an earlier opening', () => {
     expect(onPick).not.toHaveBeenCalled();
     await cache.answer('payperq', PPQ);
     expect(onPick).toHaveBeenCalledWith({ provider: 'payperq', model: 'meta-llama/llama-3.3-70b', search: 'off', zdr: true });
+  });
+
+  describe('stars', () => {
+    function starring(initial: StarredModels = { venice: [], payperq: [] }) {
+      let kept = initial;
+      const save = vi.fn((next: StarredModels) => {
+        kept = next;
+      });
+      return { stars: { load: () => kept, save }, save, kept: () => kept };
+    }
+    const shownIds = () => [...document.querySelectorAll('.model-option .model-id')].map((el) => el.textContent);
+    const star = (name: string) => screen.getByRole('button', { name: `כוכב: ${name}` });
+
+    it('shows the starred models first, in each tab by its own stars', async () => {
+      const user = userEvent.setup();
+      const { stars } = starring({ venice: ['venice-uncensored'], payperq: ['anthropic/claude-opus-4.8', 'perplexity/sonar'] });
+      open({ stars });
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      expect(shownIds()).toEqual(['venice-uncensored', 'glm-flash']);
+      expect(star('venice-uncensored')).toHaveAttribute('aria-pressed', 'true');
+      expect(star('glm-flash')).toHaveAttribute('aria-pressed', 'false');
+      await user.click(screen.getByRole('tab', { name: 'PayPerQ' }));
+      await screen.findByText('private/deepseek', { selector: '.model-id' });
+      expect(shownIds()).toEqual(['perplexity/sonar', 'anthropic/claude-opus-4.8', 'private/deepseek', 'meta-llama/llama-3.3-70b']);
+    });
+
+    it('keeps starred models first after the list is narrowed', async () => {
+      const user = userEvent.setup();
+      const { stars } = starring({ venice: [], payperq: ['meta-llama/llama-3.3-70b'] });
+      open({ stars, provider: 'payperq' });
+      await screen.findByText('private/deepseek', { selector: '.model-id' });
+      await user.type(screen.getByLabelText('סינון לפי שם או תג'), 'zdr');
+      expect(shownIds()).toEqual(['meta-llama/llama-3.3-70b', 'anthropic/claude-opus-4.8']);
+    });
+
+    it('stars and unstars a model and saves it at once, without picking or moving it until the next opening', async () => {
+      const user = userEvent.setup();
+      const starred = starring();
+      const { onPick, onClose, view, lists } = open({ stars: starred.stars });
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      await user.click(star('venice-uncensored'));
+      expect(starred.save).toHaveBeenLastCalledWith({ venice: ['venice-uncensored'], payperq: [] });
+      expect(star('venice-uncensored')).toHaveAttribute('aria-pressed', 'true');
+      expect(star('venice-uncensored')).toHaveFocus();
+      // It doesn't jump from under the finger.
+      expect(shownIds()).toEqual(['glm-flash', 'venice-uncensored']);
+      expect(onPick).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      view.unmount();
+      open({ stars: starred.stars, lists });
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      expect(shownIds()).toEqual(['venice-uncensored', 'glm-flash']);
+      await user.click(star('venice-uncensored'));
+      expect(starred.kept()).toEqual({ venice: [], payperq: [] });
+      expect(star('venice-uncensored')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('stars a model of a list that is still updating, and without a key', async () => {
+      const user = userEvent.setup();
+      const starred = starring();
+      open({ stars: starred.stars, provider: 'payperq', hasKey: { venice: true, payperq: false } });
+      await screen.findByText('private/deepseek', { selector: '.model-id' });
+      await user.click(star('private/deepseek'));
+      expect(starred.kept().payperq).toEqual(['private/deepseek']);
+    });
+
+    it('says when no more stars can be added', async () => {
+      const user = userEvent.setup();
+      const full = Array.from({ length: MAX_STARRED_PER_PROVIDER }, (_, i) => `other-${i}`);
+      const starred = starring({ venice: full, payperq: [] });
+      // Every starred model is still listed, so none makes room.
+      open({ stars: starred.stars }, (provider) => Promise.resolve(provider === 'venice' ? [...VENICE, ...full.map((id) => model(id))] : PPQ));
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      await user.click(star('glm-flash'));
+      expect(starred.save).not.toHaveBeenCalled();
+      expect(star('glm-flash')).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByText(new RegExp(`עד ${MAX_STARRED_PER_PROVIDER} מודלים`))).toBeInTheDocument();
+      await user.click(screen.getByRole('tab', { name: 'PayPerQ' }));
+      expect(screen.queryByText(new RegExp(`עד ${MAX_STARRED_PER_PROVIDER} מודלים`))).not.toBeInTheDocument();
+    });
+
+    it("makes room for a new star by taking away those on models the provider no longer lists", async () => {
+      const user = userEvent.setup();
+      const gone = Array.from({ length: MAX_STARRED_PER_PROVIDER - 1 }, (_, i) => `gone-${i}`);
+      const starred = starring({ venice: ['venice-uncensored', ...gone], payperq: ['private/deepseek'] });
+      open({ stars: starred.stars });
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      await waitFor(() => expect(document.querySelector('.model-option[aria-disabled]')).toBeNull());
+      await user.click(star('glm-flash'));
+      expect(starred.kept()).toEqual({ venice: ['venice-uncensored', 'glm-flash'], payperq: ['private/deepseek'] });
+      expect(star('glm-flash')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it("doesn't write over a star changed elsewhere while the picker is open", async () => {
+      const user = userEvent.setup();
+      const starred = starring();
+      open({ stars: starred.stars });
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      // Another tab of the site stars a PayPerQ model meanwhile.
+      starred.stars.save({ venice: [], payperq: ['private/deepseek'] });
+      await user.click(star('glm-flash'));
+      expect(starred.kept()).toEqual({ venice: ['glm-flash'], payperq: ['private/deepseek'] });
+    });
+
+    it('does what the star showed, also when another tab changed that star meanwhile', async () => {
+      const user = userEvent.setup();
+      const starred = starring();
+      open({ stars: starred.stars });
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      starred.stars.save({ venice: ['glm-flash'], payperq: [] });
+      await user.click(star('glm-flash'));
+      expect(starred.kept()).toEqual({ venice: ['glm-flash'], payperq: [] });
+      expect(star('glm-flash')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('offers no stars where nothing keeps them', async () => {
+      open();
+      await screen.findByText('glm-flash', { selector: '.model-id' });
+      expect(screen.queryByRole('button', { name: /^כוכב:/ })).not.toBeInTheDocument();
+    });
   });
 });

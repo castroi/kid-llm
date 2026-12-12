@@ -705,6 +705,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
           onToolsPick={setToolsPick}
           onClose={() => setPickingModel(false)}
           returnTo={modelButton}
+          {...(services.loadStarredModels && services.saveStarredModels ? { stars: { load: services.loadStarredModels, save: services.saveStarredModels } } : {})}
         />
       )}
       {parentChat && pickingSkill && skills.length > 0 && (

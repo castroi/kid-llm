@@ -12,6 +12,7 @@ import { cut } from '../core/text';
 import { DEFAULT_MODE, isReady, type ModeId } from '../core/modes';
 import type { ChatStore } from '../storage/chatStore';
 import type { LastPicks } from '../storage/lastPicks';
+import type { StarredModels } from '../storage/starredModels';
 import { callFor, instructionsFor, isE2ee, isZdr, missingForCall, skillFor, type Call, type Settings } from '../storage/settings';
 
 /** A chat with the picks of model of `from` (or none), and everything else as it was. */
@@ -56,6 +57,12 @@ export interface Services {
    */
   loadLastPicks?: () => LastPicks;
   saveLastPicks?: (picks: LastPicks) => void;
+  /**
+   * The models a parent starred in the model picker (src/storage/starredModels.ts): names only,
+   * shown first there. Absent where nothing is kept; then the picker offers no stars.
+   */
+  loadStarredModels?: () => StarredModels;
+  saveStarredModels?: (starred: StarredModels) => void;
   /** Keeps why a message failed (reason and detail), for the parent area: in memory only (src/app/sendProblems.ts). */
   noteSendProblem?: (problem: string) => void;
   /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */

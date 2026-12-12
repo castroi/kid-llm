@@ -39,7 +39,7 @@ async function openParentChat(page: Page, later: object[] = [ALPHA, BETA]) {
   const sheet = page.getByRole('dialog', { name: 'מודל לשיחה הזאת' });
   // The first opening loads the list; closed, then opened again while the new one is held back.
   await modelButton.tap();
-  await expect(sheet.getByRole('button', { name: /private\/alpha/ })).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(sheet.locator('.model-option', { hasText: 'private/alpha' })).not.toHaveAttribute('aria-disabled', 'true');
   await sheet.getByRole('button', { name: 'סגירה' }).tap();
   await expect(sheet).toBeHidden();
   await modelButton.tap();
@@ -49,7 +49,7 @@ async function openParentChat(page: Page, later: object[] = [ALPHA, BETA]) {
 
 test('opened again, the model picker shows its list at once, and the list stays put with its focus when the new one comes', async ({ page }) => {
   const { sheet, release } = await openParentChat(page);
-  const alpha = sheet.getByRole('button', { name: /private\/alpha/ });
+  const alpha = sheet.locator('.model-option', { hasText: 'private/alpha' });
   // The kept list, at once, while the new one is on its way: seen, not yet pickable.
   await expect(alpha).toBeVisible();
   await expect(sheet.getByText('טוענים את רשימת המודלים…')).toHaveCount(0);
@@ -70,10 +70,31 @@ test('opened again, the model picker shows its list at once, and the list stays 
 
 test('when the new list no longer has the focused model, focus goes to the sheet, not to the filter', async ({ page }) => {
   const { sheet, release } = await openParentChat(page, [ALPHA]);
-  const beta = sheet.getByRole('button', { name: /beta\/model/ });
+  const beta = sheet.locator('.model-option', { hasText: 'beta/model' });
   await beta.focus();
   release();
   await expect(beta).toHaveCount(0);
   await expect(sheet).toBeFocused();
   await expect(sheet.getByLabel('סינון לפי שם או תג')).not.toBeFocused();
+});
+
+test('a starred model is shown first from the next opening, and stays starred after the app is opened again', async ({ page }) => {
+  const { sheet, release } = await openParentChat(page);
+  release();
+  const options = sheet.locator('.model-option .model-id');
+  await expect(options).toHaveText(['private/alpha', 'beta/model']);
+  const star = sheet.getByRole('button', { name: 'כוכב: beta/model' });
+  const box = (await star.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(48);
+  expect(box.height).toBeGreaterThanOrEqual(48);
+  await star.tap();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  // Not moved from under the finger.
+  await expect(options).toHaveText(['private/alpha', 'beta/model']);
+  await sheet.getByRole('button', { name: 'סגירה' }).tap();
+
+  await page.reload();
+  await page.getByRole('button', { name: /^מודל:/ }).tap();
+  await expect(options).toHaveText(['beta/model', 'private/alpha']);
+  await expect(sheet.getByRole('button', { name: 'כוכב: beta/model' })).toHaveAttribute('aria-pressed', 'true');
 });
