@@ -7,7 +7,7 @@ import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
 import type { Source } from '../ai/sources';
 import { forgetParsed } from '../core/answerText';
 import { canAttachIn, withinLimits, type Attachment } from '../core/attachment';
-import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type DrawPick, type ParentPick, type StoredMessage, type ToolsPick, type ToolTurn } from '../core/chat';
+import { endsWithFilesAlone, MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type DrawPick, type ParentPick, type StoredMessage, type ToolsPick, type ToolTurn } from '../core/chat';
 import type { MemoryAudience, MemoryNotes } from '../core/memory';
 import { cut } from '../core/text';
 import { DEFAULT_MODE, isReady, type ModeId } from '../core/modes';
@@ -401,6 +401,8 @@ export function useChat(services: Services): ChatController {
           // Another picture for the same request counts toward the day once it really arrives.
           if (countOnFirstPiece) count();
         } else {
+          // Files alone, and this call can't carry them (no model for files now, or another mode): nothing of hers would go but a fixed line.
+          if (!withFile && endsWithFilesAlone(base.messages)) throw new AiError('bad-request', 'files alone, and this call carries no files');
           const result = await services.sendChat({
             provider: call.provider,
             model,
@@ -591,7 +593,9 @@ export function useChat(services: Services): ChatController {
     // The answers after her last message are replaced by the new one, once it starts to arrive.
     const base = { ...shown.current, messages: messages.slice(0, last + 1) };
     const replaced = messages.slice(last + 1);
-    if (forMode !== 'draw' && toProviderMessages(base.messages).length === 0) return;
+    if (forMode !== 'draw' && toProviderMessages(base.messages, MAX_CONTEXT_CHARS, call.pictureLimit).length === 0) return;
+    // Files alone go again only to a model that reads them.
+    if (endsWithFilesAlone(base.messages) && !(canAttachIn(forMode) && call.fileModel !== '')) return;
     // Trying again after a failure is free. Asking for another answer when one arrived is
     // a paid call like any message: it stops at the limit, and counts once the new answer arrives.
     const hadAnswer = replaced.some((m) => (m.text.trim() !== '' || m.image !== undefined) && m.state !== 'failed');

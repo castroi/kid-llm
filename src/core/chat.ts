@@ -373,6 +373,8 @@ export function toProviderMessages(messages: readonly StoredMessage[], maxChars:
   // question that already got its answer (also one she stopped) is never sent again on its own.
   const newest = real[real.length - 1];
   if (!newest || newest.role !== 'user' || !hasContent(newest)) return [];
+  // Files alone whose files can't go any more (refused, trimmed, or past the limit) leave nothing to ask about.
+  if (newest.text.trim() === '' && filesToSend(newest.attachments ?? [], maxPictures).length === 0) return [];
   const usable = real.filter(hasContent);
 
   const kept: ChatMessage[] = [];
@@ -404,6 +406,12 @@ export function toProviderMessages(messages: readonly StoredMessage[], maxChars:
 
 /** What is sent for a message of hers that is files alone: the model is told, not left with an empty turn. */
 export const FILES_ONLY = '(No text, only files.)';
+
+/** Whether her newest message is files alone, with no text: such a message needs a call that carries its files. */
+export function endsWithFilesAlone(messages: readonly StoredMessage[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === 'user') return messages[i].text.trim() === '';
+  return false;
+}
 
 /** A message with something to send: text, or (hers) files with no text. */
 function hasContent(message: StoredMessage): boolean {

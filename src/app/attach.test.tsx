@@ -358,6 +358,18 @@ describe('attaching a file', () => {
     await waitFor(() => expect([...store.chats.values()][0]?.messages[0].attachments?.[0].refused).toBe(true));
   });
 
+  it('never asks again about files alone once the parent took the model for files away', async () => {
+    const { requests, settings } = openApp({ fails: (call) => (call === 1 ? new AiError('network') : null) });
+    await attach();
+    await screen.findByText(fileName('דף עבודה.pdf'));
+    await userEvent.click(screen.getByRole('button', { name: 'שליחה' }));
+    const again = await screen.findByRole('button', { name: 'ננסה שוב' });
+    delete settings.fileModel;
+    await userEvent.click(again);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requests).toHaveLength(1);
+  });
+
   it('keeps sending the file after a failure that is not about the file', async () => {
     const { requests } = openApp({ fails: (call) => (call === 1 ? new AiError('network') : null) });
     await attach();
