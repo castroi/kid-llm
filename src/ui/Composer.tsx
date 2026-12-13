@@ -341,7 +341,7 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
             <StopIcon />
           </button>
         ) : (
-          <button type="submit" className="round-button" aria-label="שליחה" disabled={blocked || preparing || tooMany || text.trim() === ''}>
+          <button type="submit" className="round-button" aria-label="שליחה" disabled={blocked || preparing || tooMany || (text.trim() === '' && ready.length === 0)}>
             <SendIcon />
           </button>
         )}

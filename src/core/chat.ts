@@ -319,9 +319,10 @@ export function titleFrom(text: string): string {
   return line.length > TITLE_CHARS ? `${cut(line, TITLE_CHARS).trimEnd()}…` : line;
 }
 
-/** Adds a message; the chat is named after her first one. Returns a new chat, the old one is untouched. */
+/** Adds a message; the chat is named after her first one with words (one of files alone has none). Returns a new chat, the old one is untouched. */
 export function withMessage(chat: Chat, message: StoredMessage): Chat {
-  const first = message.role === 'user' && !chat.messages.some((m) => m.role === 'user');
+  const worded = (m: StoredMessage) => m.role === 'user' && m.text.trim() !== '';
+  const first = worded(message) && !chat.messages.some(worded);
   return {
     ...chat,
     title: first && chat.title === UNTITLED ? titleFrom(message.text) : chat.title,
@@ -371,15 +372,17 @@ export function toProviderMessages(messages: readonly StoredMessage[], maxChars:
   // Only a conversation that ends with a message of hers has something to answer; a
   // question that already got its answer (also one she stopped) is never sent again on its own.
   const newest = real[real.length - 1];
-  if (!newest || newest.role !== 'user' || newest.text.trim() === '') return [];
-  const usable = real.filter((m) => m.text.trim() !== '');
+  if (!newest || newest.role !== 'user' || !hasContent(newest)) return [];
+  // Files alone whose files can't go any more (refused, trimmed, or past the limit) leave nothing to ask about.
+  if (newest.text.trim() === '' && filesToSend(newest.attachments ?? [], maxPictures).length === 0) return [];
+  const usable = real.filter(hasContent);
 
   const kept: ChatMessage[] = [];
   let used = 0;
   let filesTaken = false;
   for (let i = usable.length - 1; i >= 0; i--) {
     const { role, attachments } = usable[i];
-    const content = cut(usable[i].text, maxChars);
+    const content = usable[i].text.trim() === '' ? FILES_ONLY : cut(usable[i].text, maxChars);
     if (kept.length > 0 && used + content.length > maxChars) break;
     // An answer's tool turns go before it while they fit; when they don't, the answer goes without them.
     let turns = role === 'assistant' ? toolTurnMessages(usable[i].toolTurns ?? []) : [];
@@ -399,6 +402,20 @@ export function toProviderMessages(messages: readonly StoredMessage[], maxChars:
   // A conversation can't open with an answer (or a tool's answer) whose question was dropped.
   while (kept.length > 1 && kept[0].role !== 'user') kept.shift();
   return kept;
+}
+
+/** What is sent for a message of hers that is files alone: the model is told, not left with an empty turn. */
+export const FILES_ONLY = '(No text, only files.)';
+
+/** Whether her newest message is files alone, with no text: such a message needs a call that carries its files. */
+export function endsWithFilesAlone(messages: readonly StoredMessage[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === 'user') return messages[i].text.trim() === '';
+  return false;
+}
+
+/** A message with something to send: text, or (hers) files with no text. */
+function hasContent(message: StoredMessage): boolean {
+  return message.text.trim() !== '' || (message.role === 'user' && (message.attachments?.length ?? 0) > 0);
 }
 
 /** The files of one message as they are sent: numbered as on the screen, without refused ones or pictures past the limit. */

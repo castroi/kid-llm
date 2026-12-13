@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_DOCUMENTS, MAX_PICTURES } from './attachment';
-import { canSearchAuto, MAX_CONTEXT_CHARS, newChat, sanitizeChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
+import { canSearchAuto, endsWithFilesAlone, FILES_ONLY, MAX_CONTEXT_CHARS, newChat, sanitizeChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
 import type { ModeId } from './modes';
 
 let counter = 0;
@@ -63,6 +63,17 @@ describe('titleFrom', () => {
   });
 });
 
+describe('withMessage and files alone', () => {
+  it('names the chat after her first message with words, not one of files alone', () => {
+    const pdf = { kind: 'pdf' as const, bytes: new Uint8Array([1]).buffer, name: '' };
+    const filesOnly = withMessage(newChat('chat', 0, 'c1'), message('user', '', { attachments: [pdf] }));
+    expect(filesOnly.title).toBe(UNTITLED);
+    const worded = withMessage(withMessage(filesOnly, message('assistant', 'תשובה')), message('user', 'מה כתוב בדף?'));
+    expect(worded.title).toBe('מה כתוב בדף?');
+    expect(withMessage(worded, message('user', 'ועוד שאלה')).title).toBe('מה כתוב בדף?');
+  });
+});
+
 describe('toProviderMessages', () => {
   it('sends the whole conversation, oldest first', () => {
     const messages = [message('user', 'א'), message('assistant', 'ב'), message('user', 'ג')];
@@ -88,6 +99,28 @@ describe('toProviderMessages', () => {
       { role: 'assistant', content: 'חצי תשובה' },
       { role: 'user', content: 'ג' },
     ]);
+  });
+
+  it('sends a message of hers that is files alone with a fixed line, and never an empty one without files', () => {
+    const pdf = { kind: 'pdf' as const, bytes: new Uint8Array([1]).buffer, name: '' };
+    expect(toProviderMessages([message('user', '  ', { attachments: [pdf] })])).toEqual([{ role: 'user', content: FILES_ONLY, files: [{ kind: 'pdf', bytes: pdf.bytes, number: 1 }] }]);
+    expect(toProviderMessages([message('user', '  ')])).toEqual([]);
+    // Files alone whose files can't go any more leave nothing to ask about.
+    expect(toProviderMessages([message('user', '', { attachments: [{ ...pdf, refused: true }] })])).toEqual([]);
+    expect(toProviderMessages([message('user', '', { attachments: [{ ...pdf, trimmed: true }] })])).toEqual([]);
+    const photo = { kind: 'image' as const, bytes: new Uint8Array([1]).buffer, name: '' };
+    expect(toProviderMessages([message('user', '', { attachments: [photo] })], MAX_CONTEXT_CHARS, 0)).toEqual([]);
+    // An older message of files alone, whose files no longer go, stays in the talk as the fixed line.
+    expect(toProviderMessages([message('user', '', { attachments: [{ ...pdf, refused: true }] }), message('assistant', 'ב'), message('user', 'ג')])).toEqual([
+      { role: 'user', content: FILES_ONLY },
+      { role: 'assistant', content: 'ב' },
+      { role: 'user', content: 'ג' },
+    ]);
+    expect(endsWithFilesAlone([message('user', '', { attachments: [pdf] }), message('assistant', 'ב')])).toBe(true);
+    expect(endsWithFilesAlone([message('user', '', { attachments: [pdf] }), message('user', 'ג')])).toBe(false);
+    expect(endsWithFilesAlone([])).toBe(false);
+    // An answer with no text is still no answer, files or not.
+    expect(toProviderMessages([message('user', 'א'), message('assistant', '', { attachments: [pdf] })])).toEqual([{ role: 'user', content: 'א' }]);
   });
 
   it('drops the oldest messages of a long conversation, never her newest one', () => {
