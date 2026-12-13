@@ -67,7 +67,7 @@ export const BLOCKING_PROBLEMS: readonly NoteProblem[] = ['empty', 'long', 'mark
 export const NOTE_PROBLEM_TEXT: Record<NoteProblem, string> = {
   empty: 'ההערה ריקה.',
   long: `ההערה ארוכה מ-${MAX_NOTE_CHARS} תווים.`,
-  markup: 'אי אפשר לשמור את הסימנים < ו->.',
+  markup: 'אי אפשר לשמור את הסימנים \u2066<\u2069 ו-\u2066>\u2069.',
   hidden: 'יש בהערה תו נסתר. כדאי להקליד אותה מחדש.',
   secret: 'נראה שיש בהערה חלק ממפתח או מסיסמה של שרת כלים.',
   phone: 'נראה שיש בהערה מספר טלפון.',

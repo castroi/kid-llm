@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ParentServices } from '../app/parentServices';
 import { addNote, blocks, MAX_MEMORY_CHARS, MAX_NOTES, memorySize, NOTE_PROBLEM_TEXT, noteProblems, withoutNote, type MemoryAudience, type MemoryMode, type MemoryNotes, type NoteProblem, type PendingNote } from '../core/memory';
 import type { Settings } from '../storage/settings';
@@ -84,6 +84,11 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
   const ids = useId();
   const deleteButtons = useRef<Record<string, HTMLButtonElement | null>>({});
   const inputs = useRef<Record<MemoryAudience, HTMLInputElement | null>>({ kid: null, parent: null });
+  const deleteQuestion = useRef<HTMLParagraphElement>(null);
+  // The delete question takes focus when it opens, since the button that opened it is gone.
+  useEffect(() => {
+    if (deleting !== null) deleteQuestion.current?.focus();
+  }, [deleting]);
 
   /** Writes a change made to the notes as they are on the phone now (another tab may have changed them). */
   const write = (change: (now: MemoryNotes) => MemoryNotes | string, done: string): boolean => {
@@ -118,6 +123,11 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
     if (!done) return;
     // The approved note's buttons are gone: focus goes to the list it joined.
     window.setTimeout(() => inputs.current[note.audience]?.focus(), 0);
+  };
+
+  const cancelDelete = (id: string) => {
+    setDeleting(null);
+    window.setTimeout(() => deleteButtons.current[id]?.focus(), 0);
   };
 
   const remove = (id: string, done: string, focusAfter: MemoryAudience) => {
@@ -187,8 +197,17 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
                       {note.text}
                     </bdi>
                     {deleting === note.id ? (
-                      <div className="confirm">
-                        <p>למחוק את ההערה? אי אפשר לבטל את זה.</p>
+                      <div
+                        className="confirm"
+                        role="group"
+                        aria-labelledby={`${ids}-delete-${note.id}`}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') cancelDelete(note.id);
+                        }}
+                      >
+                        <p id={`${ids}-delete-${note.id}`} tabIndex={-1} ref={deleteQuestion}>
+                          למחוק את ההערה? אי אפשר לבטל את זה.
+                        </p>
                         <div className="button-row">
                           <button type="button" className="small-button danger" onClick={() => remove(note.id, 'ההערה נמחקה.', audience)}>
                             כן, למחוק
@@ -196,10 +215,7 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
                           <button
                             type="button"
                             className="small-button"
-                            onClick={() => {
-                              setDeleting(null);
-                              window.setTimeout(() => deleteButtons.current[note.id]?.focus(), 0);
-                            }}
+                            onClick={() => cancelDelete(note.id)}
                           >
                             ביטול
                           </button>
@@ -222,7 +238,7 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
                 ))}
               </ul>
             )}
-            <label htmlFor={field}>הערה חדשה</label>
+            <label htmlFor={field}>{audience === 'kid' ? 'הערה חדשה שלה' : 'הערה חדשה של ההורים'}</label>
             <input
               ref={(el) => {
                 inputs.current[audience] = el;

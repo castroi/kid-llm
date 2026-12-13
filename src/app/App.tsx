@@ -5,6 +5,7 @@ import type { StoredMessage } from '../core/chat';
 import { isReady, MODES, modesFor, PARENT_CHAT_MODES, type ModeId } from '../core/modes';
 import { callFor, fileModelFor, isE2ee, missingFor, modelFor, pickGroupOf, pictureLimitFor, skillFor } from '../storage/settings';
 import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
+import { alwaysSearches } from '../ai/models';
 import { Composer, SKILL_NO_TOOLS_MESSAGE, SKILL_TOOLS_ONLY_MESSAGE } from '../ui/Composer';
 import { Conversation } from '../ui/Conversation';
 import { EnclavePanel } from '../ui/EnclavePanel';
@@ -699,7 +700,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
         blocked={blocked}
         attach={(call.picked ? setup.hasKey[call.provider] && call.fileModel !== '' : setup.filesReady) && !blocked && canAttachIn(mode) ? services.prepareAttachment : null}
         pictureLimit={call.pictureLimit}
-        modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true), memory: memoryHere && chat.memory === true } : undefined}
+        modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true), memory: memoryHere && chat.memory === true && call.search === 'off' && !alwaysSearches(call.model) } : undefined}
         modelButtonRef={modelButton}
         skillButtonRef={skillButton}
         skills={

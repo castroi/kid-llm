@@ -468,6 +468,15 @@ describe('memory on the chat screen', () => {
     expect(screen.getByText(/· זיכרון/)).toBeInTheDocument();
   });
 
+  it("doesn't say 'זיכרון' on the model button while the chat searches, since the notes don't go then", async () => {
+    const searching: Chat = { id: 'p-search', title: 'SEARCHING-CHAT', mode: 'chat', createdAt: 1, updatedAt: 1, parentUse: true, memory: true, pick: { provider: 'venice', model: 'chat-model', search: 'on' }, messages: [{ id: 'q', role: 'user', text: 'מחפש', at: 1, mode: 'chat' }] };
+    appOf({ parentUse: true }, [searching]);
+    await userEvent.click(screen.getByRole('button', { name: 'השיחות שלי' }));
+    await userEvent.click(await within(await screen.findByRole('dialog', { name: 'השיחות שלי' })).findByRole('button', { name: /^SEARCHING-CHAT/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^מודל:/ })).toHaveTextContent('chat-model'));
+    expect(screen.getByRole('button', { name: /^מודל:/ })).not.toHaveTextContent('זיכרון');
+  });
+
   it('tells her the app remembers what a parent wrote, only when her notes go with something', () => {
     appOf({ kidMemoryModes: ['chat'] });
     expect(screen.getByText('האפליקציה זוכרת כמה דברים שההורים כתבו')).toBeInTheDocument();
@@ -486,7 +495,7 @@ describe('memory in the parent area', () => {
 
   it('adds a note at once, says what the checks found, and refuses what fails', async () => {
     const { phone } = await openArea({ secrets: ['sk-secret'] });
-    const field = screen.getAllByRole('textbox', { name: 'הערה חדשה' })[0];
+    const field = screen.getAllByRole('textbox', { name: 'הערה חדשה שלה' })[0];
     await userEvent.type(field, 'the key sk-secret');
     expect(screen.getByText(/חלק ממפתח/)).toBeInTheDocument();
     expect(field).toHaveAttribute('aria-invalid', 'true');
@@ -497,7 +506,7 @@ describe('memory in the parent area', () => {
     expect(phone.memory.kid.map((n) => n.text)).toEqual(['phone 054-123-4567']);
     expect(screen.getByText('ההערה נשמרה.')).toBeInTheDocument();
     expect(field).toHaveValue('');
-    const parentField = screen.getAllByRole('textbox', { name: 'הערה חדשה' })[1];
+    const parentField = screen.getAllByRole('textbox', { name: 'הערה חדשה של ההורים' })[0];
     await userEvent.type(parentField, 'vegetarian');
     await userEvent.click(screen.getAllByRole('button', { name: 'הוספה' })[1]);
     expect(phone.memory.parent.map((n) => n.text)).toEqual(['vegetarian']);
@@ -505,6 +514,13 @@ describe('memory in the parent area', () => {
 
   it('deletes a note only after the parent confirms', async () => {
     const { phone } = await openArea({ memory: NOTES });
+    const remove = screen.getByRole('button', { name: 'מחיקת ההערה: KID-NOTE likes horses' });
+    await userEvent.click(remove);
+    // The question takes focus, and Escape cancels it, back to the button.
+    expect(screen.getByRole('group', { name: 'למחוק את ההערה? אי אפשר לבטל את זה.' })).toBeInTheDocument();
+    expect(screen.getByText('למחוק את ההערה? אי אפשר לבטל את זה.')).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'מחיקת ההערה: KID-NOTE likes horses' })).toHaveFocus());
     await userEvent.click(screen.getByRole('button', { name: 'מחיקת ההערה: KID-NOTE likes horses' }));
     await userEvent.click(screen.getByRole('button', { name: 'ביטול' }));
     expect(phone.memory.kid).toHaveLength(1);
@@ -518,7 +534,7 @@ describe('memory in the parent area', () => {
     const { phone } = await openArea({ memory: { kid: [], parent: [], pending: [{ id: 'w1', text: 'from a file', audience: 'kid' }, { id: 'w2', text: 'odd one', audience: 'parent' }] } });
     await userEvent.click(screen.getByRole('button', { name: 'אישור ההערה: from a file' }));
     expect(phone.memory.kid.map((n) => n.text)).toEqual(['from a file']);
-    await waitFor(() => expect(screen.getAllByRole('textbox', { name: 'הערה חדשה' })[0]).toHaveFocus());
+    await waitFor(() => expect(screen.getAllByRole('textbox', { name: 'הערה חדשה שלה' })[0]).toHaveFocus());
     await userEvent.click(screen.getByRole('button', { name: 'דחיית ההערה: odd one' }));
     expect(phone.memory).toMatchObject({ parent: [], pending: [] });
   });
@@ -543,7 +559,7 @@ describe('memory in the parent area', () => {
     await userEvent.click(screen.getByRole('button', { name: 'שמירה' }));
     await waitFor(() => expect(fake.phone.settings).toMatchObject({ kidMemoryModes: ['chat'], memoryDefault: true }));
     fake.phone.refuses = true;
-    await userEvent.type(screen.getAllByRole('textbox', { name: 'הערה חדשה' })[0], 'likes horses{Enter}');
+    await userEvent.type(screen.getAllByRole('textbox', { name: 'הערה חדשה שלה' })[0], 'likes horses{Enter}');
     expect(screen.getByText('האייפון לא שמר את השינוי.')).toBeInTheDocument();
   });
 });
