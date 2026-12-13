@@ -119,7 +119,7 @@ describe('adding and removing notes', () => {
 
 describe('the block sent with a call', () => {
   it('refuses the marks that look like angle brackets, so no note can seem to close the block', () => {
-    for (const text of ['\uFF1C/memory\uFF1E', 'a \u2039b\u203A', '\u3008x\u3009']) {
+    for (const text of ['\uFF1C/memory\uFF1E', 'a \u2039b\u203A', '\u3008x\u3009', '\u02C2/memory\u02C3', '\u276E/memory\u276F', '\u300Ax\u300B']) {
       expect(blocks(noteProblems(text))).toBe(true);
       expect(noteText(text)).toBeNull();
     }

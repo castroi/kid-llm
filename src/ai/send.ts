@@ -125,7 +125,7 @@ export interface ChatRequest {
    * skill, and only when `kidUse` is false: never for a child, never with a search.
    */
   parentMemory?: readonly string[];
-  /** Called once, before the first request, when the call carries memory notes: the answer then keeps the mark. */
+  /** Called once, when a model first answered a request that carried memory notes: the answer then keeps the mark. */
   onMemory?: () => void;
   /**
    * False only when a parent switched the app to their own use in the parent area: the
@@ -234,6 +234,14 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   const written = parts.map((part) => part.trim()).filter((part) => part !== '').join('\n\n');
   const systemPrompt = systemPromptFor(written, searching, withFile, kidUse, req.now ?? new Date(), withTools, memory !== '');
   const fetchFn = req.fetch ?? defaultFetch;
+  // The notes count as sent once a model answered a request that carried them, never before:
+  // a check that failed or a call cut before any answer sent nothing to mark.
+  let memoryTold = false;
+  const memoryReached = () => {
+    if (memory === '' || memoryTold) return;
+    memoryTold = true;
+    req.onMemory?.();
+  };
   const ask = (conversation: ChatMessage[]) => {
     const work = (signal: AbortSignal, alive: () => void, progress: () => void) =>
       ADAPTERS[req.provider].streamChat({
@@ -251,6 +259,7 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
         fetch: fetchFn,
         onDelta: (text) => {
           progress();
+          memoryReached();
           req.onDelta(text);
         },
         ...(req.onEncrypted ? { onEncrypted: req.onEncrypted } : {}),
@@ -267,10 +276,10 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   let text = '';
   // Each pass asks the model once; with tools, at most MAX_TOOL_ROUNDS rounds run, and one more
   // pass gets the limit line. The tools stay offered on every pass, so the request stays valid.
-  if (memory !== '') req.onMemory?.();
   for (let pass = 0; ; pass++) {
     sameHands(req);
     const result = await ask(conversation);
+    memoryReached();
     if (result.finishReason === 'content_filter') throw new AiError('refused');
     text += result.text;
     const calls = withTools ? (result.toolCalls ?? []) : [];

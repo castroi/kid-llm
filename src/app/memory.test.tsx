@@ -172,6 +172,14 @@ describe('sendChat and memory notes', () => {
     expect(system).not.toContain(MEMORY_BASELINE);
   });
 
+  it('marks nothing when no model answered', async () => {
+    let told = 0;
+    await expect(
+      sendChat({ provider: 'venice', model: 'm', systemPrompt: 'P', messages: [{ role: 'user', content: 'hi' }], apiKey: 'sk-test', kidMemory: ['likes horses'], onDelta: () => undefined, onMemory: () => (told += 1), fetch: async () => new Response('no', { status: 500 }) }),
+    ).rejects.toThrow();
+    expect(told).toBe(0);
+  });
+
   it('sends no notes to a model that searches on every call, even sent without search', async () => {
     const { system, told } = await systemOf({ model: 'openai/gpt-x:online', kidUse: false, parentSystemPrompt: 'P', parentMemory: ['vegetarian'], webSearch: false });
     expect(system).toContain('P');
@@ -513,6 +521,13 @@ describe('memory in the parent area', () => {
     await waitFor(() => expect(screen.getAllByRole('textbox', { name: 'הערה חדשה' })[0]).toHaveFocus());
     await userEvent.click(screen.getByRole('button', { name: 'דחיית ההערה: odd one' }));
     expect(phone.memory).toMatchObject({ parent: [], pending: [] });
+  });
+
+  it('clears a waiting note that is already in its list when approved', async () => {
+    const { phone } = await openArea({ memory: { kid: [{ id: 'k1', text: 'same' }], parent: [], pending: [{ id: 'w1', text: 'same', audience: 'kid' }] } });
+    await userEvent.click(screen.getByRole('button', { name: 'אישור ההערה: same' }));
+    expect(phone.memory).toMatchObject({ kid: [{ text: 'same' }], pending: [] });
+    expect(screen.getByText('ההערה כבר הייתה שמורה, והוסרה מההערות שמחכות.')).toBeInTheDocument();
   });
 
   it('shows the checks\' warnings on a note waiting for approval', async () => {

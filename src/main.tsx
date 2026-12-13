@@ -151,11 +151,11 @@ function browserParentServices(store: ChatStore | null): ParentServices {
     sentToday: () => sentToday(Date.now()),
     resetUsage: () => resetUsage(Date.now()),
     deleteAllChats: async () => {
+      // Every memory note first, hers and a parent's, with those waiting for approval: a failure then leaves the chats too, so the message that it failed is true.
+      if (!clearMemory()) throw new Error('memory not cleared');
       await store?.clear();
       // A parent's last picks of model go too: nothing of the chats that were is left to start a new one with.
       clearLastPicks();
-      // And every memory note, hers and a parent's, with those waiting for approval.
-      if (!clearMemory()) throw new Error('memory not cleared');
     },
     loadMemory: () => loadMemory(),
     saveMemory: (notes) => saveMemory(notes),

@@ -112,7 +112,10 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
     }, done);
 
   const approve = (note: PendingNote) => {
-    if (!add(note.audience, note.text, 'ההערה אושרה ונוספה לזיכרון.', (next) => withoutNote(next, note.id))) return;
+    // Already in its list (added by hand since the import): approving it only clears it from the waiting ones.
+    const already = addNote(parent.loadMemory(), note.audience, note.text, newId(), parent.noteHasSecret);
+    const done = !already.ok && already.why === 'duplicate' ? write((now) => withoutNote(now, note.id), 'ההערה כבר הייתה שמורה, והוסרה מההערות שמחכות.') : add(note.audience, note.text, 'ההערה אושרה ונוספה לזיכרון.', (next) => withoutNote(next, note.id));
+    if (!done) return;
     // The approved note's buttons are gone: focus goes to the list it joined.
     window.setTimeout(() => inputs.current[note.audience]?.focus(), 0);
   };
@@ -150,7 +153,7 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
                   <button type="button" className="small-button" aria-label={`אישור ההערה: ${note.text}`} aria-describedby={(pendingProblems.get(note.id) ?? []).some((p) => p !== 'empty') ? `${ids}-pending-${note.id}` : undefined} onClick={() => approve(note)}>
                     אישור
                   </button>
-                  <button type="button" className="small-button" aria-label={`דחיית ההערה: ${note.text}`} onClick={() => remove(note.id, 'ההערה נדחתה ונמחקה.', 'kid')}>
+                  <button type="button" className="small-button" aria-label={`דחיית ההערה: ${note.text}`} onClick={() => remove(note.id, 'ההערה נדחתה ונמחקה.', note.audience)}>
                     דחייה
                   </button>
                 </div>

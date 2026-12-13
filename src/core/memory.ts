@@ -38,7 +38,7 @@ export const EMPTY_MEMORY: MemoryNotes = { kid: [], parent: [], pending: [] };
 export const MAX_NOTE_CHARS = 300;
 
 /** Angle brackets and the marks that look like them, any of which could read as closing the `<memory>` block. */
-const MARKUP = /[<>\u2039\u203A\u2329\u232A\u27E8\u27E9\u3008\u3009\uFE64\uFE65\uFF1C\uFF1E]/;
+const MARKUP = /[<>\u02C2\u02C3\u276E\u276F\u29FC\u29FD\u300A\u300B\u2039\u203A\u2329\u232A\u27E8\u27E9\u3008\u3009\uFE64\uFE65\uFF1C\uFF1E]/;
 
 /** The most notes in one list. */
 export const MAX_NOTES = 50;
@@ -80,7 +80,7 @@ export const NOTE_PROBLEM_TEXT: Record<NoteProblem, string> = {
 
 /** A note as it is kept: one line, spaces joined. Nothing else is changed. */
 export function oneLine(text: string): string {
-  return text.replace(/[\r\n\t ]+/g, ' ').trim();
+  return text.replace(/[\r\n\t \u2028\u2029]+/g, ' ').trim();
 }
 
 /** An Israeli ID number's check digit holds. */
