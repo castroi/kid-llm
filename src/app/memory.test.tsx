@@ -560,6 +560,9 @@ describe('memory in the parent area', () => {
     await openArea({ chats: 1, secrets: ['sk-secret'], memory: { kid: [{ id: 'k1', text: 'key sk-secret' }], parent: [], pending: [] } });
     await userEvent.click(screen.getByRole('button', { name: 'הכנת קובץ גיבוי' }));
     await waitFor(() => expect(screen.getAllByRole('status').some((s) => /הערת זיכרון אחת לא נכנסה לקובץ/.test(s.textContent ?? ''))).toBe(true));
+    // Still said after the file is handed over, so the advice isn't lost before the parent acts on it.
+    await userEvent.click(screen.getByRole('button', { name: 'שמירת הקובץ' }));
+    await waitFor(() => expect(screen.getAllByRole('status').some((s) => /הערת זיכרון אחת לא נכנסה לקובץ/.test(s.textContent ?? '') && s.textContent !== '')).toBe(true));
   });
 
   it('says so also when nothing else was left to back up', async () => {
