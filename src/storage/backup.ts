@@ -9,6 +9,8 @@ export interface Backup {
   chats: number;
   /** How many memory notes are in it, hers and a parent's. Absent = none. */
   notes?: number;
+  /** Notes left out because they hold a saved key or tool token. Absent = none. */
+  notesLeftOut?: number;
 }
 
 const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -24,7 +26,10 @@ export function backupName(now: number): string {
  * Read from the phone one chat at a time; the file itself is held whole in memory until it is
  * handed over. Rejects when the chats can't be read.
  */
-export async function exportChats(store: ChatStore, now: number, notes: BackupNotes = { kid: [], parent: [] }): Promise<Backup> {
+export async function exportChats(store: ChatStore, now: number, given: BackupNotes = { kid: [], parent: [] }, hasSecret: (text: string) => boolean = () => false): Promise<Backup> {
+  // The key and the tool tokens are never in a backup: a note that holds one (typed before it was saved) stays out.
+  const notes = { kid: given.kid.filter((text) => !hasSecret(text)), parent: given.parent.filter((text) => !hasSecret(text)) };
+  const leftOut = given.kid.length + given.parent.length - notes.kid.length - notes.parent.length;
   const packedNotes = encodeNotes(notes);
   const parts: BlobPart[] = [backupHead(), ...(packedNotes.length > 0 ? [new Blob(packedNotes)] : [])];
   let chats = 0;
@@ -35,7 +40,7 @@ export async function exportChats(store: ChatStore, now: number, notes: BackupNo
     parts.push(new Blob(packed));
     chats += 1;
   }
-  return { file: new File(parts, backupName(now), { type: 'application/octet-stream' }), chats, notes: packedNotes.length > 0 ? notesOf(notes.kid).length + notesOf(notes.parent).length : 0 };
+  return { file: new File(parts, backupName(now), { type: 'application/octet-stream' }), chats, notes: packedNotes.length > 0 ? notesOf(notes.kid).length + notesOf(notes.parent).length : 0, ...(leftOut > 0 ? { notesLeftOut: leftOut } : {}) };
 }
 
 /**

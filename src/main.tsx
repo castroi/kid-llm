@@ -163,9 +163,7 @@ function browserParentServices(store: ChatStore | null): ParentServices {
     makeBackup: async () => {
       if (!store) throw new Error('no storage');
       const { kid, parent } = loadMemory();
-      // The key and the tool tokens are never in a backup: a note that holds one (typed before the key was saved) stays out.
-      const texts = (list: typeof kid) => list.map((note) => note.text).filter((text) => !textHasSecret(text));
-      return exportChats(store, Date.now(), { kid: texts(kid), parent: texts(parent) });
+      return exportChats(store, Date.now(), { kid: kid.map((note) => note.text), parent: parent.map((note) => note.text) }, (text) => textHasSecret(text));
     },
     saveBackup: (backup) => handOver(backup),
     importBackup: async (file) => {

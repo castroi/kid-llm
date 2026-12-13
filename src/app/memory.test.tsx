@@ -351,6 +351,10 @@ describe('memory notes in a backup', () => {
     expect(await importChats(memoryStore([]), made.file, () => 'not-saved')).toMatchObject({ notesNotSaved: true });
     // The count is of what was written, after the checks.
     expect((await exportChats(store, 0, { kid: ['ok', 'bad <x>'], parent: [] })).notes).toBe(1);
+    // A note that holds a saved key or token stays out of the file, and the result says how many.
+    const withKey = await exportChats(store, 0, { kid: ['likes horses', 'key sk-live-1234'], parent: ['token sk-live-1234'] }, (text) => text.includes('sk-live-1234'));
+    expect(withKey).toMatchObject({ notes: 1, notesLeftOut: 2 });
+    expect(new Uint8Array(await withKey.file.arrayBuffer()).join(',')).not.toContain(Array.from(new TextEncoder().encode('sk-live-1234')).join(','));
   });
 });
 
@@ -550,6 +554,12 @@ describe('memory in the parent area', () => {
     await openArea({ memory: { kid: [], parent: [], pending: [{ id: 'w1', text: 'see https://example.com', audience: 'kid' }] } });
     const approve = screen.getByRole('button', { name: 'אישור ההערה: see https://example.com' });
     expect(approve).toHaveAccessibleDescription(/.+/);
+  });
+
+  it('says when a backup left out a note that holds a key', async () => {
+    await openArea({ chats: 1, secrets: ['sk-secret'], memory: { kid: [{ id: 'k1', text: 'key sk-secret' }], parent: [], pending: [] } });
+    await userEvent.click(screen.getByRole('button', { name: 'הכנת קובץ גיבוי' }));
+    expect(await screen.findByText(/הערת זיכרון אחת לא נכנסה לקובץ/)).toBeInTheDocument();
   });
 
   it('says when the phone refuses, and saves the settings with "save"', async () => {

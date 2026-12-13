@@ -80,6 +80,11 @@ export function BackupCard({ parent, onImported }: { parent: ParentServices; onI
             הקובץ מוכן: {chatsText(backup.chats)}
             {(backup.notes ?? 0) > 0 && `, ${backup.notes === 1 ? 'הערת זיכרון אחת' : `${backup.notes} הערות זיכרון`}`}, <bdi dir="ltr">{sizeText(backup.file.size)}</bdi>.
           </p>
+          {(backup.notesLeftOut ?? 0) > 0 && (
+            <p className="hint warning">
+              {backup.notesLeftOut === 1 ? 'הערת זיכרון אחת לא נכנסה לקובץ, כי יש בה חלק ממפתח או מסיסמה של שרת כלים. כדאי למחוק אותה בכרטיס "זיכרון".' : `${backup.notesLeftOut} הערות זיכרון לא נכנסו לקובץ, כי יש בהן חלק ממפתח או מסיסמה של שרת כלים. כדאי למחוק אותן בכרטיס "זיכרון".`}
+            </p>
+          )}
           <button type="button" className="button primary" onClick={() => void hand(backup)}>
             שמירת הקובץ
           </button>
