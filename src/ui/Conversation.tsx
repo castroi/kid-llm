@@ -331,15 +331,17 @@ export function Conversation({ messages, writing, onRetry, copyText, links = fal
               {message.attachments && <Attached attachments={message.attachments} />}
               {message.text}
             </div>
-            {/* Only her words are copied; a file she attached never goes to the clipboard. */}
-            <div className="mine-actions">
-              {message.text.trim() !== '' && <CopyButton text={message.text} copyText={copyText} label="העתקה של מה שכתבתי" />}
-              {onRemember && message.text.trim() !== '' && (
-                <button type="button" className="small-button" aria-haspopup="dialog" aria-label="לזיכרון: שמירת ההודעה" onClick={(event) => onRemember(message, event.currentTarget)}>
-                  <span aria-hidden="true">לזיכרון</span>
-                </button>
-              )}
-            </div>
+            {/* Only her words are copied; a file she attached never goes to the clipboard. A message of files alone has no actions, and no empty row. */}
+            {message.text.trim() !== '' && (
+              <div className="mine-actions">
+                <CopyButton text={message.text} copyText={copyText} label="העתקה של מה שכתבתי" />
+                {onRemember && (
+                  <button type="button" className="small-button" aria-haspopup="dialog" aria-label="לזיכרון: שמירת ההודעה" onClick={(event) => onRemember(message, event.currentTarget)}>
+                    <span aria-hidden="true">לזיכרון</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <Answer key={message.id} message={message} writing={writing} last={index === messages.length - 1} onRetry={onRetry} copyText={copyText} links={links} onReceipt={onReceipt} showMemory={showMemory} />

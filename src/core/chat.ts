@@ -319,9 +319,10 @@ export function titleFrom(text: string): string {
   return line.length > TITLE_CHARS ? `${cut(line, TITLE_CHARS).trimEnd()}…` : line;
 }
 
-/** Adds a message; the chat is named after her first one. Returns a new chat, the old one is untouched. */
+/** Adds a message; the chat is named after her first one with words (one of files alone has none). Returns a new chat, the old one is untouched. */
 export function withMessage(chat: Chat, message: StoredMessage): Chat {
-  const first = message.role === 'user' && !chat.messages.some((m) => m.role === 'user');
+  const worded = (m: StoredMessage) => m.role === 'user' && m.text.trim() !== '';
+  const first = worded(message) && !chat.messages.some(worded);
   return {
     ...chat,
     title: first && chat.title === UNTITLED ? titleFrom(message.text) : chat.title,

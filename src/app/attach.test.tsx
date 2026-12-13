@@ -163,6 +163,7 @@ describe('attaching a file', () => {
     expect(requests[0].messages).toEqual([{ role: 'user', content: FILES_ONLY, files: [sentPdf()] }]);
     expect(within(bubble()).getByText(fileName('דף עבודה.pdf'))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'העתקה של מה שכתבתי' })).not.toBeInTheDocument();
+    expect(document.querySelector('.mine-actions')).toBeNull();
     // A follow-up with words sends the files-only message before it, still with its files.
     await say('ועכשיו?', 2);
     expect(requests[1].messages).toEqual([

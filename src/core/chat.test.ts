@@ -63,6 +63,17 @@ describe('titleFrom', () => {
   });
 });
 
+describe('withMessage and files alone', () => {
+  it('names the chat after her first message with words, not one of files alone', () => {
+    const pdf = { kind: 'pdf' as const, bytes: new Uint8Array([1]).buffer, name: '' };
+    const filesOnly = withMessage(newChat('chat', 0, 'c1'), message('user', '', { attachments: [pdf] }));
+    expect(filesOnly.title).toBe(UNTITLED);
+    const worded = withMessage(withMessage(filesOnly, message('assistant', 'תשובה')), message('user', 'מה כתוב בדף?'));
+    expect(worded.title).toBe('מה כתוב בדף?');
+    expect(withMessage(worded, message('user', 'ועוד שאלה')).title).toBe('מה כתוב בדף?');
+  });
+});
+
 describe('toProviderMessages', () => {
   it('sends the whole conversation, oldest first', () => {
     const messages = [message('user', 'א'), message('assistant', 'ב'), message('user', 'ג')];
