@@ -559,7 +559,13 @@ describe('memory in the parent area', () => {
   it('says when a backup left out a note that holds a key', async () => {
     await openArea({ chats: 1, secrets: ['sk-secret'], memory: { kid: [{ id: 'k1', text: 'key sk-secret' }], parent: [], pending: [] } });
     await userEvent.click(screen.getByRole('button', { name: 'הכנת קובץ גיבוי' }));
-    expect(await screen.findByText(/הערת זיכרון אחת לא נכנסה לקובץ/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole('status').some((s) => /הערת זיכרון אחת לא נכנסה לקובץ/.test(s.textContent ?? ''))).toBe(true));
+  });
+
+  it('says so also when nothing else was left to back up', async () => {
+    await openArea({ chats: 0, secrets: ['sk-secret'], memory: { kid: [{ id: 'k1', text: 'key sk-secret' }, { id: 'k2', text: 'token sk-secret again' }], parent: [], pending: [] } });
+    await userEvent.click(screen.getByRole('button', { name: 'הכנת קובץ גיבוי' }));
+    await waitFor(() => expect(screen.getAllByRole('status').some((s) => /אין מה לגבות. 2 הערות זיכרון לא נכנסו לקובץ/.test(s.textContent ?? ''))).toBe(true));
   });
 
   it('says when the phone refuses, and saves the settings with "save"', async () => {

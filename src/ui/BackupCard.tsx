@@ -11,6 +11,15 @@ const HANDED: Record<HandOver, string> = {
   failed: 'חלון השיתוף לא נפתח. כדאי לנסות שוב.',
 };
 
+/** What the parent is told about memory notes a backup left out because they hold a key or a token. */
+function leftOutText(count: number): string {
+  if (count === 0) return '';
+  return count === 1
+    ? 'הערת זיכרון אחת לא נכנסה לקובץ, כי יש בה חלק ממפתח ה-API או מטוקן של שרת כלים. כדאי למחוק אותה בכרטיס "זיכרון: ההערות".'
+    : `${count} הערות זיכרון לא נכנסו לקובץ, כי יש בהן חלק ממפתח ה-API או מטוקן של שרת כלים. כדאי למחוק אותן בכרטיס "זיכרון: ההערות".`;
+}
+
+
 /**
  * Backup, in the parent area: every chat into one file, and a file's chats back onto the phone.
  * Making the file and handing it over are two taps: Safari opens the share sheet only
@@ -28,10 +37,12 @@ export function BackupCard({ parent, onImported }: { parent: ParentServices; onI
     setStatus('מכין את הקובץ...');
     try {
       const made = await parent.makeBackup();
-      if (made.chats === 0 && (made.notes ?? 0) === 0) setStatus('אין שיחות באייפון, אז אין מה לגבות.');
+      // Notes left out because they hold a key or a token are said in the status line, so VoiceOver hears it too.
+      const leftOut = leftOutText(made.notesLeftOut ?? 0);
+      if (made.chats === 0 && (made.notes ?? 0) === 0) setStatus(['אין שיחות באייפון, אז אין מה לגבות.', leftOut].filter(Boolean).join(' '));
       else {
         setBackup(made);
-        setStatus('');
+        setStatus(leftOut);
       }
     } catch {
       setStatus('הכנת הגיבוי לא הצליחה. כדאי לנסות שוב.');
@@ -80,11 +91,6 @@ export function BackupCard({ parent, onImported }: { parent: ParentServices; onI
             הקובץ מוכן: {chatsText(backup.chats)}
             {(backup.notes ?? 0) > 0 && `, ${backup.notes === 1 ? 'הערת זיכרון אחת' : `${backup.notes} הערות זיכרון`}`}, <bdi dir="ltr">{sizeText(backup.file.size)}</bdi>.
           </p>
-          {(backup.notesLeftOut ?? 0) > 0 && (
-            <p className="hint warning">
-              {backup.notesLeftOut === 1 ? 'הערת זיכרון אחת לא נכנסה לקובץ, כי יש בה חלק ממפתח או מסיסמה של שרת כלים. כדאי למחוק אותה בכרטיס "זיכרון".' : `${backup.notesLeftOut} הערות זיכרון לא נכנסו לקובץ, כי יש בהן חלק ממפתח או מסיסמה של שרת כלים. כדאי למחוק אותן בכרטיס "זיכרון".`}
-            </p>
-          )}
           <button type="button" className="button primary" onClick={() => void hand(backup)}>
             שמירת הקובץ
           </button>

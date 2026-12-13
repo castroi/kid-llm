@@ -155,7 +155,7 @@ export function fakeParent(initial: Partial<FakePhone> = {}, check: () => Promis
       // As the real one: a note holding a saved secret stays out of the file.
       const all = [...phone.memory.kid, ...phone.memory.parent];
       const leftOut = all.filter((note) => phone.secrets.some((secret) => note.text.includes(secret))).length;
-      return { file: new File(['x'.repeat(2048)], 'kid-llm-backup-2026-11-16.kidllm'), chats: phone.chats, ...(leftOut > 0 ? { notesLeftOut: leftOut } : {}) };
+      return { file: new File(['x'.repeat(2048)], 'kid-llm-backup-2026-11-16.kidllm'), chats: phone.chats, notes: all.length - leftOut, ...(leftOut > 0 ? { notesLeftOut: leftOut } : {}) };
     },
     saveBackup: async (backup) => {
       phone.handed.push(backup);
