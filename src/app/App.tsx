@@ -14,6 +14,8 @@ import { IncognitoIcon, LockIcon, MenuIcon, ModeIcon, MoonIcon, PlusIcon, RetryI
 import { ModeSheet } from '../ui/ModeSheet';
 import { ModelPickerSheet } from '../ui/ModelPickerSheet';
 import { SkillSheet } from '../ui/SkillSheet';
+import { MemorySheet } from '../ui/MemorySheet';
+import type { MemoryAudience } from '../core/memory';
 import { ParentArea } from '../ui/ParentArea';
 import { createModelListCache } from './modelLists';
 import type { ParentServices } from './parentServices';
@@ -55,6 +57,8 @@ export function readSetup(services: Services) {
     // How many pictures one message can carry: what the model for files reads, at most 5.
     pictureLimit: pictureLimitFor(settings),
     parentUse: settings.parentUse === true,
+    // Her notes go with some of her modes: she is told the app remembers things a parent wrote.
+    kidMemory: settings.parentUse !== true && (settings.kidMemoryModes ?? []).length > 0 && (services.loadMemory?.().kid.length ?? 0) > 0,
     // For a parent's own chat with a pick (`callFor`): the settings without the tool servers' tokens,
     // which the screen has no use for (it only asks whether any tool is on), and which providers
     // have a key, never the key itself. Nor the skills' instructions: the screen shows a skill's
@@ -69,7 +73,7 @@ export function readSetup(services: Services) {
 }
 
 export function App({ services, parent, updates }: { services: Services; parent: ParentServices; updates?: UpdateServices }) {
-  const { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick, setSkill, changedHands } = useChat(services);
+  const { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick, setSkill, setMemory, changedHands } = useChat(services);
   const newVersion = useUpdateCheck(updates);
   // Files older than two weeks are trimmed in the background, never in the chat on the screen.
   useFileTrim(services.trimOldFiles, chat.id, writing);
@@ -82,6 +86,10 @@ export function App({ services, parent, updates }: { services: Services; parent:
   const [pickingMode, setPickingMode] = useState(false);
   const [pickingModel, setPickingModel] = useState(false);
   const [pickingSkill, setPickingSkill] = useState(false);
+  // A message typed in a chat, being saved as a memory note (a parent's own use only): whose list it
+  // goes to, set at the tap from whose chat it is, how many times the app had changed hands then,
+  // and the button that opened the sheet, which gets focus back.
+  const [remembering, setRemembering] = useState<{ text: string; audience: MemoryAudience; hands: number; button: HTMLButtonElement } | null>(null);
   const [inParentArea, setInParentArea] = useState(false);
   // The parent's panel that checks the enclave of the mode's model (only in a parent's own use).
   const [checkingEnclave, setCheckingEnclave] = useState(false);
@@ -159,6 +167,8 @@ export function App({ services, parent, updates }: { services: Services; parent:
       // first, so none is open while they are forgotten. So does the skill sheet, with the parent's skills in it.
       setPickingModel(false);
       setPickingSkill(false);
+      // A note being saved is not saved into the other person's memory.
+      setRemembering(null);
       modelLists?.clear();
       // The parent's encryption panel closes, and doesn't come back by itself.
       setCheckingEnclave(false);
@@ -244,6 +254,24 @@ export function App({ services, parent, updates }: { services: Services; parent:
   if ((!canPickModel || writing) && pickingModel) setPickingModel(false);
   const modelButton = useRef<HTMLButtonElement>(null);
   const skillButton = useRef<HTMLButtonElement>(null);
+  // "Save to memory": a parent's own use, a chat that is not incognito (it leaves nothing on the phone), and a phone that keeps notes.
+  const addNote = services.addNote;
+  const canRemember = setup.parentUse && !incognito && addNote !== undefined && services.noteHasSecret !== undefined;
+  if (!canRemember && remembering) setRemembering(null);
+  const saveNote = (text: string) => {
+    // Only into the list chosen at the tap, and only while the app is still in the same hands.
+    if (!remembering || !addNote || handChanges.current !== remembering.hands || services.loadSettings().parentUse !== true) return 'failed' as const;
+    return addNote(remembering.audience, text);
+  };
+  const closeNoteSheet = (saved: boolean) => {
+    const button = remembering?.button;
+    setRemembering(null);
+    // Back to the button that opened it, or to the mode button when it is gone; never the message box.
+    window.setTimeout(() => (button?.isConnected ? button : document.querySelector<HTMLElement>('.composer .mode-chip'))?.focus(), 0);
+    if (saved) announce('נשמר בזיכרון', ANNOUNCE_AFTER_FOCUS_MS);
+  };
+  // Memory goes with a parent's own chat's calls in chat and tools; drawing never carries notes.
+  const memoryHere = parentChat && pickGroupOf(mode) !== 'draw';
   // A parent's own chat in a parent's own use: the skill button, once a skill is written, and the attached skill's chip.
   const skills = parentChat ? (setup.settings.skills ?? []) : [];
   const attachedSkill = parentChat && chat.skillId ? (skillFor(setup.settings, chat)?.name ?? null) : undefined;
@@ -620,7 +648,16 @@ export function App({ services, parent, updates }: { services: Services; parent:
             </div>
           </div>
         ) : (
-          <Conversation messages={chat.messages} writing={writing} onRetry={retry} copyText={services.copyText} links={setup.parentUse} onReceipt={setup.parentUse ? setReceiptOf : undefined} />
+          <Conversation
+            messages={chat.messages}
+            writing={writing}
+            onRetry={retry}
+            copyText={services.copyText}
+            links={setup.parentUse}
+            onReceipt={setup.parentUse ? setReceiptOf : undefined}
+            showMemory={setup.parentUse}
+            onRemember={canRemember ? (message, button) => setRemembering({ text: message.text, audience: chat.parentUse === true ? 'parent' : 'kid', hands: handChanges.current, button }) : undefined}
+          />
         )}
 
         <div className="notices" role="status">
@@ -645,6 +682,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
           {/* An incognito chat says so under the top bar; it is not a failed save. */}
           {notSaved && !incognito && <p className="notice">{NOT_SAVED_MESSAGE}</p>}
           {empty && !blocked && !notSaved && <p className="muted bottom-note">השיחות נשמרות רק באייפון הזה</p>}
+          {empty && setup.kidMemory && <p className="muted bottom-note">האפליקציה זוכרת כמה דברים שההורים כתבו</p>}
         </div>
       </main>
 
@@ -661,7 +699,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
         blocked={blocked}
         attach={(call.picked ? setup.hasKey[call.provider] && call.fileModel !== '' : setup.filesReady) && !blocked && canAttachIn(mode) ? services.prepareAttachment : null}
         pictureLimit={call.pictureLimit}
-        modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true) } : undefined}
+        modelPicker={canPickModel ? { search: call.search, onOpen: () => setPickingModel(true), memory: memoryHere && chat.memory === true } : undefined}
         modelButtonRef={modelButton}
         skillButtonRef={skillButton}
         skills={
@@ -705,8 +743,21 @@ export function App({ services, parent, updates }: { services: Services; parent:
           onToolsPick={setToolsPick}
           onClose={() => setPickingModel(false)}
           returnTo={modelButton}
+          {...(memoryHere
+            ? {
+                memory: {
+                  on: chat.memory === true,
+                  onChange: (on: boolean) => {
+                    if (setMemory(on)) announce(on ? 'הזיכרון פועל בשיחה' : 'הזיכרון כבוי בשיחה');
+                  },
+                },
+              }
+            : {})}
           {...(services.loadStarredModels && services.saveStarredModels ? { stars: { load: services.loadStarredModels, save: services.saveStarredModels } } : {})}
         />
+      )}
+      {canRemember && remembering && services.noteHasSecret && (
+        <MemorySheet text={remembering.text} audience={remembering.audience} hasSecret={services.noteHasSecret} onSave={saveNote} onClose={closeNoteSheet} />
       )}
       {parentChat && pickingSkill && skills.length > 0 && (
         <SkillSheet skills={skills} {...(chat.skillId ? { attached: chat.skillId } : {})} onPick={pickSkill} onClose={() => setPickingSkill(false)} returnTo={skillButton} />

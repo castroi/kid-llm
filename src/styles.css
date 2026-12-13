@@ -432,6 +432,13 @@ input.visually-hidden {
   max-width: 85%;
 }
 
+/* Under her message: copy, and in a parent's own use "save to memory". */
+.mine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .bubble {
   max-width: 100%;
   padding: 12px 16px;
@@ -1360,7 +1367,8 @@ textarea.input {
   border-color: var(--accent);
 }
 
-.button.danger {
+.button.danger,
+.small-button.danger {
   color: var(--danger);
   background: var(--surface);
   border-color: var(--danger);
@@ -1811,6 +1819,54 @@ textarea.input {
 
 .model-chip > svg {
   flex: none;
+}
+
+/* The chat's memory is on: said in words beside the model's name, in the chip's own colour. */
+.model-chip-memory {
+  flex: none;
+  font-size: 15px;
+  color: var(--accent);
+}
+
+/* The memory notes in the parent area: each note with its button, one under another. */
+.note-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.note-text {
+  flex: 1 1 12em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note-audience {
+  color: var(--muted);
+}
+
+.note-problems {
+  margin: 0;
+  padding-inline-start: 1.2em;
+}
+
+.field-title {
+  margin: 0;
+  font-size: 17px;
 }
 
 .skill-chip-note {

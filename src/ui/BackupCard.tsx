@@ -16,7 +16,7 @@ const HANDED: Record<HandOver, string> = {
  * Making the file and handing it over are two taps: Safari opens the share sheet only
  * straight from a tap, and reading the chats first would take too long for that.
  */
-export function BackupCard({ parent }: { parent: ParentServices }) {
+export function BackupCard({ parent, onImported }: { parent: ParentServices; onImported?: () => void }) {
   const [backup, setBackup] = useState<Backup | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -28,7 +28,7 @@ export function BackupCard({ parent }: { parent: ParentServices }) {
     setStatus('מכין את הקובץ...');
     try {
       const made = await parent.makeBackup();
-      if (made.chats === 0) setStatus('אין שיחות באייפון, אז אין מה לגבות.');
+      if (made.chats === 0 && (made.notes ?? 0) === 0) setStatus('אין שיחות באייפון, אז אין מה לגבות.');
       else {
         setBackup(made);
         setStatus('');
@@ -55,6 +55,8 @@ export function BackupCard({ parent }: { parent: ParentServices }) {
     setStatus('מייבא...');
     try {
       setStatus(importText(await parent.importBackup(file)));
+      // Notes it brought wait in the memory card, which shows them now.
+      onImported?.();
     } catch (err) {
       setStatus(err instanceof BackupError ? 'זה לא קובץ גיבוי של האפליקציה. שום דבר לא יובא.' : 'הייבוא לא הצליח. שום דבר לא יובא.');
     }
@@ -65,16 +67,18 @@ export function BackupCard({ parent }: { parent: ParentServices }) {
     <section className="card">
       <h2 className="card-title">גיבוי השיחות</h2>
       <p className="hint">
-        הגיבוי הוא קובץ אחד עם כל השיחות שבאייפון, שלה ושל מצב הורים, כולל התמונות, הקבצים ושמות הקבצים שבהן. מפתח ה-API, קוד ההורים וההגדרות אף פעם לא נמצאים בו. הקובץ לא מוצפן: מי שמקבל אותו יכול לקרוא את השיחות, ולכן כדאי לשמור אותו במקום פרטי.
+        הגיבוי הוא קובץ אחד עם כל השיחות שבאייפון, שלה ושל מצב הורים, כולל התמונות, הקבצים ושמות הקבצים שבהן, ועם הערות הזיכרון. מפתח ה-API, קוד ההורים וההגדרות אף פעם לא נמצאים בו. הקובץ לא מוצפן: מי שמקבל אותו יכול לקרוא את השיחות, ולכן כדאי לשמור אותו במקום פרטי.
       </p>
       <p className="hint">מה שכלי קרא נשמר עם התשובה ונכנס לגיבוי, כמו שאר השיחה. כך גם פתקים ששרת כלים של ההורים קרא יכולים להגיע לקובץ הגיבוי.</p>
+      <p className="hint">גם הערות הזיכרון נכנסות לגיבוי, שלה ושל ההורים, בלי הצפנה. הערות שמגיעות מקובץ בייבוא לא נשלחות עם שום הודעה עד שהורה מאשר כל אחת בכרטיס "זיכרון", כי מי שיכול לשנות את הקובץ יכול לכתוב בו כל הערה.</p>
       <button type="button" className="button" disabled={busy} onClick={() => void make()}>
         הכנת קובץ גיבוי
       </button>
       {backup && (
         <>
           <p className="hint">
-            הקובץ מוכן: {chatsText(backup.chats)}, <bdi dir="ltr">{sizeText(backup.file.size)}</bdi>.
+            הקובץ מוכן: {chatsText(backup.chats)}
+            {(backup.notes ?? 0) > 0 && `, ${backup.notes === 1 ? 'הערת זיכרון אחת' : `${backup.notes} הערות זיכרון`}`}, <bdi dir="ltr">{sizeText(backup.file.size)}</bdi>.
           </p>
           <button type="button" className="button primary" onClick={() => void hand(backup)}>
             שמירת הקובץ

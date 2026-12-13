@@ -109,6 +109,11 @@ function SkillName({ name }: { name?: string }) {
   );
 }
 
+/** After the model's name, in a parent's own use, on an answer whose call carried memory notes. A label only. */
+function MemoryMark({ message, show }: { message: StoredMessage; show: boolean }) {
+  return show && message.memoryUsed === true ? <>{' · זיכרון'}</> : null;
+}
+
 /**
  * After the model's name, on an answer that came encrypted after the app checked the enclave
  * itself: "מוצפן" for Venice's E2EE (to the model's own enclave), "מוצפן עד PayPerQ" for an
@@ -129,7 +134,7 @@ function EncryptedMark({ message }: { message: StoredMessage }) {
   );
 }
 
-function Answer({ message, writing, last, onRetry, copyText, links, onReceipt }: { message: StoredMessage; writing: boolean; last: boolean; onRetry: () => void; copyText: (text: string) => Promise<void>; links: boolean; onReceipt?: (message: StoredMessage) => void }) {
+function Answer({ message, writing, last, onRetry, copyText, links, onReceipt, showMemory }: { message: StoredMessage; writing: boolean; last: boolean; onRetry: () => void; copyText: (text: string) => Promise<void>; links: boolean; onReceipt?: (message: StoredMessage) => void; showMemory: boolean }) {
   const beingWritten = writing && last;
   return (
     <div className="answer">
@@ -148,6 +153,7 @@ function Answer({ message, writing, last, onRetry, copyText, links, onReceipt }:
           {modeName(message.mode)}
           <ModelName model={message.model} />
           <SkillName name={message.skillName} />
+          <MemoryMark message={message} show={showMemory} />
           <EncryptedMark message={message} /> · {message.mode === 'draw' ? 'זה לוקח כמה שניות' : 'כותבת עכשיו'}
         </p>
       ) : (
@@ -170,6 +176,7 @@ function Answer({ message, writing, last, onRetry, copyText, links, onReceipt }:
             {modeName(message.mode)}
             <ModelName model={message.model} />
             <SkillName name={message.skillName} />
+            <MemoryMark message={message} show={showMemory} />
             <ToolNames message={message} />
             <EncryptedMark message={message} /> · <bdi dir="ltr">{clock.format(message.at)}</bdi>
             {message.state === 'stopped' && ' · עצרת כאן'}
@@ -293,9 +300,17 @@ export interface ConversationProps {
   links?: boolean;
   /** A parent's own use: opens PayPerQ's receipt of an answer that has one. Never passed for her, so she never sees the button. */
   onReceipt?: (message: StoredMessage) => void;
+  /** A parent's own use: under an answer whose call carried memory notes, says so. Never for her. */
+  showMemory?: boolean;
+  /**
+   * A parent's own use, on a chat that is not incognito: a button beside each message typed in the
+   * chat opens the sheet that saves it as a memory note. Never under an answer, which could carry
+   * text from a web page, a file or a tool. Never passed for her.
+   */
+  onRemember?: (message: StoredMessage, button: HTMLButtonElement) => void;
 }
 
-export function Conversation({ messages, writing, onRetry, copyText, links = false, onReceipt }: ConversationProps) {
+export function Conversation({ messages, writing, onRetry, copyText, links = false, onReceipt, showMemory = false, onRemember }: ConversationProps) {
   const end = useRef<HTMLDivElement>(null);
   const lastText = messages[messages.length - 1]?.text;
   const lastHasPicture = messages[messages.length - 1]?.image !== undefined;
@@ -317,10 +332,17 @@ export function Conversation({ messages, writing, onRetry, copyText, links = fal
               {message.text}
             </div>
             {/* Only her words are copied; a file she attached never goes to the clipboard. */}
-            <CopyButton text={message.text} copyText={copyText} label="העתקה של מה שכתבתי" />
+            <div className="mine-actions">
+              <CopyButton text={message.text} copyText={copyText} label="העתקה של מה שכתבתי" />
+              {onRemember && message.text.trim() !== '' && (
+                <button type="button" className="small-button" aria-haspopup="dialog" aria-label="שמירת ההודעה בזיכרון" onClick={(event) => onRemember(message, event.currentTarget)}>
+                  <span aria-hidden="true">לזיכרון</span>
+                </button>
+              )}
+            </div>
           </div>
         ) : (
-          <Answer key={message.id} message={message} writing={writing} last={index === messages.length - 1} onRetry={onRetry} copyText={copyText} links={links} onReceipt={onReceipt} />
+          <Answer key={message.id} message={message} writing={writing} last={index === messages.length - 1} onRetry={onRetry} copyText={copyText} links={links} onReceipt={onReceipt} showMemory={showMemory} />
         ),
       )}
       <div ref={end} />

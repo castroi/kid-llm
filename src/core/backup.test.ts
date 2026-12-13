@@ -122,7 +122,7 @@ describe('a backup file', () => {
       { kind: 'pdf', bytes: PDF.byteLength, name: 'דף עבודה.pdf' },
       { kind: 'image', bytes: JPEG.byteLength, name: 'הלוח בכיתה.jpg' },
     ]);
-    expect(new TextDecoder().decode(backupHead())).toBe('kid-llm backup 2\n');
+    expect(new TextDecoder().decode(backupHead())).toBe('kid-llm backup 3\n');
   });
 
   it('writes nothing for something that is not a chat', () => {
@@ -134,7 +134,7 @@ describe('a backup file', () => {
   });
 
   it('refuses a file that does not start like a backup', async () => {
-    for (const file of [fileOf(), fileOf('kid-llm'), fileOf('%PDF-1.7 not a backup at all'), fileOf('kid-llm backup 3\n', ...encodeChat(chat('c1', 1)))]) {
+    for (const file of [fileOf(), fileOf('kid-llm'), fileOf('%PDF-1.7 not a backup at all'), fileOf('kid-llm backup 4\n', ...encodeChat(chat('c1', 1)))]) {
       await expect(readAll(file)).rejects.toBeInstanceOf(BackupError);
     }
   });

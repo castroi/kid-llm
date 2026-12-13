@@ -3,6 +3,7 @@ import type { PpqReceipt } from './ppqReceipt';
 import { modelsNeedKey, type AiProviderId } from './catalog';
 import type { ModelInfo } from './models';
 import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, checkPpqEnclave as checkPpqEnclaveNow, type PpqEnclaveReport, type EncryptedKind, type ChatMessage, type ChatResult, type EnclaveReport, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
+import { memoryBlock } from '../core/memory';
 import { cleanText, limitArguments, LIST_TIMEOUT_MS, McpSession, type EnabledTool, type ToolSpec } from './tools';
 
 /**
@@ -115,6 +116,18 @@ export interface ChatRequest {
    */
   skillPrompt?: string;
   /**
+   * Her memory notes (src/core/memory.ts), sent inside <memory> after what the parent wrote for
+   * her, and only when the call is for a child: never when `kidUse` is false, never with a search.
+   */
+  kidMemory?: readonly string[];
+  /**
+   * A parent's own memory notes, sent after what the parent wrote for a parent and before the
+   * skill, and only when `kidUse` is false: never for a child, never with a search.
+   */
+  parentMemory?: readonly string[];
+  /** Called once, before the first request, when the call carries memory notes: the answer then keeps the mark. */
+  onMemory?: () => void;
+  /**
    * False only when a parent switched the app to their own use in the parent area: the
    * child baseline is then left out. Anything else, also when it is missing, means a child.
    */
@@ -212,9 +225,13 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   // One switch picks the built-in lines and the written ones, so a child's call can't carry
   // what was written for a parent, and a parent's can't carry what was written for her.
   const kidUse = req.kidUse !== false;
+  // Memory notes are picked by the same switch: hers only for a child, a parent's only otherwise.
+  // A search call carries none, since what it carries may reach a search engine.
+  const memory = searching ? '' : memoryBlock(kidUse ? req.kidMemory : req.parentMemory);
   // A skill is a parent's, like what was written for a parent: left out here for a child, whatever the caller gave.
-  const written = kidUse ? req.systemPrompt : [req.parentSystemPrompt ?? '', req.skillPrompt ?? ''].map((part) => part.trim()).filter((part) => part !== '').join('\n\n');
-  const systemPrompt = systemPromptFor(written, searching, withFile, kidUse, req.now ?? new Date(), withTools);
+  const parts = kidUse ? [req.systemPrompt, memory] : [req.parentSystemPrompt ?? '', memory, req.skillPrompt ?? ''];
+  const written = parts.map((part) => part.trim()).filter((part) => part !== '').join('\n\n');
+  const systemPrompt = systemPromptFor(written, searching, withFile, kidUse, req.now ?? new Date(), withTools, memory !== '');
   const fetchFn = req.fetch ?? defaultFetch;
   const ask = (conversation: ChatMessage[]) => {
     const work = (signal: AbortSignal, alive: () => void, progress: () => void) =>
@@ -249,6 +266,7 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   let text = '';
   // Each pass asks the model once; with tools, at most MAX_TOOL_ROUNDS rounds run, and one more
   // pass gets the limit line. The tools stay offered on every pass, so the request stays valid.
+  if (memory !== '') req.onMemory?.();
   for (let pass = 0; ; pass++) {
     sameHands(req);
     const result = await ask(conversation);

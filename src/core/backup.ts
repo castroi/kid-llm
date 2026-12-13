@@ -1,6 +1,7 @@
 import { MAX_IMAGE_BYTES } from '../ai/providers';
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_PICTURE_BYTES, MAX_PICTURES } from './attachment';
 import { sanitizeChat, type Chat } from './chat';
+import { MAX_NOTES, noteText } from './memory';
 
 /*
  * The backup file: every chat with its pictures and files, in one file a parent keeps.
@@ -12,23 +13,28 @@ import { sanitizeChat, type Chat } from './chat';
  *     message: its attached files in their order, then the picture of a drawing answer)
  *
  * Version 2 keeps a message's attached files as a list (`attachments`); version 1 kept one
- * (`attachment`). Both are read; only version 2 is written, so an older app refuses a newer
- * file as a whole instead of reading its pictures' bytes as the next chat.
+ * (`attachment`). Version 3 may hold, before the chats, one record of memory notes: the same
+ * 4 bytes and JSON, `{"memory":{"kid":[...],"parent":[...]}}`, with no bytes after it. All three
+ * are read; only version 3 is written, so an older app refuses a newer file as a whole instead
+ * of reading its pictures' bytes as the next chat, or the notes as a chat.
  *
  * Pictures are written as they are, not as text, and the chats are read from the phone and
  * from a file one chat at a time. The file being made is still held whole in memory until it
  * is handed over.
  *
- * Only chats are ever in it. The API key, the parent's code and the settings are kept
- * elsewhere (src/storage/settings.ts, src/storage/pin.ts) and nothing here reads them; a
- * chat goes through `sanitizeChat` on its way in and on its way out, so no other field
- * can ride along in either direction.
+ * Only chats and memory notes are ever in it. The API key, the parent's code and the settings
+ * are kept elsewhere (src/storage/settings.ts, src/storage/pin.ts) and nothing here reads them; a
+ * chat goes through `sanitizeChat` on its way in and on its way out, and a note through
+ * `noteText`, so no other field can ride along in either direction. Notes read from a file are
+ * never sent with anything until a parent approves each one (src/storage/backup.ts).
  */
 
 /** The file's first bytes: how a backup of this app, in this format, is told from any other file. */
-export const BACKUP_HEAD = 'kid-llm backup 2\n';
-/** The heads this app reads: this format, and the one before it, with one file per message. */
-const READABLE_HEADS = ['kid-llm backup 1\n', BACKUP_HEAD];
+export const BACKUP_HEAD = 'kid-llm backup 3\n';
+/** The heads this app reads: this format, the one before it (no notes), and the first (one file per message). */
+const READABLE_HEADS = ['kid-llm backup 1\n', 'kid-llm backup 2\n', BACKUP_HEAD];
+/** Only a version 3 file may hold notes. */
+const NOTES_HEAD = BACKUP_HEAD;
 
 /** The longest text of one chat that is read back. Far more than a real chat; a file that claims more is damaged. */
 export const MAX_CHAT_TEXT_BYTES = 64 * 1024 * 1024;
@@ -56,6 +62,26 @@ function ascii(text: string): ArrayBuffer {
 /** The head of a backup file, as bytes. */
 export const backupHead = (): ArrayBuffer => ascii(BACKUP_HEAD);
 
+/** The notes a backup holds, by whose they are: texts only, no ids. */
+export interface BackupNotes {
+  kid: string[];
+  parent: string[];
+}
+
+const notesOf = (list: unknown): string[] => (Array.isArray(list) ? list.slice(0, 4 * MAX_NOTES) : []).map(noteText).filter((text): text is string => text !== null).slice(0, MAX_NOTES);
+
+/** The record of memory notes, as it is written after the head; empty when there are none. */
+export function encodeNotes(notes: BackupNotes): ArrayBuffer[] {
+  const kid = notesOf(notes.kid);
+  const parent = notesOf(notes.parent);
+  if (kid.length + parent.length === 0) return [];
+  const text = new TextEncoder().encode(JSON.stringify({ memory: { kid, parent } }));
+  const head = new ArrayBuffer(4 + text.byteLength);
+  new DataView(head).setUint32(0, text.byteLength);
+  new Uint8Array(head).set(text, 4);
+  return [head];
+}
+
 /**
  * One chat as it is written into a backup: its text first, then its pictures and files.
  * Empty when it is not a chat. Only what `sanitizeChat` keeps is written.
@@ -72,13 +98,16 @@ export function encodeChat(chat: Chat): ArrayBuffer[] {
   delete unpicked.drawPick;
   delete unpicked.toolsPick;
   delete unpicked.skillId;
+  // So does whether a parent's own memory goes with the chat, and the marks of answers that had notes: an import drops both.
+  delete unpicked.memory;
   const clean = {
     ...unpicked,
     messages: checked.messages.map((m) => {
-      if (!m.ppqReceipt && !m.skillName) return m;
+      if (!m.ppqReceipt && !m.skillName && !m.memoryUsed) return m;
       const copy = { ...m };
       delete copy.ppqReceipt;
       delete copy.skillName;
+      delete copy.memoryUsed;
       return copy;
     }),
   };
@@ -123,6 +152,8 @@ export interface ImportResult {
   kept: number;
   /** Records in the file that are not chats. */
   unreadable: number;
+  /** Memory notes the file brought that now wait for a parent's approval. Absent = none. */
+  notes?: number;
   /**
    * `whole`: the file was read to its end. `cut`: it is cut short or damaged from some point on.
    * `not-saved`: the phone refused to save a chat (no space, usually), and the import stopped there.
@@ -137,7 +168,7 @@ export interface ImportResult {
  * from some point on (what came before that point was still handed over). Throws BackupError
  * when the file does not start like a backup, and whatever `onRecord` rejects with.
  */
-export async function readBackup(file: BackupSource, onRecord: (chat: Chat | null) => Promise<void>): Promise<boolean> {
+export async function readBackup(file: BackupSource, onRecord: (chat: Chat | null) => Promise<void>, onNotes?: (notes: BackupNotes) => Promise<void>): Promise<boolean> {
   /** The part of the file from `from`, `length` bytes long; null when the file doesn't hold it or can't be read. */
   const read = async (from: number, length: number): Promise<ArrayBuffer | null> => {
     if (from + length > file.size) return null;
@@ -153,6 +184,8 @@ export async function readBackup(file: BackupSource, onRecord: (chat: Chat | nul
   const head = await read(0, BACKUP_HEAD.length);
   const known = head && READABLE_HEADS.some((wanted) => new Uint8Array(head).every((byte, i) => byte === wanted.charCodeAt(i)));
   if (!known) throw new BackupError();
+  const mayHoldNotes = new Uint8Array(head).every((byte, i) => byte === NOTES_HEAD.charCodeAt(i));
+  let notesRead = false;
 
   let at = BACKUP_HEAD.length;
   while (at < file.size) {
@@ -169,6 +202,16 @@ export async function readBackup(file: BackupSource, onRecord: (chat: Chat | nul
       raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(text));
     } catch {
       return false;
+    }
+    // The one record of notes a version 3 file may hold, first: no bytes follow it.
+    // (A chat has an id; a record of notes has none.)
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && 'memory' in raw && !('id' in raw)) {
+      const memory = (raw as { memory?: unknown }).memory;
+      if (!mayHoldNotes || notesRead || !memory || typeof memory !== 'object') return false;
+      notesRead = true;
+      const lists = memory as Record<string, unknown>;
+      await onNotes?.({ kid: notesOf(lists.kid), parent: notesOf(lists.parent) });
+      continue;
     }
     // The bytes that follow belong to the pictures and files the text names, in its order.
     // A length that makes no sense leaves no way to find the next chat: the reading ends there.
@@ -217,21 +260,23 @@ export async function readBackup(file: BackupSource, onRecord: (chat: Chat | nul
  * does it bring a parent's picks of model (text, drawing and tools): their tags (E2EE, uncensored) come
  * from the provider's list, and a file could write any. The chat then answers with the parent
  * area's models until a parent picks again. Nor does it bring a parent's skill (the id attached, or
- * the name under an answer): skills are settings, never in a backup.
+ * the name under an answer): skills are settings, never in a backup. Nor whether a parent's own
+ * memory goes with it, nor the mark of an answer that had notes.
  */
 function withoutPhoneMarks(chat: Chat | null): Chat | null {
   if (!chat) return chat;
-  const { pick, drawPick, toolsPick, skillId, ...rest } = chat;
-  if (!pick && !drawPick && !toolsPick && !skillId && !chat.messages.some((m) => m.e2ee || m.ppqSealed || m.ppqReceipt || m.skillName)) return chat;
+  const { pick, drawPick, toolsPick, skillId, memory, ...rest } = chat;
+  if (!pick && !drawPick && !toolsPick && !skillId && !memory && !chat.messages.some((m) => m.e2ee || m.ppqSealed || m.ppqReceipt || m.skillName || m.memoryUsed)) return chat;
   return {
     ...rest,
     messages: chat.messages.map((m) => {
-      if (!m.e2ee && !m.ppqSealed && !m.ppqReceipt && !m.skillName) return m;
+      if (!m.e2ee && !m.ppqSealed && !m.ppqReceipt && !m.skillName && !m.memoryUsed) return m;
       const copy = { ...m };
       delete copy.e2ee;
       delete copy.ppqSealed;
       delete copy.ppqReceipt;
       delete copy.skillName;
+      delete copy.memoryUsed;
       return copy;
     }),
   };
