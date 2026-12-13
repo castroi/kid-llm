@@ -16,7 +16,10 @@ import { openChatStore, requestPersistence, type ChatStore } from './storage/cha
 import { checkPin, hasPin, lockedFor, setPin } from './storage/pin';
 import { clearLastPicks, loadLastPicks, saveLastPicks } from './storage/lastPicks';
 import { loadStarredModels, saveStarredModels } from './storage/starredModels';
-import { forgetSetup, hasSetup, loadApiKey, loadSettings, saveApiKey, saveSettings } from './storage/settings';
+import { forgetSetup, hasSetup, loadApiKey, loadSettings, saveApiKey, saveSettings, textHasSecret } from './storage/settings';
+import { clearMemory, loadMemory, saveMemory } from './storage/memory';
+import { addNote, withPending } from './core/memory';
+import type { NoteSaved } from './app/useChat';
 import { applyTheme, loadTheme } from './storage/theme';
 import { trimOldFiles } from './storage/trimFiles';
 import { countMessage, resetUsage, sentToday } from './storage/usage';
@@ -81,6 +84,13 @@ async function encodeImage(file: PickedFile, maxSide: number, quality = 0.85): P
   }
 }
 
+/** Adds a note to her list or a parent's, read and written in one step, after every check. */
+function saveNote(audience: 'kid' | 'parent', text: string): NoteSaved {
+  const added = addNote(loadMemory(), audience, text, crypto.randomUUID(), (t) => textHasSecret(t));
+  if (!added.ok) return added.why;
+  return saveMemory(added.notes) ? 'saved' : 'failed';
+}
+
 /** The real phone and the real provider behind the app (tests give their own). */
 function browserServices(store: ChatStore | null): Services {
   return {
@@ -106,6 +116,10 @@ function browserServices(store: ChatStore | null): Services {
     // The models a parent starred in the model picker (src/storage/starredModels.ts).
     loadStarredModels: () => loadStarredModels(),
     saveStarredModels: (starred) => saveStarredModels(starred),
+    // The memory notes (src/storage/memory.ts): read at every call; a note is added only after every check.
+    loadMemory: () => loadMemory(),
+    addNote: saveNote,
+    noteHasSecret: (text) => textHasSecret(text),
     // The small copy of an old picture is drawn the same way as any picture she attaches: only what is seen.
     ...(store
       ? {
@@ -137,18 +151,29 @@ function browserParentServices(store: ChatStore | null): ParentServices {
     sentToday: () => sentToday(Date.now()),
     resetUsage: () => resetUsage(Date.now()),
     deleteAllChats: async () => {
+      // Every memory note first, hers and a parent's, with those waiting for approval: a failure then leaves the chats too, so the message that it failed is true.
+      if (!clearMemory()) throw new Error('memory not cleared');
       await store?.clear();
       // A parent's last picks of model go too: nothing of the chats that were is left to start a new one with.
       clearLastPicks();
     },
+    loadMemory: () => loadMemory(),
+    saveMemory: (notes) => saveMemory(notes),
+    noteHasSecret: (text) => textHasSecret(text),
     makeBackup: async () => {
       if (!store) throw new Error('no storage');
-      return exportChats(store, Date.now());
+      const { kid, parent } = loadMemory();
+      return exportChats(store, Date.now(), { kid: kid.map((note) => note.text), parent: parent.map((note) => note.text) }, (text) => textHasSecret(text));
     },
     saveBackup: (backup) => handOver(backup),
     importBackup: async (file) => {
       if (!store) throw new Error('no storage');
-      return importChats(store, file);
+      // Notes a file brought wait for a parent's approval: added to the waiting ones, read and written in one step.
+      return importChats(store, file, (brought) => {
+        const { notes, added } = withPending(loadMemory(), brought, () => crypto.randomUUID(), (t) => textHasSecret(t));
+        if (added === 0) return 0;
+        return saveMemory(notes) ? added : 'not-saved';
+      });
     },
     version: APP_VERSION,
   };

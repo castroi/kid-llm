@@ -1,11 +1,14 @@
 import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
+import { HIDDEN, redactSecret } from '../ai/redact';
 import { alwaysSearches, isModelId, isRouterModel, looksUncensored, MAX_LISTED_IMAGES, mayBeOpus48 } from '../ai/models';
 import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
 import { MAX_PICTURES } from '../core/attachment';
 import { canSearchAuto, isSkillId, MAX_SKILL_NAME_CHARS, skillNameOf, type Chat, type SearchChoice } from '../core/chat';
 import { MODES, type ModeId } from '../core/modes';
+import { isMemoryMode, type MemoryMode, type MemoryNotes } from '../core/memory';
 import { cut } from '../core/text';
 import { LAST_PICKS_KEY } from './lastPicks';
+import { MEMORY_KEY } from './memory';
 import { STARRED_MODELS_KEY } from './starredModels';
 
 /** A tool server the parent added (src/ai/tools.ts): its address, its token, its tools as last loaded, and which are on. */
@@ -128,6 +131,16 @@ export interface Settings {
   toolServers?: ToolServer[];
   /** The skills a parent wrote, at most `MAX_SKILLS`. Absent = none. */
   skills?: Skill[];
+  /**
+   * A new parent's own chat starts with memory on (`memory` on the chat): a parent's own notes go
+   * with its calls. Absent = off. An incognito chat always starts with it off.
+   */
+  memoryDefault?: true;
+  /**
+   * The modes whose calls, while a child uses the app, carry her memory notes (src/core/memory.ts):
+   * only chat, maths and tools, never search or drawing. Absent = none.
+   */
+  kidMemoryModes?: MemoryMode[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -183,6 +196,8 @@ export function sanitizeSettings(raw: unknown): Settings {
   const fileModelImages = fileModel && typeof images === 'number' && Number.isInteger(images) && images >= 1 ? Math.min(images, MAX_LISTED_IMAGES) : undefined;
   // Read from its own field only: what was written for her is never taken for a parent's, or the other way round.
   const parentSystemPrompt = text(value.parentSystemPrompt, MAX_SYSTEM_PROMPT_CHARS);
+  // Only the modes that may carry notes, each once, in their own order.
+  const kidMemoryModes = Array.isArray(value.kidMemoryModes) ? MEMORY_MODES_ORDER.filter((mode) => (value.kidMemoryModes as unknown[]).includes(mode)) : [];
   return {
     provider: typeof value.provider === 'string' && Object.hasOwn(AI_PROVIDERS, value.provider) ? (value.provider as AiProviderId) : DEFAULT_SETTINGS.provider,
     models,
@@ -200,8 +215,12 @@ export function sanitizeSettings(raw: unknown): Settings {
     ...(functionCalling.length > 0 ? { functionCalling } : {}),
     ...(toolServers.length > 0 ? { toolServers } : {}),
     ...(skills.length > 0 ? { skills } : {}),
+    ...(value.memoryDefault === true ? { memoryDefault: true as const } : {}),
+    ...(kidMemoryModes.length > 0 ? { kidMemoryModes } : {}),
   };
 }
+
+const MEMORY_MODES_ORDER: readonly MemoryMode[] = ['chat', 'math', 'tools'];
 
 /** Skills as they may be used: each id once and as the parent area makes it, with a name and instructions, texts cut. */
 function sanitizeSkills(raw: unknown): Skill[] {
@@ -424,6 +443,26 @@ export function instructionsFor(settings: Settings, chat: Pick<Chat, 'parentUse'
   };
 }
 
+/** The memory notes a chat call carries, as `sendChat` takes them (src/ai/send.ts). */
+export type MemoryFor = { kidMemory?: string[]; parentMemory?: string[] };
+
+/**
+ * The memory notes a call in `mode` carries, for whoever holds the app now and the chat the call
+ * is for. Only in chat, maths and tools, never search or drawing. While a child uses the app, her
+ * notes, in the modes the parent area ticked. In a parent's own use, a parent's own notes, and only
+ * on a parent's own chat whose memory is on; her chats opened then carry none (their call goes with
+ * a parent's instructions, and her notes are hers). `sendChat` picks again by the same switch, and
+ * drops the notes from a call that searches.
+ */
+export function memoryFor(mode: ModeId, settings: Settings, chat: Pick<Chat, 'parentUse' | 'memory'>, notes: MemoryNotes): MemoryFor {
+  if (!isMemoryMode(mode)) return {};
+  if (settings.parentUse !== true) {
+    const on = Array.isArray(settings.kidMemoryModes) && settings.kidMemoryModes.includes(mode);
+    return on && notes.kid.length > 0 ? { kidMemory: notes.kid.map((note) => note.text) } : {};
+  }
+  return chat.parentUse === true && chat.memory === true && notes.parent.length > 0 ? { parentMemory: notes.parent.map((note) => note.text) } : {};
+}
+
 /**
  * Which of a parent's own chat's picks answers a mode: the text pick (`pick`) answers the text
  * modes, the drawing pick (`drawPick`) drawing, and the tools pick (`toolsPick`) the tools mode.
@@ -566,13 +605,26 @@ export function missingFor(mode: ModeId, settings: Settings, apiKey: string): 'k
   return null;
 }
 
+/**
+ * Whether `text` holds a saved key of any provider or a tool server's token, or a piece of one
+ * (as `redactSecret` finds them). Only the answer leaves here: the screen never holds a key.
+ */
+export function textHasSecret(text: string, storage: KeyValue = localStorage): boolean {
+  const plain = text.replace(HIDDEN, '');
+  const secrets = [
+    ...Object.keys(AI_PROVIDERS).map((provider) => loadApiKey(provider as AiProviderId, storage)),
+    ...(loadSettings(storage).toolServers ?? []).map((server) => server.token ?? ''),
+  ].filter((secret) => secret !== '');
+  return secrets.some((secret) => redactSecret(plain, secret) !== plain);
+}
+
 /** A key, or settings other than the defaults, are saved on this phone. */
 export function hasSetup(storage: KeyValue = localStorage): boolean {
   const fresh = JSON.stringify(sanitizeSettings(DEFAULT_SETTINGS));
   return Object.keys(AI_PROVIDERS).some((provider) => loadApiKey(provider as AiProviderId, storage) !== '') || JSON.stringify(loadSettings(storage)) !== fresh;
 }
 
-/** Removes every saved key and the settings. Returns false when the browser refused. */
+/** Removes every saved key, the settings and the memory notes. Returns false when the browser refused. */
 export function forgetSetup(storage: KeyValue = localStorage): boolean {
   try {
     for (const provider of Object.keys(AI_PROVIDERS)) storage.removeItem(apiKeyEntry(provider as AiProviderId));
@@ -581,6 +633,8 @@ export function forgetSetup(storage: KeyValue = localStorage): boolean {
     storage.removeItem(LAST_PICKS_KEY);
     // So do the models starred in the model picker.
     storage.removeItem(STARRED_MODELS_KEY);
+    // And the memory notes.
+    storage.removeItem(MEMORY_KEY);
     return true;
   } catch {
     return false;

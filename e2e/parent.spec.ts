@@ -127,7 +127,7 @@ test('"delete all chats" really empties the phone\'s database', async ({ page })
   await page.getByRole('button', { name: 'שמירת הקוד' }).tap();
   await page.getByRole('button', { name: 'מחיקת כל השיחות' }).tap();
   await page.getByRole('button', { name: 'כן, למחוק הכול' }).tap();
-  await expect(page.getByText('כל השיחות נמחקו מהאייפון.')).toBeVisible();
+  await expect(page.getByText('כל השיחות והערות הזיכרון נמחקו מהאייפון.')).toBeVisible();
   expect(await chatsOnPhone(page)).toBe(0);
 });
 
@@ -154,7 +154,7 @@ test("a parent switches the app to their own use: it is saved, the chat screen s
   await fold.tap();
   await expect(page.getByText(/גם למנוע חיפוש/)).toBeVisible();
   // The whole row is the touch target, and the built-in instructions can be opened and read.
-  const row = (await page.locator('label.check').boundingBox())!;
+  const row = (await page.locator('label.check').filter({ hasText: 'האפליקציה בשימוש של ילדה' }).boundingBox())!;
   expect(row.height).toBeGreaterThanOrEqual(48);
   const summary = page.getByText('הנחיות הבטיחות המובנות, כפי שהן נשלחות');
   expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(48);

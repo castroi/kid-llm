@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
-import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
+import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, MEMORY_BASELINE, MEMORY_BASELINE_PARENT, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
 import { AI_PROVIDERS, canCheckKey, canDraw, modelsNeedKey, type AiProviderId } from '../ai/catalog';
 import { alwaysSearches, isModelId, isRouterModel, looksUncensored, mayBeOpus48, type ModelInfo } from '../ai/models';
 import { AiError } from '../ai/providers';
@@ -9,6 +9,7 @@ import { parentMessage, waitText } from '../core/parentMessages';
 import type { AppVersion } from '../core/version';
 import { PIN_PATTERN, type PinResult } from '../storage/pin';
 import { BackupCard } from './BackupCard';
+import { MemoryCard, MemorySettings } from './MemoryCard';
 import { ModelField } from './ModelField';
 import { SkillsCard } from './SkillsCard';
 import { ToolsCard } from './ToolsCard';
@@ -445,6 +446,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     setList({ state: 'loading' });
     askForList(keyText);
   };
+  // Bumped when the notes on the phone changed from outside the memory card, so it reads them again.
+  const [memoryRead, setMemoryRead] = useState(0);
   const change = (patch: Partial<Settings>) => {
     setDraft((current) => ({ ...current, ...patch }));
     setSaveStatus('');
@@ -569,10 +572,11 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     try {
       await parent.deleteAllChats();
       onChatsDeleted();
-      setDataStatus('כל השיחות נמחקו מהאייפון.');
+      setDataStatus('כל השיחות והערות הזיכרון נמחקו מהאייפון.');
     } catch {
       setDataStatus('המחיקה לא הצליחה. כדאי לנסות שוב.');
     }
+    setMemoryRead((n) => n + 1);
   };
 
   return (
@@ -872,6 +876,10 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               <p className="builtin-text" dir="ltr" lang="en">
                 {TOOLS_BASELINE}
               </p>
+              <p className="hint">עם הערות זיכרון שלה, בנוסף (ההערות עצמן אחרי ההנחיות שכתבתם):</p>
+              <p className="builtin-text" dir="ltr" lang="en">
+                {MEMORY_BASELINE}
+              </p>
               <p className="hint">עם כל בקשת ציור (תמיד, גם בלי סימון):</p>
               <p className="builtin-text" dir="ltr" lang="en">
                 {IMAGE_BASELINE}
@@ -887,6 +895,10 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               <p className="hint">בלי סימון, במצב "כלים":</p>
               <p className="builtin-text" dir="ltr" lang="en">
                 {TOOLS_BASELINE_PARENT}
+              </p>
+              <p className="hint">בלי סימון, עם הערות זיכרון של ההורים:</p>
+              <p className="builtin-text" dir="ltr" lang="en">
+                {MEMORY_BASELINE_PARENT}
               </p>
               <p className="hint">התאריך של היום, לפי שעון ישראל, עם כל הודעה (תמיד, גם בלי סימון). כך זה נשלח עכשיו:</p>
               <p className="builtin-text" dir="ltr" lang="en">
@@ -969,6 +981,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
 
         <SkillsCard skills={draft.skills ?? []} servers={draft.toolServers ?? []} onChange={changeSkills} />
 
+        <MemorySettings draft={draft} change={change} />
+
         {/* Stays at the bottom of the screen while the settings above it scroll. */}
         <div className="save-bar">
           <p className="status" role="status">
@@ -981,7 +995,10 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
         </div>
       </form>
 
-      <BackupCard parent={parent} />
+      {/* Read again from the phone after "delete all" and after an import, which change the notes. */}
+      <MemoryCard key={memoryRead} parent={parent} />
+
+      <BackupCard parent={parent} onImported={() => setMemoryRead((n) => n + 1)} />
 
       <section className="card">
         <h2 className="card-title">נתונים באייפון הזה</h2>
@@ -1017,7 +1034,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
         {confirmingDelete ? (
           <div className="confirm">
             <p ref={deleteQuestion} tabIndex={-1}>
-              למחוק את כל השיחות מהאייפון? אי אפשר לבטל את זה.
+              למחוק את כל השיחות ואת כל הערות הזיכרון מהאייפון? אי אפשר לבטל את זה.
             </p>
             <div className="button-row">
               <button type="button" className="button danger" onClick={() => void deleteAll()}>

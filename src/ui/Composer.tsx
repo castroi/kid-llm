@@ -43,7 +43,7 @@ export interface ComposerProps {
    * A parent's own chat only: the model's name becomes a button that opens the model picker, and
    * shows whether the chat searches the web. Absent in her use and on her chats.
    */
-  modelPicker?: { search: SearchChoice; onOpen: () => void };
+  modelPicker?: { search: SearchChoice; onOpen: () => void; /** A parent's own memory notes go with the chat's calls in this mode. */ memory?: boolean };
   /** The model button, for the picker to send focus back to. Apart from `modelPicker`: a ref is not render data. */
   modelButtonRef?: Ref<HTMLButtonElement>;
   /**
@@ -321,6 +321,11 @@ export function Composer({ mode, model, writing, blocked, attach, pictureLimit =
                 </span>
               )}
               <span className="visually-hidden">, {SEARCH_STATE[modelPicker.search]}</span>
+              {modelPicker.memory === true && (
+                <span className="model-chip-memory">
+                  <span className="visually-hidden">, </span>זיכרון
+                </span>
+              )}
               <ChevronDownIcon />
             </button>
           ) : (

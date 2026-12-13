@@ -74,6 +74,12 @@ export interface StoredMessage {
    * chat. A label only, shown under the answer: never sent, and an imported chat brings none.
    */
   skillName?: string;
+  /**
+   * The call that wrote this answer carried memory notes (src/core/memory.ts): set from what
+   * `sendChat` sent, never from a switch. A label only, shown under the answer in a parent's own
+   * use; never sent, and an imported chat brings none. Not on drawing answers.
+   */
+  memoryUsed?: true;
 }
 
 /** A skill's id, as the parent area makes it (`crypto.randomUUID`) and a chat refers to it. */
@@ -277,6 +283,12 @@ export interface Chat {
    * Never stored (`sanitizeChat` drops it, and the store refuses to write such a chat).
    */
   incognito?: true;
+  /**
+   * A parent's own chat only: a parent's own memory notes go with its calls in chat and tools
+   * (`memoryFor`, src/storage/settings.ts). Absent = off. Never in a backup, and an imported chat
+   * brings none.
+   */
+  memory?: true;
 }
 
 /**
@@ -481,6 +493,8 @@ export function sanitizeChat(raw: unknown): Chat | null {
     // A skill is a parent's: its name only on an answer of a parent's own chat.
     const skillName = m.role === 'assistant' && value.parentUse === true ? skillNameOf(m.skillName) : '';
     if (skillName) message.skillName = skillName;
+    // Only the exact mark, on an answer in a mode whose calls may carry notes.
+    if (m.memoryUsed === true && m.role === 'assistant' && message.mode !== 'draw' && message.mode !== 'search') message.memoryUsed = true;
     messages.push(message);
   }
   return {
@@ -497,6 +511,8 @@ export function sanitizeChat(raw: unknown): Chat | null {
     ...(value.parentUse === true && drawPick ? { drawPick } : {}),
     ...(value.parentUse === true && toolsPick ? { toolsPick } : {}),
     ...(value.parentUse === true && isSkillId(value.skillId) ? { skillId: value.skillId } : {}),
+    // A parent's own notes go only with a parent's own chat: one of hers never keeps the switch.
+    ...(value.parentUse === true && value.memory === true ? { memory: true as const } : {}),
   };
 }
 

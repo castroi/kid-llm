@@ -1,12 +1,16 @@
-import { BackupError, backupHead, encodeChat, readBackup, type BackupSource, type ImportResult } from '../core/backup';
+import { BackupError, backupHead, encodeChat, encodeNotes, notesOf, readBackup, type BackupNotes, type BackupSource, type ImportResult } from '../core/backup';
 import type { ChatStore } from './chatStore';
 
 /** A backup that is ready to leave the phone. */
 export interface Backup {
-  /** Every chat with its pictures and files. Never the key, the parent's code or the settings. */
+  /** Every chat with its pictures and files, and the memory notes. Never the key, the parent's code or the settings. */
   file: File;
   /** How many chats are in it. */
   chats: number;
+  /** How many memory notes are in it, hers and a parent's. Absent = none. */
+  notes?: number;
+  /** Notes left out because they hold a saved key or tool token. Absent = none. */
+  notesLeftOut?: number;
 }
 
 const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -22,8 +26,12 @@ export function backupName(now: number): string {
  * Read from the phone one chat at a time; the file itself is held whole in memory until it is
  * handed over. Rejects when the chats can't be read.
  */
-export async function exportChats(store: ChatStore, now: number): Promise<Backup> {
-  const parts: BlobPart[] = [backupHead()];
+export async function exportChats(store: ChatStore, now: number, given: BackupNotes = { kid: [], parent: [] }, hasSecret: (text: string) => boolean = () => false): Promise<Backup> {
+  // The key and the tool tokens are never in a backup: a note that holds one (typed before it was saved) stays out.
+  const notes = { kid: given.kid.filter((text) => !hasSecret(text)), parent: given.parent.filter((text) => !hasSecret(text)) };
+  const leftOut = given.kid.length + given.parent.length - notes.kid.length - notes.parent.length;
+  const packedNotes = encodeNotes(notes);
+  const parts: BlobPart[] = [backupHead(), ...(packedNotes.length > 0 ? [new Blob(packedNotes)] : [])];
   let chats = 0;
   for (const { id } of await store.list()) {
     const chat = await store.get(id);
@@ -32,17 +40,18 @@ export async function exportChats(store: ChatStore, now: number): Promise<Backup
     parts.push(new Blob(packed));
     chats += 1;
   }
-  return { file: new File(parts, backupName(now), { type: 'application/octet-stream' }), chats };
+  return { file: new File(parts, backupName(now), { type: 'application/octet-stream' }), chats, notes: packedNotes.length > 0 ? notesOf(notes.kid).length + notesOf(notes.parent).length : 0, ...(leftOut > 0 ? { notesLeftOut: leftOut } : {}) };
 }
 
 /**
- * Adds the chats of a backup file to the phone. It only ever adds: a chat that is already
+ * Adds the chats of a backup file to the phone, and hands its memory notes to `addPending`, which
+ * keeps them waiting for a parent's approval. It only ever adds: a chat that is already
  * on the phone (the same id) is left as it is, and nothing is deleted. Every chat is checked
  * like anything from outside (`sanitizeChat`, inside `readBackup`); a file has no way to
  * carry settings, a key or a code, since only the chat store is written.
  * Throws BackupError when the file is not a backup of this app.
  */
-export async function importChats(store: ChatStore, file: BackupSource): Promise<ImportResult> {
+export async function importChats(store: ChatStore, file: BackupSource, addPending?: (notes: BackupNotes) => number | 'not-saved'): Promise<ImportResult> {
   const result: ImportResult = { added: 0, addedParent: 0, kept: 0, unreadable: 0, ended: 'whole' };
   try {
     const whole = await readBackup(file, async (chat) => {
@@ -52,6 +61,11 @@ export async function importChats(store: ChatStore, file: BackupSource): Promise
         if (chat.parentUse) result.addedParent += 1;
       }
       else result.kept += 1;
+    }, async (notes) => {
+      // Notes from a file wait for a parent's approval: whoever can change the file can write any.
+      const added = addPending?.(notes) ?? 0;
+      if (added === 'not-saved') result.notesNotSaved = true;
+      else if (added > 0) result.notes = (result.notes ?? 0) + added;
     });
     if (!whole) result.ended = 'cut';
   } catch (err) {

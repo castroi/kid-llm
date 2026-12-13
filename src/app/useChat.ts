@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiProviderId } from '../ai/catalog';
-import type { ModelInfo } from '../ai/models';
+import { alwaysSearches, type ModelInfo } from '../ai/models';
 import { receiptIsForCall, type PpqReceipt } from '../ai/ppqReceipt';
 import { AiError, type AiErrorReason, type EnclaveReport, type GeneratedImage } from '../ai/providers';
 import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
@@ -8,12 +8,13 @@ import type { Source } from '../ai/sources';
 import { forgetParsed } from '../core/answerText';
 import { canAttachIn, withinLimits, type Attachment } from '../core/attachment';
 import { MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type DrawPick, type ParentPick, type StoredMessage, type ToolsPick, type ToolTurn } from '../core/chat';
+import type { MemoryAudience, MemoryNotes } from '../core/memory';
 import { cut } from '../core/text';
 import { DEFAULT_MODE, isReady, type ModeId } from '../core/modes';
 import type { ChatStore } from '../storage/chatStore';
 import type { LastPicks } from '../storage/lastPicks';
 import type { StarredModels } from '../storage/starredModels';
-import { callFor, instructionsFor, isE2ee, isZdr, missingForCall, skillFor, type Call, type Settings } from '../storage/settings';
+import { callFor, instructionsFor, isE2ee, isZdr, memoryFor, missingForCall, skillFor, type Call, type Settings } from '../storage/settings';
 
 /** A chat with the picks of model of `from` (or none), and everything else as it was. */
 function withPicks(chat: Chat, from: LastPicks): Chat {
@@ -30,6 +31,16 @@ function withSkill(chat: Chat, skillId: string | undefined): Chat {
   void _skillId;
   return skillId ? { ...rest, skillId } : rest;
 }
+
+/** A chat with memory on or off (a parent's own chat only), and everything else as it was. */
+function withMemory(chat: Chat, on: boolean): Chat {
+  const { memory: _memory, ...rest } = chat;
+  void _memory;
+  return on ? { ...rest, memory: true } : rest;
+}
+
+/** What saving a note did: saved, refused by a check, already there, no room, or the phone refused. */
+export type NoteSaved = 'saved' | 'problem' | 'duplicate' | 'full' | 'failed';
 
 /** Everything the chat needs from outside, so tests can stand in for the phone and the provider. */
 export interface Services {
@@ -63,6 +74,18 @@ export interface Services {
    */
   loadStarredModels?: () => StarredModels;
   saveStarredModels?: (starred: StarredModels) => void;
+  /**
+   * The memory notes on the phone (src/storage/memory.ts), read again at every call. Absent where
+   * nothing is kept; then no call carries notes.
+   */
+  loadMemory?: () => MemoryNotes;
+  /**
+   * Adds a note to her list or a parent's (src/core/memory.ts `addNote`), after the checks, a key
+   * or a tool server's token included (which the screen never holds). Absent where nothing is kept.
+   */
+  addNote?: (audience: MemoryAudience, text: string) => NoteSaved;
+  /** Whether a text holds a piece of a saved key or a tool server's token; the screen gets only the answer. */
+  noteHasSecret?: (text: string) => boolean;
   /** Keeps why a message failed (reason and detail), for the parent area: in memory only (src/app/sendProblems.ts). */
   noteSendProblem?: (problem: string) => void;
   /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */
@@ -165,6 +188,12 @@ export interface ChatController {
    */
   setSkill: (id: string | null) => boolean;
   /**
+   * A parent's own use only: whether a parent's own memory notes go with the chat on the screen
+   * (`memory` on the chat). False when nothing changed: the app or the chat is hers, or an answer
+   * is being written.
+   */
+  setMemory: (on: boolean) => boolean;
+  /**
    * The screen says the app changed hands (a parent's own use switched on or off, or the setup
    * forgotten): an answer being written calls no more tools and asks no more (src/ai/send.ts),
    * and an answer cut meanwhile is not asked again.
@@ -177,10 +206,13 @@ export interface ChatController {
  * last, and starts with the parent's last picks of model; hers starts with none.
  */
 function freshChat(services: Services, mode: ModeId, incognito = false): Chat {
-  const parentUse = services.loadSettings().parentUse === true;
+  const settings = services.loadSettings();
+  const parentUse = settings.parentUse === true;
   // Only a parent's own chat can be incognito (`newChat` gives none in her use).
   const chat = newChat(mode, services.now(), services.newId(), parentUse, incognito);
-  return parentUse && services.loadLastPicks ? withPicks(chat, services.loadLastPicks()) : chat;
+  const picked = parentUse && services.loadLastPicks ? withPicks(chat, services.loadLastPicks()) : chat;
+  // A parent's own chat starts with memory as the parent area says; an incognito one always with it off.
+  return parentUse && !incognito && settings.memoryDefault === true ? withMemory(picked, true) : picked;
 }
 
 export function useChat(services: Services): ChatController {
@@ -322,6 +354,8 @@ export function useChat(services: Services): ChatController {
       let e2ee = false;
       // Set only by PayPerQ's path, once its enclave was checked and the answer opened from its seal.
       let ppqSealed = false;
+      // Set only once sendChat sent memory notes with the call.
+      let memoryUsed = false;
       // What PayPerQ said about where the call went (unchecked); in the tools mode, the newest that came.
       let receipt: PpqReceipt | undefined;
       // If she moved to another chat meanwhile, this one keeps being written in the background only.
@@ -330,7 +364,7 @@ export function useChat(services: Services): ChatController {
         if (shown.current.id === next.id) show(next);
       };
       const write = (state?: StoredMessage['state']) =>
-        put(withUpdatedMessage(current, { ...reply, text, ...(image ? { image } : {}), ...(sources ? { sources } : {}), ...(toolTurns ? { toolTurns } : {}), ...(e2ee ? { e2ee: true as const } : {}), ...(ppqSealed ? { ppqSealed: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), ...(state ? { state } : {}) }));
+        put(withUpdatedMessage(current, { ...reply, text, ...(image ? { image } : {}), ...(sources ? { sources } : {}), ...(toolTurns ? { toolTurns } : {}), ...(e2ee ? { e2ee: true as const } : {}), ...(ppqSealed ? { ppqSealed: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), ...(memoryUsed ? { memoryUsed: true as const } : {}), ...(state ? { state } : {}) }));
       // Nothing new was written: the empty answer goes, and an answer this call was meant to replace comes back.
       const drop = () => put({ ...current, messages: [...base.messages, ...replaced] });
 
@@ -350,7 +384,7 @@ export function useChat(services: Services): ChatController {
         // parent adds to one of her chats reaches the phone.
         // Nor anything of an incognito chat.
         if (text === '' || !services.store || current.incognito === true || (current.parentUse === true) !== (settings.parentUse === true)) return;
-        void services.store.update(withUpdatedMessage(current, { ...reply, text, ...(e2ee ? { e2ee: true as const } : {}), ...(ppqSealed ? { ppqSealed: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), state: 'failed' })).catch(() => undefined);
+        void services.store.update(withUpdatedMessage(current, { ...reply, text, ...(e2ee ? { e2ee: true as const } : {}), ...(ppqSealed ? { ppqSealed: true as const } : {}), ...(receipt ? { ppqReceipt: receipt } : {}), ...(memoryUsed ? { memoryUsed: true as const } : {}), state: 'failed' })).catch(() => undefined);
       };
       onHide.current = saveWritten;
       let cut: Cut | null = null;
@@ -374,6 +408,13 @@ export function useChat(services: Services): ChatController {
             // parent's own use it comes with the mark that leaves the child baseline out, and with
             // the skill attached to a parent's own chat, read from the settings now.
             ...instructionsFor(settings, base),
+            // The memory notes for whoever holds the app now and this chat, read from the phone now
+            // (sendChat picks again by the same switch, and sends none with a search, nor to a
+            // model that always searches).
+            ...(alwaysSearches(model) ? {} : memoryFor(forMode, settings, base, services.loadMemory?.() ?? { kid: [], parent: [], pending: [] })),
+            onMemory: () => {
+              memoryUsed = true;
+            },
             // A call without a file sends no file; tool turns go as they are (send.ts sends them only with tools).
             messages: withFile ? talk : talk.map(({ role, content, toolCalls, toolCallId }) => ({ role, content, ...(toolCalls ? { toolCalls } : {}), ...(toolCallId !== undefined ? { toolCallId } : {}) })),
             apiKey,
@@ -475,7 +516,7 @@ export function useChat(services: Services): ChatController {
         // may have changed the provider, the model or the instructions, or taken the key away, meanwhile.
         settings = services.loadSettings();
         // The picks and the skill as the chat holds them now.
-        base = withSkill(withPicks(base, shown.current), shown.current.skillId);
+        base = withMemory(withSkill(withPicks(base, shown.current), shown.current.skillId), shown.current.memory === true);
         call = callFor(forMode, settings, base);
         apiKey = services.loadApiKey(call.provider);
         // The app changed hands while she was away (a parent's own use switched on or off). The
@@ -723,7 +764,24 @@ export function useChat(services: Services): ChatController {
     [services, show, keep],
   );
 
+  const setMemory = useCallback(
+    (on: boolean): boolean => {
+      // Not while an answer is being written: its end would be saved with the switch it started with.
+      if (busy.current) return false;
+      const current = shown.current;
+      // A parent's own use and a parent's own chat only: her chats never hold the switch.
+      if (services.loadSettings().parentUse !== true || current.parentUse !== true) return false;
+      if ((current.memory === true) === on) return false;
+      const next = withMemory(current, on);
+      show(next);
+      // A chat with no message yet is saved with its first one (an incognito chat never is).
+      if (next.messages.length > 0) keep(next, false, true);
+      return true;
+    },
+    [services, show, keep],
+  );
+
   const incognito = chat.incognito === true;
   const notSaved = services.store === null || unsavedId === chat.id || incognito;
-  return { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick, setSkill, changedHands };
+  return { chat, mode, writing, notice, notSaved, incognito, setMode, send, stop, retry, startNewChat, startIncognitoChat, saveIncognito, listChats, openChat, renameChat, setPick, setDrawPick, setToolsPick, setSkill, setMemory, changedHands };
 }

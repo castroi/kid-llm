@@ -2,6 +2,7 @@ import type { ModelInfo } from '../ai/models';
 import type { ToolSpec } from '../ai/tools';
 import type { ParentServices } from '../app/parentServices';
 import type { BackupSource, ImportResult } from '../core/backup';
+import type { MemoryNotes } from '../core/memory';
 import type { Backup, HandOver } from '../storage/backup';
 import { appVersion, type AppVersion } from '../core/version';
 import type { PinResult } from '../storage/pin';
@@ -47,6 +48,10 @@ export interface FakePhone {
   refuses: boolean;
   /** The build the parent area says it is. */
   version: AppVersion;
+  /** The memory notes on the phone. */
+  memory: MemoryNotes;
+  /** Texts that hold a piece of a saved key or token. */
+  secrets: string[];
 }
 
 /** A phone in memory for the parent area's tests. `check` stands in for the provider's key check. */
@@ -74,6 +79,8 @@ export function fakeParent(initial: Partial<FakePhone> = {}, check: () => Promis
     importGives: { added: 2, addedParent: 0, kept: 0, unreadable: 0, ended: 'whole' },
     refuses: false,
     version: appVersion('0123456789abcdef0123456789abcdef01234567', '2026-11-12T14:05:00+02:00'),
+    memory: { kid: [], parent: [], pending: [] },
+    secrets: [],
     ...initial,
   };
   const parent: ParentServices = {
@@ -134,10 +141,21 @@ export function fakeParent(initial: Partial<FakePhone> = {}, check: () => Promis
     deleteAllChats: async () => {
       if (phone.refuses) throw new Error('refused');
       phone.chatsDeleted += 1;
+      phone.memory = { kid: [], parent: [], pending: [] };
     },
+    loadMemory: () => phone.memory,
+    saveMemory: (notes) => {
+      if (phone.refuses) return false;
+      phone.memory = notes;
+      return true;
+    },
+    noteHasSecret: (text) => phone.secrets.some((secret) => text.includes(secret)),
     makeBackup: async () => {
       if (phone.refuses) throw new Error('refused');
-      return { file: new File(['x'.repeat(2048)], 'kid-llm-backup-2026-11-16.kidllm'), chats: phone.chats };
+      // As the real one: a note holding a saved secret stays out of the file.
+      const all = [...phone.memory.kid, ...phone.memory.parent];
+      const leftOut = all.filter((note) => phone.secrets.some((secret) => note.text.includes(secret))).length;
+      return { file: new File(['x'.repeat(2048)], 'kid-llm-backup-2026-11-16.kidllm'), chats: phone.chats, notes: all.length - leftOut, ...(leftOut > 0 ? { notesLeftOut: leftOut } : {}) };
     },
     saveBackup: async (backup) => {
       phone.handed.push(backup);

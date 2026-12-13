@@ -92,6 +92,11 @@ export interface ModelPickerSheetProps {
    */
   returnTo?: RefObject<HTMLElement | null>;
   /**
+   * Whether a parent's own memory notes go with the chat (`memory` on the chat), and how to switch
+   * it; offered from the text modes and the tools mode, never from drawing. Absent = not offered.
+   */
+  memory?: { on: boolean; onChange: (on: boolean) => void };
+  /**
    * The models the parent starred (src/storage/starredModels.ts): read when the sheet opens, saved
    * at each tap of a star. Absent where nothing is kept; then no stars are offered.
    */
@@ -127,7 +132,7 @@ export function pickOf(provider: AiProviderId, model: ModelInfo, search: SearchC
  * Names, tags and prices are the provider's, shown left to right. From drawing it sets the drawing
  * pick, from the tools mode the tools pick, and from a text mode the text pick, with its web search.
  */
-export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, toolsPick, provider, model, hasKey, hasMessages, lists, onPick, onDrawPick, onToolsPick, onClose, returnTo, stars }: ModelPickerSheetProps) {
+export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, toolsPick, provider, model, hasKey, hasMessages, lists, onPick, onDrawPick, onToolsPick, onClose, returnTo, stars, memory }: ModelPickerSheetProps) {
   const sheet = useRef<HTMLElement>(null);
   const ids = useId();
   const drawing = group === 'draw';
@@ -296,6 +301,24 @@ export function ModelPickerSheet({ group = 'text', pick: textPick, drawPick, too
             <CloseIcon />
           </button>
         </div>
+
+        {/* The chat's own switch, whatever the tab: it is not part of a pick. Never from drawing. */}
+        {memory && group !== 'draw' && (
+          <fieldset className="search-choice">
+            <legend>זיכרון</legend>
+            <div className="search-options">
+              {([false, true] as const).map((on) => (
+                <label key={String(on)} className="search-option">
+                  <input type="radio" name={`${ids}-memory`} value={on ? 'on' : 'off'} checked={memory.on === on} onChange={() => memory.onChange(on)} aria-describedby={`${ids}-memory-note`} />
+                  <span>{on ? 'פועל' : 'כבוי'}</span>
+                </label>
+              ))}
+            </div>
+            <p id={`${ids}-memory-note`} className="hint">
+              כשהזיכרון פועל, ההערות של ההורים מאזור ההורים נשלחות עם כל הודעה בשיחה הזאת, אל הספק של המודל. לא כשהחיפוש ברשת פועל או בידי המודל. הודעה עם קובץ נשלחת בלי חיפוש, ואז ההערות נשלחות איתה (חוץ מאשר למודל שמחפש בכל הודעה), גם בלי "זיכרון" על כפתור המודל. במצב "כלים" המודל יכול להעתיק הערה לבקשה שהוא שולח לשרת כלים.
+            </p>
+          </fieldset>
+        )}
 
         {/* One provider is named on a line of its own: a list of tabs with one tab is only noise. */}
         {providers.length > 1 ? (

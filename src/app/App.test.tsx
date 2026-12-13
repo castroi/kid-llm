@@ -1108,7 +1108,9 @@ describe("the model picker of a parent's own chat", () => {
     await userEvent.click(within(screen.getByRole('group', { name: 'מצב' })).getByRole('button', { name: /כלים/ }));
     await userEvent.click(screen.getByRole('button', { name: /^מודל:/ }));
     const sheet = screen.getByRole('dialog', { name: 'מודל לכלים בשיחה הזאת' });
-    expect(within(sheet).queryByRole('radio')).not.toBeInTheDocument();
+    // No web search from the tools mode; the chat's memory switch is offered there too.
+    expect(within(sheet).queryByRole('group', { name: 'חיפוש ברשת' })).not.toBeInTheDocument();
+    expect(within(sheet).getByRole('group', { name: 'זיכרון' })).toBeInTheDocument();
     // glm-flash can't use tools (and is tagged E2EE): not offered here.
     await within(sheet).findByRole('button', { name: /qwen-tools/ });
     expect(within(sheet).queryByRole('button', { name: /glm-flash/ })).not.toBeInTheDocument();
