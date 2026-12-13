@@ -333,7 +333,7 @@ export function Conversation({ messages, writing, onRetry, copyText, links = fal
             </div>
             {/* Only her words are copied; a file she attached never goes to the clipboard. */}
             <div className="mine-actions">
-              <CopyButton text={message.text} copyText={copyText} label="העתקה של מה שכתבתי" />
+              {message.text.trim() !== '' && <CopyButton text={message.text} copyText={copyText} label="העתקה של מה שכתבתי" />}
               {onRemember && message.text.trim() !== '' && (
                 <button type="button" className="small-button" aria-haspopup="dialog" aria-label="לזיכרון: שמירת ההודעה" onClick={(event) => onRemember(message, event.currentTarget)}>
                   <span aria-hidden="true">לזיכרון</span>

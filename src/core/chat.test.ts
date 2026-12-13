@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_DOCUMENTS, MAX_PICTURES } from './attachment';
-import { canSearchAuto, MAX_CONTEXT_CHARS, newChat, sanitizeChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
+import { canSearchAuto, FILES_ONLY, MAX_CONTEXT_CHARS, newChat, sanitizeChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, summaryOf, titleFrom, toProviderMessages, UNTITLED, withMessage, withNewestFilesRefused, withUpdatedMessage, type StoredMessage } from './chat';
 import type { ModeId } from './modes';
 
 let counter = 0;
@@ -88,6 +88,14 @@ describe('toProviderMessages', () => {
       { role: 'assistant', content: 'חצי תשובה' },
       { role: 'user', content: 'ג' },
     ]);
+  });
+
+  it('sends a message of hers that is files alone with a fixed line, and never an empty one without files', () => {
+    const pdf = { kind: 'pdf' as const, bytes: new Uint8Array([1]).buffer, name: '' };
+    expect(toProviderMessages([message('user', '  ', { attachments: [pdf] })])).toEqual([{ role: 'user', content: FILES_ONLY, files: [{ kind: 'pdf', bytes: pdf.bytes, number: 1 }] }]);
+    expect(toProviderMessages([message('user', '  ')])).toEqual([]);
+    // An answer with no text is still no answer, files or not.
+    expect(toProviderMessages([message('user', 'א'), message('assistant', '', { attachments: [pdf] })])).toEqual([{ role: 'user', content: 'א' }]);
   });
 
   it('drops the oldest messages of a long conversation, never her newest one', () => {

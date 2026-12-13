@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiError } from '../ai/providers';
 import type { ChatRequest } from '../ai/send';
 import { AttachmentError, type Attachment } from '../core/attachment';
+import { FILES_ONLY } from '../core/chat';
 import { attachmentMessage } from '../core/kidMessages';
 import type { ChatStore } from '../storage/chatStore';
 import type { Settings } from '../storage/settings';
@@ -133,8 +134,8 @@ describe('attaching a file', () => {
     await attach();
     expect(picked.map((file) => file.name)).toEqual(['דף עבודה.pdf']);
     expect(await screen.findByText(fileName('דף עבודה.pdf'))).toBeInTheDocument();
-    // A message needs words of hers too: the file alone is not sent.
-    expect(screen.getByRole('button', { name: 'שליחה' })).toBeDisabled();
+    // A file alone can be sent; words go with it here.
+    expect(screen.getByRole('button', { name: 'שליחה' })).toBeEnabled();
     await say('מה כתוב כאן?');
 
     expect(requests).toHaveLength(1);
@@ -148,6 +149,27 @@ describe('attaching a file', () => {
     expect(within(bubble()).getByText(fileName('דף עבודה.pdf'))).toBeInTheDocument();
     // The answer is marked with the mode's name and the model that wrote it: the one for files.
     expect(screen.getByText(/^שיחה ·/).textContent).toMatch(/^שיחה · vision-model · /);
+  });
+
+  it('sends files with no text: the model is told so, her bubble shows the file and nothing is offered to copy', async () => {
+    const { requests } = openApp();
+    // Nothing at all is no message.
+    expect(screen.getByRole('button', { name: 'שליחה' })).toBeDisabled();
+    await attach();
+    await screen.findByText(fileName('דף עבודה.pdf'));
+    await userEvent.click(screen.getByRole('button', { name: 'שליחה' }));
+    await screen.findByText('תשובה');
+    expect(requests[0].model).toBe('vision-model');
+    expect(requests[0].messages).toEqual([{ role: 'user', content: FILES_ONLY, files: [sentPdf()] }]);
+    expect(within(bubble()).getByText(fileName('דף עבודה.pdf'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'העתקה של מה שכתבתי' })).not.toBeInTheDocument();
+    // A follow-up with words sends the files-only message before it, still with its files.
+    await say('ועכשיו?', 2);
+    expect(requests[1].messages).toEqual([
+      { role: 'user', content: FILES_ONLY, files: [sentPdf()] },
+      { role: 'assistant', content: 'תשובה' },
+      { role: 'user', content: 'ועכשיו?' },
+    ]);
   });
 
   it("sends a file to the files' model in a parent's own use too, and says the child baseline is to be left out", async () => {

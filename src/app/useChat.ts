@@ -549,7 +549,8 @@ export function useChat(services: Services): ChatController {
   const send = useCallback(
     (text: string, attachments: readonly Attachment[] = []): boolean => {
       const mine = text.trim();
-      if (!mine || busy.current || !isReady(mode)) return false;
+      // Files alone are a message too; nothing at all is not.
+      if ((!mine && attachments.length === 0) || busy.current || !isReady(mode)) return false;
       const settings = services.loadSettings();
       const call = callFor(mode, settings, shown.current);
       // The key of the provider this call goes to: a pick of the other provider uses that provider's key.
