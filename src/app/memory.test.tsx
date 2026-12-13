@@ -172,6 +172,13 @@ describe('sendChat and memory notes', () => {
     expect(system).not.toContain(MEMORY_BASELINE);
   });
 
+  it('sends no notes to a model that searches on every call, even sent without search', async () => {
+    const { system, told } = await systemOf({ model: 'openai/gpt-x:online', kidUse: false, parentSystemPrompt: 'P', parentMemory: ['vegetarian'], webSearch: false });
+    expect(system).toContain('P');
+    expect(system).not.toContain('vegetarian');
+    expect(told).toBe(0);
+  });
+
   it('sends no notes with a search, and no memory line without notes', async () => {
     for (const webSearch of [true, 'auto' as const]) {
       const { system, told } = await systemOf({ kidUse: false, parentSystemPrompt: 'P', parentMemory: ['vegetarian'], webSearch });
@@ -332,6 +339,10 @@ describe('memory notes in a backup', () => {
     expect(result).toMatchObject({ added: 1, notes: 2 });
     expect(brought).toEqual([{ kid: ['likes horses'], parent: ['vegetarian'] }]);
     expect((await importChats(memoryStore([]), made.file)).notes).toBeUndefined();
+    // The phone refused to keep the notes: the import says so rather than nothing.
+    expect(await importChats(memoryStore([]), made.file, () => 'not-saved')).toMatchObject({ notesNotSaved: true });
+    // The count is of what was written, after the checks.
+    expect((await exportChats(store, 0, { kid: ['ok', 'bad <x>'], parent: [] })).notes).toBe(1);
   });
 });
 
@@ -348,17 +359,47 @@ describe('memory on the chat screen', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /הודעה/ }), 'אני צמחוני');
     await userEvent.click(screen.getByRole('button', { name: 'שליחה' }));
     await screen.findByText('answer');
-    const button = screen.getByRole('button', { name: 'שמירת ההודעה בזיכרון' });
+    const button = screen.getByRole('button', { name: 'לזיכרון: שמירת ההודעה' });
     await userEvent.click(button);
     const sheet = screen.getByRole('dialog', { name: 'שמירה בזיכרון' });
     const field = within(sheet).getByRole('textbox', { name: 'ההערה' });
     expect(field).toHaveFocus();
     expect(field).toHaveValue('אני צמחוני');
     expect(within(sheet).getByText(/בהערות של ההורים/)).toBeInTheDocument();
+    // Nothing behind the sheet can be reached while it is open.
+    expect(screen.getByRole('textbox', { name: /הודעה/, hidden: true }).closest('[inert]')).not.toBeNull();
+    expect(sheet.closest('[inert]')).toBeNull();
     await userEvent.click(within(sheet).getByRole('button', { name: 'שמירה' }));
     expect(phone.saved).toEqual([{ audience: 'parent', text: 'אני צמחוני' }]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(button).toHaveFocus());
+  });
+
+  it('saves nothing once the app changed hands while the sheet was open', async () => {
+    const { phone } = appOf({ parentUse: true });
+    await userEvent.type(screen.getByRole('textbox', { name: /הודעה/ }), 'secret plan');
+    await userEvent.click(screen.getByRole('button', { name: 'שליחה' }));
+    await screen.findByText('answer');
+    await userEvent.click(screen.getByRole('button', { name: 'לזיכרון: שמירת ההודעה' }));
+    expect(screen.getByRole('dialog', { name: 'שמירה בזיכרון' })).toBeInTheDocument();
+    phone.settings = { ...phone.settings, parentUse: undefined };
+    act(() => window.dispatchEvent(new StorageEvent('storage')));
+    expect(screen.queryByRole('dialog', { name: 'שמירה בזיכרון' })).not.toBeInTheDocument();
+    expect(phone.saved).toEqual([]);
+  });
+
+  it('says in the sheet when the list is full', async () => {
+    const full = { kid: [], parent: Array.from({ length: 50 }, (_, i) => ({ id: `p${i}`, text: `note ${i}` })), pending: [] };
+    const phone = setUp({ parentUse: true }, [], full);
+    render(<App services={{ ...phone.services, listModels: async () => [] }} parent={fakeParent({ settings: phone.phone.settings }).parent} />);
+    await userEvent.type(screen.getByRole('textbox', { name: /הודעה/ }), 'one more');
+    await userEvent.click(screen.getByRole('button', { name: 'שליחה' }));
+    await screen.findByText('answer');
+    await userEvent.click(screen.getByRole('button', { name: 'לזיכרון: שמירת ההודעה' }));
+    const sheet = screen.getByRole('dialog', { name: 'שמירה בזיכרון' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'שמירה' }));
+    expect(within(sheet).getByRole('status')).toHaveTextContent(/אין מקום/);
+    expect(phone.phone.saved).toEqual([]);
   });
 
   it("saves to her notes from her chat in a parent's own use, and refuses what fails a check", async () => {
@@ -366,7 +407,7 @@ describe('memory on the chat screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'השיחות שלי' }));
     const list = within(await screen.findByRole('dialog', { name: 'השיחות שלי' }));
     await userEvent.click(await list.findByRole('button', { name: 'שלום' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'שמירת ההודעה בזיכרון' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'לזיכרון: שמירת ההודעה' }));
     const sheet = screen.getByRole('dialog', { name: 'שמירה בזיכרון' });
     expect(within(sheet).getByText(/בהערות שלה/)).toBeInTheDocument();
     const field = within(sheet).getByRole('textbox', { name: 'ההערה' });
@@ -390,7 +431,7 @@ describe('memory on the chat screen', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /הודעה/ }), 'hi');
     await userEvent.click(screen.getByRole('button', { name: 'שליחה' }));
     await screen.findByText('answer');
-    expect(screen.queryByRole('button', { name: 'שמירת ההודעה בזיכרון' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'לזיכרון: שמירת ההודעה' })).not.toBeInTheDocument();
   });
 
   it('offers no "save to memory" in an incognito chat, and its memory starts off', async () => {
@@ -399,7 +440,7 @@ describe('memory on the chat screen', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /הודעה/ }), 'hi');
     await userEvent.click(screen.getByRole('button', { name: 'שליחה' }));
     await screen.findByText('answer');
-    expect(screen.queryByRole('button', { name: 'שמירת ההודעה בזיכרון' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'לזיכרון: שמירת ההודעה' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^מודל:/ })).not.toHaveTextContent('זיכרון');
   });
 
@@ -469,8 +510,15 @@ describe('memory in the parent area', () => {
     const { phone } = await openArea({ memory: { kid: [], parent: [], pending: [{ id: 'w1', text: 'from a file', audience: 'kid' }, { id: 'w2', text: 'odd one', audience: 'parent' }] } });
     await userEvent.click(screen.getByRole('button', { name: 'אישור ההערה: from a file' }));
     expect(phone.memory.kid.map((n) => n.text)).toEqual(['from a file']);
+    await waitFor(() => expect(screen.getAllByRole('textbox', { name: 'הערה חדשה' })[0]).toHaveFocus());
     await userEvent.click(screen.getByRole('button', { name: 'דחיית ההערה: odd one' }));
     expect(phone.memory).toMatchObject({ parent: [], pending: [] });
+  });
+
+  it('shows the checks\' warnings on a note waiting for approval', async () => {
+    await openArea({ memory: { kid: [], parent: [], pending: [{ id: 'w1', text: 'see https://example.com', audience: 'kid' }] } });
+    const approve = screen.getByRole('button', { name: 'אישור ההערה: see https://example.com' });
+    expect(approve).toHaveAccessibleDescription(/.+/);
   });
 
   it('says when the phone refuses, and saves the settings with "save"', async () => {

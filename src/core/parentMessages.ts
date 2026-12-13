@@ -50,9 +50,10 @@ function addedLine(added: number, parent: number): string {
 }
 
 /** What the parent is told after a backup file was imported. */
-export function importText({ added, addedParent, kept, unreadable, notes = 0, ended }: ImportResult): string {
+export function importText({ added, addedParent, kept, unreadable, notes = 0, notesNotSaved, ended }: ImportResult): string {
   const lines = [addedLine(added, addedParent)];
   if (notes > 0) lines.push(notes === 1 ? 'הערת זיכרון אחת מהקובץ מחכה לאישור בכרטיס "זיכרון", ועד אז היא לא נשלחת.' : `${notes} הערות זיכרון מהקובץ מחכות לאישור בכרטיס "זיכרון", ועד אז הן לא נשלחות.`);
+  if (notesNotSaved) lines.push('הקובץ הביא הערות זיכרון, אבל האייפון לא שמר אותן. אפשר לייבא את הקובץ שוב אחרי שמפנים מקום.');
   if (kept > 0) lines.push(kept === 1 ? 'שיחה אחת כבר הייתה באייפון ולא שונתה.' : `${kept} שיחות כבר היו באייפון ולא שונו.`);
   if (unreadable > 0) lines.push(unreadable === 1 ? 'רשומה אחת בקובץ היא לא שיחה, ודילגנו עליה.' : `${unreadable} רשומות בקובץ הן לא שיחות, ודילגנו עליהן.`);
   if (ended === 'cut') lines.push(added > 0 ? 'הקובץ קטוע או פגום, ולכן השיחות שבסופו לא יובאו. השיחות שלפני כן נוספו.' : 'הקובץ קטוע או פגום, ולכן השיחות שבסופו לא יובאו.');

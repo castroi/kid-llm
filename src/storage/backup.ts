@@ -1,4 +1,4 @@
-import { BackupError, backupHead, encodeChat, encodeNotes, readBackup, type BackupNotes, type BackupSource, type ImportResult } from '../core/backup';
+import { BackupError, backupHead, encodeChat, encodeNotes, notesOf, readBackup, type BackupNotes, type BackupSource, type ImportResult } from '../core/backup';
 import type { ChatStore } from './chatStore';
 
 /** A backup that is ready to leave the phone. */
@@ -35,7 +35,7 @@ export async function exportChats(store: ChatStore, now: number, notes: BackupNo
     parts.push(new Blob(packed));
     chats += 1;
   }
-  return { file: new File(parts, backupName(now), { type: 'application/octet-stream' }), chats, notes: packedNotes.length > 0 ? notes.kid.length + notes.parent.length : 0 };
+  return { file: new File(parts, backupName(now), { type: 'application/octet-stream' }), chats, notes: packedNotes.length > 0 ? notesOf(notes.kid).length + notesOf(notes.parent).length : 0 };
 }
 
 /**
@@ -46,7 +46,7 @@ export async function exportChats(store: ChatStore, now: number, notes: BackupNo
  * carry settings, a key or a code, since only the chat store is written.
  * Throws BackupError when the file is not a backup of this app.
  */
-export async function importChats(store: ChatStore, file: BackupSource, addPending?: (notes: BackupNotes) => number): Promise<ImportResult> {
+export async function importChats(store: ChatStore, file: BackupSource, addPending?: (notes: BackupNotes) => number | 'not-saved'): Promise<ImportResult> {
   const result: ImportResult = { added: 0, addedParent: 0, kept: 0, unreadable: 0, ended: 'whole' };
   try {
     const whole = await readBackup(file, async (chat) => {
@@ -59,7 +59,8 @@ export async function importChats(store: ChatStore, file: BackupSource, addPendi
     }, async (notes) => {
       // Notes from a file wait for a parent's approval: whoever can change the file can write any.
       const added = addPending?.(notes) ?? 0;
-      if (added > 0) result.notes = (result.notes ?? 0) + added;
+      if (added === 'not-saved') result.notesNotSaved = true;
+      else if (added > 0) result.notes = (result.notes ?? 0) + added;
     });
     if (!whole) result.ended = 'cut';
   } catch (err) {

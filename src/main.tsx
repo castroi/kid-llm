@@ -171,7 +171,8 @@ function browserParentServices(store: ChatStore | null): ParentServices {
       // Notes a file brought wait for a parent's approval: added to the waiting ones, read and written in one step.
       return importChats(store, file, (brought) => {
         const { notes, added } = withPending(loadMemory(), brought, () => crypto.randomUUID(), (t) => textHasSecret(t));
-        return added > 0 && saveMemory(notes) ? added : 0;
+        if (added === 0) return 0;
+        return saveMemory(notes) ? added : 'not-saved';
       });
     },
     version: APP_VERSION,

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { NoteSaved } from '../app/useChat';
-import { blocks, MAX_NOTE_CHARS, noteFrom, noteProblems, type MemoryAudience } from '../core/memory';
+import { blocks, noteFrom, noteProblems, type MemoryAudience } from '../core/memory';
 import { NoteProblems } from './MemoryCard';
 
 export interface MemorySheetProps {
@@ -35,7 +35,7 @@ export function MemorySheet({ text, audience, hasSecret, onSave, onClose }: Memo
   useEffect(() => {
     field.current?.focus();
   }, []);
-  const problems = note.trim() === '' ? [] : noteProblems(note, hasSecret);
+  const problems = useMemo(() => (note.trim() === '' ? [] : noteProblems(note, hasSecret)), [note, hasSecret]);
   const blocked = note.trim() === '' || blocks(problems);
   const save = () => {
     if (blocked) return setLine(note.trim() === '' ? 'ההערה ריקה.' : FAILED.problem);
@@ -65,7 +65,6 @@ export function MemorySheet({ text, audience, hasSecret, onSave, onClose }: Memo
           type="text"
           dir="auto"
           autoComplete="off"
-          maxLength={MAX_NOTE_CHARS}
           value={note}
           aria-invalid={blocks(problems) || undefined}
           aria-describedby={problems.length > 0 ? 'memory-sheet-problems' : undefined}

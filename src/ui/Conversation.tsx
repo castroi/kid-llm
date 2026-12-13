@@ -335,7 +335,7 @@ export function Conversation({ messages, writing, onRetry, copyText, links = fal
             <div className="mine-actions">
               <CopyButton text={message.text} copyText={copyText} label="העתקה של מה שכתבתי" />
               {onRemember && message.text.trim() !== '' && (
-                <button type="button" className="small-button" aria-haspopup="dialog" aria-label="שמירת ההודעה בזיכרון" onClick={(event) => onRemember(message, event.currentTarget)}>
+                <button type="button" className="small-button" aria-haspopup="dialog" aria-label="לזיכרון: שמירת ההודעה" onClick={(event) => onRemember(message, event.currentTarget)}>
                   <span aria-hidden="true">לזיכרון</span>
                 </button>
               )}

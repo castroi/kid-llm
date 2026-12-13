@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { ParentServices } from '../app/parentServices';
-import { addNote, blocks, MAX_MEMORY_CHARS, MAX_NOTE_CHARS, MAX_NOTES, memorySize, NOTE_PROBLEM_TEXT, noteProblems, withoutNote, type MemoryAudience, type MemoryMode, type MemoryNotes, type NoteProblem } from '../core/memory';
+import { addNote, blocks, MAX_MEMORY_CHARS, MAX_NOTES, memorySize, NOTE_PROBLEM_TEXT, noteProblems, withoutNote, type MemoryAudience, type MemoryMode, type MemoryNotes, type NoteProblem, type PendingNote } from '../core/memory';
 import type { Settings } from '../storage/settings';
 
 const MODE_NAMES: Record<MemoryMode, string> = { chat: 'שיחה', math: 'חשבון', tools: 'כלים' };
@@ -74,6 +74,11 @@ const AUDIENCE_HINTS: Record<MemoryAudience, string> = {
 export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { parent: ParentServices; newId?: () => string }) {
   const [notes, setNotes] = useState<MemoryNotes>(() => parent.loadMemory());
   const [typed, setTyped] = useState<Record<MemoryAudience, string>>({ kid: '', parent: '' });
+  // Checked once per change of what was typed, not on every render (the secret check reads the settings).
+  const kidProblems = useMemo(() => (typed.kid.trim() === '' ? [] : noteProblems(typed.kid, parent.noteHasSecret)), [typed.kid, parent]);
+  const parentProblems = useMemo(() => (typed.parent.trim() === '' ? [] : noteProblems(typed.parent, parent.noteHasSecret)), [typed.parent, parent]);
+  // An imported note gets the same warnings as one typed here, so a parent sees what to look at before approving.
+  const pendingProblems = useMemo(() => new Map(notes.pending.map((note) => [note.id, noteProblems(note.text, parent.noteHasSecret)])), [notes.pending, parent]);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [status, setStatus] = useState('');
   const ids = useId();
@@ -106,6 +111,12 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
       return after ? after(added.notes) : added.notes;
     }, done);
 
+  const approve = (note: PendingNote) => {
+    if (!add(note.audience, note.text, 'ההערה אושרה ונוספה לזיכרון.', (next) => withoutNote(next, note.id))) return;
+    // The approved note's buttons are gone: focus goes to the list it joined.
+    window.setTimeout(() => inputs.current[note.audience]?.focus(), 0);
+  };
+
   const remove = (id: string, done: string, focusAfter: MemoryAudience) => {
     setDeleting(null);
     write((now) => withoutNote(now, id), done);
@@ -134,8 +145,9 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
                   </span>
                   <bdi dir="auto">{note.text}</bdi>
                 </span>
+                <NoteProblems problems={pendingProblems.get(note.id) ?? []} id={`${ids}-pending-${note.id}`} />
                 <div className="button-row">
-                  <button type="button" className="small-button" aria-label={`אישור ההערה: ${note.text}`} onClick={() => add(note.audience, note.text, 'ההערה אושרה ונוספה לזיכרון.', (next) => withoutNote(next, note.id))}>
+                  <button type="button" className="small-button" aria-label={`אישור ההערה: ${note.text}`} aria-describedby={(pendingProblems.get(note.id) ?? []).some((p) => p !== 'empty') ? `${ids}-pending-${note.id}` : undefined} onClick={() => approve(note)}>
                     אישור
                   </button>
                   <button type="button" className="small-button" aria-label={`דחיית ההערה: ${note.text}`} onClick={() => remove(note.id, 'ההערה נדחתה ונמחקה.', 'kid')}>
@@ -150,7 +162,7 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
 
       {(['kid', 'parent'] as const).map((audience) => {
         const list = notes[audience];
-        const problems = typed[audience].trim() === '' ? [] : noteProblems(typed[audience], parent.noteHasSecret);
+        const problems = audience === 'kid' ? kidProblems : parentProblems;
         const field = `${ids}-${audience}`;
         const submit = () => {
           if (add(audience, typed[audience], 'ההערה נשמרה.')) setTyped((now) => ({ ...now, [audience]: '' }));
@@ -217,7 +229,6 @@ export function MemoryCard({ parent, newId = () => crypto.randomUUID() }: { pare
               type="text"
               dir="auto"
               autoComplete="off"
-              maxLength={MAX_NOTE_CHARS}
               value={typed[audience]}
               aria-describedby={problems.length > 0 ? `${field}-problems` : undefined}
               aria-invalid={blocks(problems) || undefined}

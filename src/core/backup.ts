@@ -68,7 +68,7 @@ export interface BackupNotes {
   parent: string[];
 }
 
-const notesOf = (list: unknown): string[] => (Array.isArray(list) ? list.slice(0, 4 * MAX_NOTES) : []).map(noteText).filter((text): text is string => text !== null).slice(0, MAX_NOTES);
+export const notesOf = (list: unknown): string[] => (Array.isArray(list) ? list.slice(0, 4 * MAX_NOTES) : []).map(noteText).filter((text): text is string => text !== null).slice(0, MAX_NOTES);
 
 /** The record of memory notes, as it is written after the head; empty when there are none. */
 export function encodeNotes(notes: BackupNotes): ArrayBuffer[] {
@@ -154,6 +154,8 @@ export interface ImportResult {
   unreadable: number;
   /** Memory notes the file brought that now wait for a parent's approval. Absent = none. */
   notes?: number;
+  /** The file brought memory notes, and the phone refused to keep them. Absent = it did not. */
+  notesNotSaved?: true;
   /**
    * `whole`: the file was read to its end. `cut`: it is cut short or damaged from some point on.
    * `not-saved`: the phone refused to save a chat (no space, usually), and the import stopped there.

@@ -36,6 +36,10 @@ export const EMPTY_MEMORY: MemoryNotes = { kid: [], parent: [], pending: [] };
 
 /** The longest note. */
 export const MAX_NOTE_CHARS = 300;
+
+/** Angle brackets and the marks that look like them, any of which could read as closing the `<memory>` block. */
+const MARKUP = /[<>\u2039\u203A\u2329\u232A\u27E8\u27E9\u3008\u3009\uFE64\uFE65\uFF1C\uFF1E]/;
+
 /** The most notes in one list. */
 export const MAX_NOTES = 50;
 /** All the notes of one list together: sent with every call, like a system prompt. */
@@ -117,7 +121,7 @@ export function noteProblems(raw: string, hasSecret: (text: string) => boolean =
   const text = oneLine(raw);
   if (text === '') return ['empty'];
   if (text.length > MAX_NOTE_CHARS) problems.push('long');
-  if (/[<>]/.test(text)) problems.push('markup');
+  if (MARKUP.test(text)) problems.push('markup');
   if (text.replace(HIDDEN, '') !== text) problems.push('hidden');
   if (hasSecret(text)) problems.push('secret');
   let phone = false;
@@ -144,7 +148,7 @@ export const blocks = (problems: readonly NoteProblem[]): boolean => problems.so
 export function noteText(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const text = oneLine(raw);
-  if (text === '' || text.length > MAX_NOTE_CHARS || /[<>]/.test(text) || text.replace(HIDDEN, '') !== text) return null;
+  if (text === '' || text.length > MAX_NOTE_CHARS || MARKUP.test(text) || text.replace(HIDDEN, '') !== text) return null;
   return text;
 }
 

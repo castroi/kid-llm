@@ -1,7 +1,7 @@
 import { imagePromptFor, systemPromptFor } from './baseline';
 import type { PpqReceipt } from './ppqReceipt';
 import { modelsNeedKey, type AiProviderId } from './catalog';
-import type { ModelInfo } from './models';
+import { alwaysSearches, type ModelInfo } from './models';
 import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, checkPpqEnclave as checkPpqEnclaveNow, type PpqEnclaveReport, type EncryptedKind, type ChatMessage, type ChatResult, type EnclaveReport, type FetchLike, type GeneratedImage, type ToolCall } from './providers';
 import { memoryBlock } from '../core/memory';
 import { cleanText, limitArguments, LIST_TIMEOUT_MS, McpSession, type EnabledTool, type ToolSpec } from './tools';
@@ -226,8 +226,9 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
   // what was written for a parent, and a parent's can't carry what was written for her.
   const kidUse = req.kidUse !== false;
   // Memory notes are picked by the same switch: hers only for a child, a parent's only otherwise.
-  // A search call carries none, since what it carries may reach a search engine.
-  const memory = searching ? '' : memoryBlock(kidUse ? req.kidMemory : req.parentMemory);
+  // A search call carries none, since what it carries may reach a search engine; nor does a call
+  // to a model that searches on every call, even sent without search (a file goes with it).
+  const memory = searching || alwaysSearches(req.model) ? '' : memoryBlock(kidUse ? req.kidMemory : req.parentMemory);
   // A skill is a parent's, like what was written for a parent: left out here for a child, whatever the caller gave.
   const parts = kidUse ? [req.systemPrompt, memory] : [req.parentSystemPrompt ?? '', memory, req.skillPrompt ?? ''];
   const written = parts.map((part) => part.trim()).filter((part) => part !== '').join('\n\n');

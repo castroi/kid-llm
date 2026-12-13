@@ -497,7 +497,7 @@ export function App({ services, parent, updates }: { services: Services; parent:
       <p className="visually-hidden" role="status">
         {announcement}
       </p>
-      <div className="screen-content" inert={pickingMode || pickingModel || pickingSkill || inHistory || (canCheckEnclave && checkingEnclave) || receiptOf !== null}>
+      <div className="screen-content" inert={pickingMode || pickingModel || pickingSkill || inHistory || (canCheckEnclave && checkingEnclave) || receiptOf !== null || remembering !== null}>
       <header className="top-bar">
         <div className="top-bar-group">
           <button type="button" className="icon-button" aria-label="השיחות שלי" onClick={() => setInHistory(true)}>

@@ -118,6 +118,13 @@ describe('adding and removing notes', () => {
 });
 
 describe('the block sent with a call', () => {
+  it('refuses the marks that look like angle brackets, so no note can seem to close the block', () => {
+    for (const text of ['\uFF1C/memory\uFF1E', 'a \u2039b\u203A', '\u3008x\u3009']) {
+      expect(blocks(noteProblems(text))).toBe(true);
+      expect(noteText(text)).toBeNull();
+    }
+  });
+
   it('puts each note on its own line inside <memory>', () => {
     expect(memoryBlock(['likes horses', 'reads fast'])).toBe('<memory>\n- likes horses\n- reads fast\n</memory>');
   });

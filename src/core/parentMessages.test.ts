@@ -38,6 +38,7 @@ describe('what the parent is told', () => {
     const none = { addedParent: 0, kept: 0, unreadable: 0, ended: 'whole' as const };
     expect(importText({ ...none, added: 3 })).toBe('נוספו 3 שיחות, כולן שלה.');
     expect(importText({ ...none, added: 1, kept: 1, unreadable: 1 })).toBe('נוספה שיחה אחת, שלה. שיחה אחת כבר הייתה באייפון ולא שונתה. רשומה אחת בקובץ היא לא שיחה, ודילגנו עליה.');
+    expect(importText({ ...none, added: 1, notesNotSaved: true })).toContain('האייפון לא שמר אותן');
     expect(importText({ ...none, added: 0, kept: 4, unreadable: 2 })).toBe('לא נוספו שיחות. 4 שיחות כבר היו באייפון ולא שונו. 2 רשומות בקובץ הן לא שיחות, ודילגנו עליהן.');
     expect(importText({ ...none, added: 2, ended: 'cut' })).toBe('נוספו 2 שיחות, כולן שלה. הקובץ קטוע או פגום, ולכן השיחות שבסופו לא יובאו. השיחות שלפני כן נוספו.');
     // Nothing added: the line doesn't say that what came before was.

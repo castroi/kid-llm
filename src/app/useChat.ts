@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiProviderId } from '../ai/catalog';
-import type { ModelInfo } from '../ai/models';
+import { alwaysSearches, type ModelInfo } from '../ai/models';
 import { receiptIsForCall, type PpqReceipt } from '../ai/ppqReceipt';
 import { AiError, type AiErrorReason, type EnclaveReport, type GeneratedImage } from '../ai/providers';
 import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
@@ -409,8 +409,9 @@ export function useChat(services: Services): ChatController {
             // the skill attached to a parent's own chat, read from the settings now.
             ...instructionsFor(settings, base),
             // The memory notes for whoever holds the app now and this chat, read from the phone now
-            // (sendChat picks again by the same switch, and sends none with a search).
-            ...memoryFor(forMode, settings, base, services.loadMemory?.() ?? { kid: [], parent: [], pending: [] }),
+            // (sendChat picks again by the same switch, and sends none with a search, nor to a
+            // model that always searches).
+            ...(alwaysSearches(model) ? {} : memoryFor(forMode, settings, base, services.loadMemory?.() ?? { kid: [], parent: [], pending: [] })),
             onMemory: () => {
               memoryUsed = true;
             },
