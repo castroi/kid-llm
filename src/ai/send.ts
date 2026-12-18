@@ -355,7 +355,7 @@ async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: 
     return answer.trim() === '' ? TOOL_EMPTY : answer;
   } catch (err) {
     if (err instanceof AiError && err.reason === 'cancelled') throw err;
-    problems.push(`${name}: ${err instanceof AiError ? `${err.reason} ${err.detail}`.trim() : 'failed'}`);
+    problems.push(`${name}: ${err instanceof AiError ? `${err.reason} ${err.revealDetail()}`.trim() : 'failed'}`);
     return TOOL_FAILED;
   }
 }

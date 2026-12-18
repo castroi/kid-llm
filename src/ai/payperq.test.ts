@@ -41,6 +41,9 @@ function request(fetch: FetchLike, patch: Partial<ChatRequest> = {}): ChatReques
   return { provider: 'payperq', model: 'openai/gpt-test', systemPrompt: '', messages: [{ role: 'user', content: 'שלום' }], apiKey: KEY, onDelta: () => undefined, fetch, now: NOW, ...patch };
 }
 
+/** An error's kind and detail, to compare as one: the detail is read only through `revealDetail`. */
+const kind = (err: AiError) => ({ reason: err.reason, detail: err.revealDetail() });
+
 async function reasonOf(promise: Promise<unknown>): Promise<AiError> {
   try {
     await promise;
@@ -98,7 +101,7 @@ describe('PayPerQ chat', () => {
   it('refuses a sealed answer cut short, between frames or inside one: a cut answer is never taken as whole', async () => {
     for (const cut of ['between frames', 'inside a frame'] as const) {
       const err = await reasonOf(sendChat(request((await fakePpq({ cut })).fetch)));
-      expect(err).toMatchObject({ reason: 'not-verified', detail: 'the sealed answer ended before its end' });
+      expect(kind(err)).toEqual({ reason: 'not-verified', detail: 'the sealed answer ended before its end' });
     }
   });
 
@@ -106,7 +109,7 @@ describe('PayPerQ chat', () => {
     // Cut after a whole content line, before any end: refused. (The fake seals the answer in two
     // frames, split at its middle, and leaves out the second.)
     const noEnd = `data: ${JSON.stringify(text('שלום'))}\n\n`.padEnd(400, ' ') + `data: ${JSON.stringify(text(' לך'))}\n\ndata: [DONE]\n\n`;
-    expect((await reasonOf(sendChat(request((await fakePpq({ answer: noEnd, cut: 'between frames' })).fetch)))).detail).toBe('the sealed answer ended before its end');
+    expect((await reasonOf(sendChat(request((await fakePpq({ answer: noEnd, cut: 'between frames' })).fetch)))).revealDetail()).toBe('the sealed answer ended before its end');
     // The finish reason in the first half: the cut loses only what came after it.
     const finished = `data: ${JSON.stringify(text('שלום', 'stop'))}\n\n`.padEnd(400, ' ') + `data: ${JSON.stringify({ usage: { total_tokens: 3 } })}\n\ndata: [DONE]\n\n`;
     expect((await sendChat(request((await fakePpq({ answer: finished, cut: 'between frames' })).fetch))).text).toBe('שלום');
@@ -119,16 +122,16 @@ describe('PayPerQ chat', () => {
     for (const drip of [1, 3, 7]) {
       expect((await sendChat(request((await fakePpq({ answer: sse([text('שלום'), text(' לך', 'stop')]), drip })).fetch))).text).toBe('שלום לך');
     }
-    expect((await reasonOf(sendChat(request((await fakePpq({ frameLength: MAX_SEALED_FRAME_BYTES + 1, drip: 2 })).fetch)))).detail).toBe('the answer could not be opened');
+    expect((await reasonOf(sendChat(request((await fakePpq({ frameLength: MAX_SEALED_FRAME_BYTES + 1, drip: 2 })).fetch)))).revealDetail()).toBe('the answer could not be opened');
   });
 
   it('a frame that does not open is a failed seal, not a cut connection (which would be asked again)', async () => {
-    expect(await reasonOf(sendChat(request((await fakePpq({ tamper: true })).fetch)))).toMatchObject({ reason: 'not-verified', detail: 'the answer could not be opened' });
+    expect(kind(await reasonOf(sendChat(request((await fakePpq({ tamper: true })).fetch))))).toEqual({ reason: 'not-verified', detail: 'the answer could not be opened' });
   });
 
   it('refuses a response nonce of the wrong length, and a frame claiming more than the limit before it is gathered', async () => {
     expect((await reasonOf(sendChat(request((await fakePpq({ shortNonce: true })).fetch)))).reason).toBe('not-verified');
-    expect(await reasonOf(sendChat(request((await fakePpq({ frameLength: MAX_SEALED_FRAME_BYTES + 1 })).fetch)))).toMatchObject({ reason: 'not-verified', detail: 'the answer could not be opened' });
+    expect(kind(await reasonOf(sendChat(request((await fakePpq({ frameLength: MAX_SEALED_FRAME_BYTES + 1 })).fetch))))).toEqual({ reason: 'not-verified', detail: 'the answer could not be opened' });
   });
 
   it('sends nothing of hers when the enclave check does not pass', async () => {
@@ -138,7 +141,7 @@ describe('PayPerQ chat', () => {
       const onEncrypted = vi.fn();
       const err = await reasonOf(sendChat(request(ppq.fetch, { onEncrypted })));
       expect(err.reason).toBe('not-verified');
-      expect(err.detail).toMatch(/^PayPerQ's enclave, /);
+      expect(err.revealDetail()).toMatch(/^PayPerQ's enclave, /);
       expect(ppq.chats).toHaveLength(0);
       expect(ppq.urls).not.toContain(CHAT);
       expect(onEncrypted).not.toHaveBeenCalled();
@@ -148,7 +151,7 @@ describe('PayPerQ chat', () => {
   it('refuses an answer that came back unsealed, and shows none of it', async () => {
     const deltas: string[] = [];
     const err = await reasonOf(sendChat(request((await fakePpq({ plainAnswer: true })).fetch, { onDelta: (d) => deltas.push(d) })));
-    expect(err).toMatchObject({ reason: 'not-verified', detail: 'the answer came back unsealed' });
+    expect(kind(err)).toEqual({ reason: 'not-verified', detail: 'the answer came back unsealed' });
     expect(deltas).toEqual([]);
   });
 
@@ -246,7 +249,7 @@ describe('PayPerQ chat', () => {
     const ppq = await fakePpq({ status: 402, errorBody: JSON.stringify({ error: { message: `no credit for ${KEY}` } }) });
     const err = await reasonOf(sendChat(request(ppq.fetch)));
     expect(err.reason).toBe('no-credit');
-    expect(err.detail).toBe('402 no credit for ••••');
+    expect(err.revealDetail()).toBe('402 no credit for ••••');
   });
 });
 
@@ -397,11 +400,11 @@ describe('PayPerQ: what the review asked for', () => {
 
   it('says why the list did not come', async () => {
     const down = fetchOnce(503, JSON.stringify({ error: { message: 'busy' } }));
-    expect(await reasonOf(listModels('payperq', '', { fetch: down.fetch }))).toMatchObject({ reason: 'provider-down', detail: '503 busy' });
+    expect(kind(await reasonOf(listModels('payperq', '', { fetch: down.fetch })))).toEqual({ reason: 'provider-down', detail: '503 busy' });
     const garbled = fetchOnce(200, '{not json');
-    expect(await reasonOf(listModels('payperq', '', { fetch: garbled.fetch }))).toMatchObject({ reason: 'bad-response', detail: 'models list unreadable' });
+    expect(kind(await reasonOf(listModels('payperq', '', { fetch: garbled.fetch })))).toEqual({ reason: 'bad-response', detail: 'models list unreadable' });
     const huge = fetchOnce(200, `{"data":"${'x'.repeat(MAX_MODELS_BODY_CHARS + 10)}"}`);
-    expect(await reasonOf(listModels('payperq', '', { fetch: huge.fetch }))).toMatchObject({ reason: 'bad-response', detail: 'models list too long' });
+    expect(kind(await reasonOf(listModels('payperq', '', { fetch: huge.fetch })))).toEqual({ reason: 'bad-response', detail: 'models list too long' });
     const offline: FetchLike = () => Promise.reject(new TypeError('Load failed'));
     expect((await reasonOf(listModels('payperq', '', { fetch: offline }))).reason).toBe('network');
   });

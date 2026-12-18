@@ -80,7 +80,7 @@ export function EnclavePanel({ model, check, copyText, now, onClose }: EnclavePa
         if (!controller.signal.aborted) setState({ kind: 'done', report, at: now() });
       },
       (err: unknown) => {
-        if (!controller.signal.aborted) setState({ kind: 'error', detail: err instanceof AiError ? err.detail || err.reason : '' });
+        if (!controller.signal.aborted) setState({ kind: 'error', detail: err instanceof AiError ? err.revealDetail() || err.reason : '' });
       },
     );
   }, [check, now]);
@@ -158,10 +158,10 @@ export function EnclavePanel({ model, check, copyText, now, onClose }: EnclavePa
                     <span>
                       <span className="visually-hidden">{passed ? 'עבר: ' : failed ? 'נכשל: ' : 'לא נבדק: '}</span>
                       {STEP_TEXT[step]}
-                      {failed && report.failed?.detail && (
+                      {failed && report.failed?.error.revealDetail() && (
                         <span className="enclave-detail">
                           {' '}
-                          <bdi dir="ltr">{report.failed.detail}</bdi>
+                          <bdi dir="ltr">{report.failed.error.revealDetail()}</bdi>
                         </span>
                       )}
                     </span>

@@ -91,7 +91,7 @@ describe('generateImage', () => {
 
   it('says for the parent when the marks could not be read at all', async () => {
     const { fetch } = fetchPicture({ headers: {} });
-    expect((await reasonOf(generateImage(request(fetch)))).detail).toBe('the picture safety headers could not be read');
+    expect((await reasonOf(generateImage(request(fetch)))).revealDetail()).toBe('the picture safety headers could not be read');
   });
 
   it.each([
@@ -109,8 +109,8 @@ describe('generateImage', () => {
   it("keeps the provider's message for the parent, without the key and without what she asked for", async () => {
     const { fetch } = fetchPicture({ status: 400, type: 'application/json', body: JSON.stringify({ error: `bad model for ${KEY}` }) });
     const err = await reasonOf(generateImage(request(fetch)));
-    expect(err.detail).toBe('400 bad model for ••••');
-    expect(`${err.message} ${err.detail}`).not.toContain('חתול');
+    expect(err.revealDetail()).toBe('400 bad model for ••••');
+    expect(`${err.message} ${err.revealDetail()}`).not.toContain('חתול');
   });
 
   it('refuses an answer that is not a picture, is empty, or is far too large', async () => {
@@ -123,14 +123,14 @@ describe('generateImage', () => {
     const huge = fetchPicture({ body: new Uint8Array(MAX_IMAGE_BYTES + 1) });
     const err = await reasonOf(generateImage(request(huge.fetch)));
     expect(err.reason).toBe('bad-response');
-    expect(err.detail).toBe('picture too large');
+    expect(err.revealDetail()).toBe('picture too large');
   });
 
   it('reports no answer at all as a network problem, without the failure text', async () => {
     const fetch: FetchLike = () => Promise.reject(new TypeError(`Load failed for ${KEY}`));
     const err = await reasonOf(generateImage(request(fetch)));
     expect(err.reason).toBe('network');
-    expect(err.detail).toBe('TypeError');
+    expect(err.revealDetail()).toBe('TypeError');
   });
 
   it('stops when she presses stop, and gives up on a picture that never arrives', async () => {
@@ -170,6 +170,6 @@ describe('generateImage', () => {
     const huge = fetchPicture({ body: unclosable(new Uint8Array(MAX_IMAGE_BYTES + 1)) });
     const err = await reasonOf(generateImage(request(huge.fetch)));
     expect(err.reason).toBe('bad-response');
-    expect(err.detail).toBe('picture too large');
+    expect(err.revealDetail()).toBe('picture too large');
   });
 });

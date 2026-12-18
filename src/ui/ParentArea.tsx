@@ -223,7 +223,7 @@ type ModelList = { state: 'idle' } | { state: 'loading' } | { state: 'ready'; mo
 /** Why the list was not loaded. The provider's own message is shown on this screen only; it is never saved anywhere. */
 function listFailure(err: unknown): ModelList {
   const failed = err instanceof AiError ? err : new AiError('bad-response');
-  return { state: 'failed', text: parentMessage(failed.reason), detail: failed.detail };
+  return { state: 'failed', text: parentMessage(failed.reason), detail: failed.revealDetail() };
 }
 
 /**
@@ -478,7 +478,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     } catch (err) {
       // The provider's own message is shown here only; it is never saved anywhere.
       const failed = err instanceof AiError ? err : new AiError('bad-response');
-      if (mine === checkRequest.current) setCheck({ state: 'failed', text: parentMessage(failed.reason), detail: failed.detail });
+      if (mine === checkRequest.current) setCheck({ state: 'failed', text: parentMessage(failed.reason), detail: failed.revealDetail() });
     }
   };
   /** Forgets any check on its way: its answer would be about another provider or key. */

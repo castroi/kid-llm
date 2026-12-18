@@ -253,7 +253,7 @@ describe('sendChat with tools', () => {
     };
     const err: unknown = await sendChat(request(watching, { tools: [], e2ee: true, messages: history })).catch((e: unknown) => e);
     expect(urls.includes(CHAT)).toBe(false);
-    expect(err instanceof AiError ? err.detail : '').not.toContain('tools are not sent end-to-end encrypted');
+    expect(err instanceof AiError ? err.revealDetail() : '').not.toContain('tools are not sent end-to-end encrypted');
 
     const withTools = world([[piece('ok'), DONE]]);
     await sendChat(request(withTools.fetch, { messages: history }));
@@ -396,7 +396,7 @@ describe('reading tool calls from the stream', () => {
   });
 
   it('never sends tools end-to-end encrypted', async () => {
-    expect((await reasonOf(call([DONE], { tools: true, e2ee: true }))).detail).toBe('tools are not sent end-to-end encrypted');
+    expect((await reasonOf(call([DONE], { tools: true, e2ee: true }))).revealDetail()).toBe('tools are not sent end-to-end encrypted');
   });
 });
 

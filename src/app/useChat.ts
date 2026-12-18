@@ -466,7 +466,10 @@ export function useChat(services: Services): ChatController {
         // Anything unexpected is shown like a broken answer; the provider's own text never reaches her.
         const reason: AiErrorReason = err instanceof AiError ? err.reason : 'bad-response';
         // For the parent area: what failed, with the detail she never sees (kept in memory only).
-        if (reason !== 'cancelled') services.noteSendProblem?.(err instanceof AiError && err.detail ? `${reason}: ${err.detail}` : reason);
+        if (reason !== 'cancelled') {
+          const detail = err instanceof AiError ? err.revealDetail() : '';
+          services.noteSendProblem?.(detail ? `${reason}: ${detail}` : reason);
+        }
         if (reason === 'cancelled') {
           if (text) write('stopped');
           else drop();
