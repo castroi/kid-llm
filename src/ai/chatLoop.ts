@@ -19,6 +19,12 @@ export const CHAT_IDLE_TIMEOUT_MS = 60_000;
  * the call open for ever.
  */
 export const CHAT_NO_TEXT_TIMEOUT_MS = 180_000;
+/**
+ * One whole answer, every pass and tool call included, however the provider keeps it busy: the
+ * idle and no-text clocks restart with every piece, so a provider that drips text could keep a call
+ * open until the answer's length limit. After this the answer ends as a timeout, keeping what came.
+ */
+export const CHAT_TOTAL_TIMEOUT_MS = 600_000;
 /** One tool call, from asking the server to its whole answer. */
 export const TOOL_TIMEOUT_MS = 20_000;
 /** Rounds of tool calls in one answer; after them the model answers with what it has. */
@@ -183,8 +189,11 @@ export interface LoopRequest extends CallAsk {
   onModelAnswered?: () => void;
   onAttestedEncryption?: (kind: AttestedEncryption) => void;
   onReceipt?: (receipt: PpqReceipt) => void;
-  signal?: AbortSignal;
+  /** The caller's stop. Required: a caller that never stops still gets `totalTimeoutMs`. */
+  signal: AbortSignal;
   fetch?: FetchLike;
+  /** The most one whole answer may take (`CHAT_TOTAL_TIMEOUT_MS` when absent). */
+  totalTimeoutMs?: number;
   idleTimeoutMs?: number;
   noTextTimeoutMs?: number;
 }
@@ -218,6 +227,32 @@ export async function runChat(req: LoopRequest): Promise<ChatAnswer> {
     throw new AiError('bad-request', 'the instructions were written for another kind of call');
   }
   if (withTools && !isToolsDomain(req.toolsDomain)) throw new AiError('bad-request', 'no tools domain was named');
+  if (req.signal.aborted) throw new AiError('cancelled');
+  // One clock for the whole answer: it stops every pass and tool call through their own signal.
+  const whole = new AbortController();
+  let overTime = false;
+  const timer = setTimeout(() => {
+    // Her stop wins: a stop already on its way is never turned into a timeout.
+    if (req.signal.aborted) return;
+    overTime = true;
+    whole.abort();
+  }, req.totalTimeoutMs ?? CHAT_TOTAL_TIMEOUT_MS);
+  const onStop = () => whole.abort();
+  req.signal.addEventListener('abort', onStop);
+  try {
+    return await answer({ ...req, signal: whole.signal }, { searching, webSearchAuto, withFile, withTools, e2ee, messages, tools }, apiKey);
+  } catch (err) {
+    if (overTime && !req.signal.aborted) throw new AiError('timeout', 'the whole answer took too long');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    req.signal.removeEventListener('abort', onStop);
+  }
+}
+
+/** The loop itself, under the whole answer's clock (`req.signal` is that clock's). */
+async function answer(req: LoopRequest, shape: Pick<CallShape, 'searching' | 'webSearchAuto' | 'withFile' | 'withTools' | 'e2ee' | 'messages' | 'tools'>, apiKey: string): Promise<ChatAnswer> {
+  const { searching, webSearchAuto, withTools, e2ee, messages, tools } = shape;
   const fetchFn = req.fetch ?? defaultFetch;
   let modelRequests = 0;
   let toolCallsRun = 0;

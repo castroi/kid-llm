@@ -119,6 +119,7 @@ describe('Node as a runtime for the provider code', () => {
     const marks: AttestedEncryption[] = [];
     let text = '';
     const answer = await sendChat({
+      signal: new AbortController().signal,
       provider: 'payperq',
       model: 'openai/gpt-test',
       systemPrompt: '',
@@ -147,7 +148,7 @@ describe('Node as a runtime for the provider code', () => {
       return fetch(`${base}/sealed`, { ...SAFE_FETCH });
     };
     let text = '';
-    const err = await refusal(sendChat({ provider: 'payperq', model: 'openai/gpt-test', systemPrompt: '', messages: [{ role: 'user', content: 'שלום' }], apiKey: 'sk-ppq-secret', onDelta: (piece) => (text += piece), fetch: viaSocket, now: new Date('2026-11-15T08:00:00Z') }));
+    const err = await refusal(sendChat({ signal: new AbortController().signal, provider: 'payperq', model: 'openai/gpt-test', systemPrompt: '', messages: [{ role: 'user', content: 'שלום' }], apiKey: 'sk-ppq-secret', onDelta: (piece) => (text += piece), fetch: viaSocket, now: new Date('2026-11-15T08:00:00Z') }));
     expect(err).toBeInstanceOf(AiError);
     expect((err as AiError).reason).toBe('not-verified');
   });

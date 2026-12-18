@@ -58,6 +58,7 @@ function world(replies: string[][], tool: Handler = (body) => jsonRpc(body.id, {
 function request(fetch: FetchLike, extra: Partial<ChatRequest> = {}): ChatRequest & { deltas: string[] } {
   const deltas: string[] = [];
   return {
+    signal: new AbortController().signal,
     provider: 'venice',
     model: 'tool-model',
     systemPrompt: '',

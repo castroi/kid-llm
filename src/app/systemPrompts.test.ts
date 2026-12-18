@@ -49,6 +49,7 @@ async function send(request: Partial<ChatRequest>, options: { webSearch?: boolea
   };
   const messages: ChatMessage[] = [{ role: 'user', content: 'שלום', ...(options.withFile ? { files: [{ kind: 'image' as const, bytes: JPEG, number: 1 }] } : {}) }];
   await sendChat({
+    signal: new AbortController().signal,
     provider: 'venice',
     model: 'some-model',
     systemPrompt: '',

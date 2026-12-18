@@ -140,6 +140,7 @@ describe('sendChat and memory notes', () => {
     let system = '';
     let told = 0;
     await sendChat({
+      signal: new AbortController().signal,
       provider: 'venice',
       model: 'm',
       systemPrompt: 'KID-PROMPT',
@@ -175,7 +176,7 @@ describe('sendChat and memory notes', () => {
   it('marks nothing when no model answered', async () => {
     let told = 0;
     await expect(
-      sendChat({ provider: 'venice', model: 'm', systemPrompt: 'P', messages: [{ role: 'user', content: 'hi' }], apiKey: 'sk-test', kidMemory: ['likes horses'], onDelta: () => undefined, onMemory: () => (told += 1), fetch: async () => new Response('no', { status: 500 }) }),
+      sendChat({ signal: new AbortController().signal, provider: 'venice', model: 'm', systemPrompt: 'P', messages: [{ role: 'user', content: 'hi' }], apiKey: 'sk-test', kidMemory: ['likes horses'], onDelta: () => undefined, onMemory: () => (told += 1), fetch: async () => new Response('no', { status: 500 }) }),
     ).rejects.toThrow();
     expect(told).toBe(0);
   });
