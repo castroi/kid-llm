@@ -197,7 +197,8 @@ const packageTestsRule = {
     });
     // vitest's loaders take a path too, so `vi` may be used only as `vi.name(…)`, where the path is
     // checked: never renamed, destructured, passed on, called through .call, or reached as a namespace.
-    const vitestNames = new Set();
+    // `vi` is checked wherever it appears, also above its import line.
+    const vitestNames = new Set(['vi']);
     const strict = (node, message) => context.report({ node, message: `Package boundary: ${message}.` });
     return {
       ...sources,
@@ -220,6 +221,13 @@ const packageTestsRule = {
       ExportAllDeclaration(node) {
         if (node.source.value === 'vitest') strict(node, 'no re-export from vitest');
         sources.ExportAllDeclaration(node);
+      },
+      ImportExpression(node) {
+        if (node.source.type === 'Literal' && node.source.value === 'vitest') strict(node, 'import vitest by name, never by import()');
+        sources.ImportExpression(node);
+      },
+      MemberExpression(node) {
+        if (node.computed && node.object.type === 'Identifier' && node.object.name === 'process') strict(node, 'name what is read from process');
       },
       Identifier(node) {
         if (node.name === 'getBuiltinModule') return strict(node, 'no getBuiltinModule (createRequire loads by a path no import shows)');

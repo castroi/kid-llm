@@ -182,6 +182,9 @@ describe('the package boundary: the lint rules', () => {
       ["export { vi as v } from 'vitest';", /no re-export from vitest/],
       ["export * from 'vitest';", /no re-export from vitest/],
       ["process.getBuiltinModule('node:module');", /getBuiltinModule/],
+      ["process['getBuiltin' + 'Module']('node:module');", /name what is read from process/],
+      ["const { vi: v } = await import('vitest');", /never by import\(\)/],
+      ["const { importActual } = vi;\nimport { vi } from 'vitest';", /only as vi\.name/],
       [`${head}vi.importActual('../../../src/ai/send');`, /outside the package/],
     ];
     for (const [code, expected] of cases) expect(problems(code, file).join('\n'), code).toMatch(expected);
