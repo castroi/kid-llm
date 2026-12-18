@@ -186,7 +186,7 @@ const packageTestsRule = {
     const filename = fromRoot(context);
     if (!filename.startsWith(`${PACKAGE_DIR}/`) || PACKAGE_FILE.test(filename)) return {};
     const outside = (node, what) => context.report({ node, message: `Package boundary: ${what} is outside the package.` });
-    return eachSource((node, source, kind) => {
+    const sources = eachSource((node, source, kind) => {
       if (kind === 'import.meta') return context.report({ node, message: 'Package boundary: no import.meta in the package’s tests; read files with a path inside the package.' });
       if (kind === 'computed vi') return context.report({ node, message: 'Package boundary: call vi’s loaders by name.' });
       if (typeof source !== 'string') return context.report({ node, message: 'Package boundary: only a written import path is allowed.' });
@@ -195,6 +195,43 @@ const packageTestsRule = {
       if (source === 'module' || source === 'node:module') return outside(node, source);
       if (source.startsWith('.') && !leadsTo(filename, source).startsWith(`${PACKAGE_DIR}/`)) outside(node, source);
     });
+    // vitest's loaders take a path too, so `vi` may be used only as `vi.name(…)`, where the path is
+    // checked: never renamed, destructured, passed on, called through .call, or reached as a namespace.
+    const vitestNames = new Set();
+    const strict = (node, message) => context.report({ node, message: `Package boundary: ${message}.` });
+    return {
+      ...sources,
+      ImportDeclaration(node) {
+        if (node.source.value === 'vitest') {
+          for (const spec of node.specifiers) {
+            if (spec.type !== 'ImportSpecifier') strict(spec, 'import vitest by name, never as a whole');
+            else if (spec.imported.type === 'Identifier' && spec.imported.name === 'vi') {
+              if (spec.local.name !== 'vi') strict(spec, 'import vi as vi');
+              vitestNames.add(spec.local.name);
+            }
+          }
+        }
+        sources.ImportDeclaration(node);
+      },
+      ExportNamedDeclaration(node) {
+        if (node.source && node.source.value === 'vitest') strict(node, 'no re-export from vitest');
+        sources.ExportNamedDeclaration(node);
+      },
+      ExportAllDeclaration(node) {
+        if (node.source.value === 'vitest') strict(node, 'no re-export from vitest');
+        sources.ExportAllDeclaration(node);
+      },
+      Identifier(node) {
+        if (node.name === 'getBuiltinModule') return strict(node, 'no getBuiltinModule (createRequire loads by a path no import shows)');
+        if (!vitestNames.has(node.name)) return;
+        const parent = node.parent;
+        if (parent.type === 'ImportSpecifier') return;
+        // A property named vi (`x.vi`, `{ vi: 1 }`) is not vitest's.
+        if ((parent.type === 'MemberExpression' && parent.property === node && !parent.computed) || (parent.type === 'Property' && parent.key === node && !parent.computed && !parent.shorthand)) return;
+        const called = parent.type === 'MemberExpression' && parent.object === node && !parent.computed && parent.parent.type === 'CallExpression' && parent.parent.callee === parent;
+        if (!called) strict(node, 'use vi only as vi.name(…)');
+      },
+    };
   },
 };
 

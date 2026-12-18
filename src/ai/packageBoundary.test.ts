@@ -158,7 +158,6 @@ describe('the package boundary: the lint rules', () => {
       ["import { x } from '/abs/src/ai/send';", `${PACKAGE_DIR}/src/cbor.test.ts`],
       ["import { x } from '../../src/ai/send';", `${PACKAGE_DIR}/vitest.setup.ts`],
       ["import { vi as v } from 'vitest';\nv.mock('../../../src/storage/settings');", `${PACKAGE_DIR}/src/cbor.test.ts`],
-      ["import * as vt from 'vitest';\nvt.vi.mock('x');\nvt.mock('../../../src/storage/settings');", `${PACKAGE_DIR}/src/cbor.test.ts`],
       ["vi['importActual']('../../../src/ai/send');", `${PACKAGE_DIR}/src/cbor.test.ts`],
       ["const all = import.meta.glob('../../../src/ai/*.ts', { eager: true });", `${PACKAGE_DIR}/src/cbor.test.ts`],
       ["import { createRequire } from 'node:module';", `${PACKAGE_DIR}/src/cbor.test.ts`],
@@ -166,6 +165,26 @@ describe('the package boundary: the lint rules', () => {
     ]) {
       expect(problems(code, file), code).not.toEqual([]);
     }
+  });
+
+  it('let the package’s tests use vi only as vi.name(…), where the path is checked', () => {
+    const file = `${PACKAGE_DIR}/src/cbor.test.ts`;
+    const head = "import { vi } from 'vitest';\n";
+    expect(problems(`${head}vi.mock('./awsRoot');\nconst f = vi.fn();\nconst o = { vi: 1 };\nconst p = o.vi;`, file)).toEqual([]);
+    const cases: [string, RegExp][] = [
+      ["import * as vt from 'vitest';\nawait vt.vi.importActual('../../../src/ai/send');", /never as a whole/],
+      ["import { vi as v } from 'vitest';\nv.mock('../../../src/storage/settings');", /import vi as vi/],
+      [`${head}const { importActual } = vi;`, /only as vi\.name/],
+      [`${head}vi.importActual.call(vi, '../../../src/ai/send');`, /only as vi\.name/],
+      [`${head}(0, vi.importActual)('../../../src/ai/send');`, /only as vi\.name/],
+      [`${head}const v = vi;`, /only as vi\.name/],
+      [`${head}vi['importActual']('../../../src/ai/send');`, /only as vi\.name/],
+      ["export { vi as v } from 'vitest';", /no re-export from vitest/],
+      ["export * from 'vitest';", /no re-export from vitest/],
+      ["process.getBuiltinModule('node:module');", /getBuiltinModule/],
+      [`${head}vi.importActual('../../../src/ai/send');`, /outside the package/],
+    ];
+    for (const [code, expected] of cases) expect(problems(code, file).join('\n'), code).toMatch(expected);
   });
 
   it('let kid-llm’s code reach the package only by its name, and its tests reach its files', () => {
