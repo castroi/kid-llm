@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import type { AiProviderId } from './catalog';
-import { ADAPTERS, AiError, type ChatCall, type ChatMessage, type FetchLike } from './providers';
+import type { AiProviderId } from '../../packages/llm-providers/src/catalog';
+import { ADAPTERS, AiError, type ChatCall, type ChatMessage, type FetchLike } from '../../packages/llm-providers/src/providers';
 import { sendChat, type ChatRequest } from './send';
-import type { EnabledTool, ToolSpec } from './tools';
+import type { EnabledTool, ToolSpec } from '../../packages/llm-providers/src/tools';
 
 const KEY = 'sk-test';
 const SPEC: ToolSpec = { name: 'geocode', description: 'Find a place', parameters: { type: 'object', properties: { query: { type: 'string' } } } };

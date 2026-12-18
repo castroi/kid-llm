@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BASELINE_PROMPT, DATE_LINE_RULE, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT } from '../ai/baseline';
-import type { ModelInfo } from '../ai/models';
-import { AiError } from '../ai/providers';
+import type { ModelInfo } from '../../packages/llm-providers/src/models';
+import { AiError } from '../../packages/llm-providers/src/providers';
 import { appVersion } from '../core/version';
 import { fakeParent, type FakePhone } from '../test/fakeParent';
 import { MAX_SHOWN_MODELS } from './ModelField';

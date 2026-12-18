@@ -60,7 +60,7 @@ export const AI_PROVIDERS = {
     endpoints: {
       chat: 'https://api.ppq.ai/v1/chat/completions',
       models: 'https://api.ppq.ai/v1/models',
-      // The enclave's AWS attestation; it takes no key (src/ai/nitroAttestation.ts).
+      // The enclave's AWS attestation; it takes no key (packages/llm-providers/src/nitroAttestation.ts).
       attestation: 'https://api.ppq.ai/attestation',
     },
   },
@@ -68,7 +68,7 @@ export const AI_PROVIDERS = {
 
 /**
  * The PCR0 values PayPerQ publishes for its enclave's code: one file in its public repository,
- * read at check time (src/ai/providers.ts, `checkPpqEnclave`), since PayPerQ publishes new ones
+ * read at check time (packages/llm-providers/src/providers.ts, `checkPpqEnclave`), since PayPerQ publishes new ones
  * several times a day and a list built into the app would be out of date. Not a provider
  * endpoint: a plain GET of a public file, never carrying a key or anything of hers. It is in
  * the CSP by this exact address, apart from the providers' endpoints.

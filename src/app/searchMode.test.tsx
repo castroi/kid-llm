@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { ChatRequest } from '../ai/send';
-import type { Source } from '../ai/sources';
+import type { Source } from '../../packages/llm-providers/src/sources';
 import { SETUP_MESSAGE } from '../core/kidMessages';
 import { fakeParent } from '../test/fakeParent';
 import { App } from './App';

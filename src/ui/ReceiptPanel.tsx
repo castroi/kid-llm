@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { receiptIsForCall, type PpqReceipt, type ReceiptCandidate, type ReceiptFields } from '../ai/ppqReceipt';
+import { receiptIsForCall, type PpqReceipt, type ReceiptCandidate, type ReceiptFields } from '@castroi/llm-providers';
 import { CheckIcon, CloseIcon } from './icons';
 
 /**

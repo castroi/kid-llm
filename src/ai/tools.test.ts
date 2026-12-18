@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { jsonRpc, mcpServer } from '../test/mcp';
-import { AiError, SAFE_FETCH, type FetchLike } from './providers';
+import { AiError, SAFE_FETCH, type FetchLike } from '../../packages/llm-providers/src/providers';
 import {
   cleanText,
   limitArguments,
@@ -19,7 +19,7 @@ import {
   sanitizeTools,
   toolResultText,
   toolServerUrl,
-} from './tools';
+} from '../../packages/llm-providers/src/tools';
 import { TOOLS_DOMAIN } from './toolsDomain';
 
 const SERVER = 'https://transit.foondy.uk/mcp';

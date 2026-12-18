@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { PpqReceipt, ReceiptFields } from '../ai/ppqReceipt';
+import type { PpqReceipt, ReceiptFields } from '../../packages/llm-providers/src/ppqReceipt';
 import { RECEIPT_NEVER_SAYS, ReceiptPanel } from './ReceiptPanel';
 
 const FIELDS: ReceiptFields = {

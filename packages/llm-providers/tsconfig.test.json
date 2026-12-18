@@ -1,0 +1,10 @@
+{
+  // The package's tests and their helpers, which run on Node.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "resolveJsonModule": true,
+    "types": ["node"]
+  },
+  "include": ["src", "test"],
+  "exclude": []
+}

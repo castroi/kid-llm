@@ -1,6 +1,6 @@
 /**
  * Two TDX quotes made by real Intel hardware, as test data: their signatures lead to Intel's
- * real root key, so they show that src/ai/tdxQuote.ts reads what Intel's quoting enclave
+ * real root key, so they show that packages/llm-providers/src/tdxQuote.ts reads what Intel's quoting enclave
  * writes, not only what src/test/quote.ts writes.
  *
  * From the sample folder of Phala's dcap-qvl (github.com/Phala-Network/dcap-qvl, MIT licence,

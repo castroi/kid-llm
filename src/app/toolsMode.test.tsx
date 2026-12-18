@@ -1,9 +1,9 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { AiError } from '../ai/providers';
+import { AiError } from '../../packages/llm-providers/src/providers';
 import type { ChatAnswer, ChatRequest } from '../ai/send';
-import type { ToolSpec } from '../ai/tools';
+import type { ToolSpec } from '../../packages/llm-providers/src/tools';
 import { SETUP_MESSAGE } from '../core/kidMessages';
 import type { Settings } from '../storage/settings';
 import { fakeParent } from '../test/fakeParent';

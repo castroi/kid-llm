@@ -1,8 +1,8 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { AiProviderId } from '../ai/catalog';
-import type { ModelInfo } from '../ai/models';
+import type { AiProviderId } from '../../packages/llm-providers/src/catalog';
+import type { ModelInfo } from '../../packages/llm-providers/src/models';
 import type { ParentPick } from '../core/chat';
 import { createModelListCache } from '../app/modelLists';
 import { MAX_STARRED_PER_PROVIDER, type StarredModels } from '../storage/starredModels';

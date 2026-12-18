@@ -2,7 +2,7 @@ import { act, render, renderHook, screen, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { MEMORY_BASELINE, MEMORY_BASELINE_PARENT } from '../ai/baseline';
-import type { ChatResult } from '../ai/providers';
+import type { ChatResult } from '../../packages/llm-providers/src/providers';
 import { sendChat, type ChatRequest } from '../ai/send';
 import { backupHead, encodeChat, encodeNotes, readBackup, type BackupNotes } from '../core/backup';
 import { sanitizeChat, type Chat } from '../core/chat';

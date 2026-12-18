@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { AiError, type ChatResult } from '../ai/providers';
+import { AiError, type ChatResult } from '../../packages/llm-providers/src/providers';
 import type { ChatRequest } from '../ai/send';
 import { NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE } from '../core/kidMessages';
 import type { ChatStore } from '../storage/chatStore';

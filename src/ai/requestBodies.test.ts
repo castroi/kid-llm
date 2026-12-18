@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { jsonRpc, mcpServer } from '../test/mcp';
-import { AI_PROVIDERS } from './catalog';
-import type { ChatMessage, FetchLike } from './providers';
+import { AI_PROVIDERS } from '../../packages/llm-providers/src/catalog';
+import type { ChatMessage, FetchLike } from '../../packages/llm-providers/src/providers';
 import { sendChat, type ChatRequest } from './send';
-import type { EnabledTool } from './tools';
+import type { EnabledTool } from '../../packages/llm-providers/src/tools';
 
 /**
  * What `sendChat` sends, request by request, for many kinds of call, kept as a snapshot. It pins

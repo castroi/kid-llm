@@ -1,6 +1,6 @@
 /**
  * The AWS Nitro Enclaves root certificate (Root-G1, CN=aws.nitro-enclaves), as DER in base64:
- * the one key the app trusts for PayPerQ's enclave (src/ai/nitroAttestation.ts). A chain must
+ * the one key the app trusts for PayPerQ's enclave (packages/llm-providers/src/nitroAttestation.ts). A chain must
  * start with exactly these bytes.
  *
  * Its SHA-256 is 64:1A:03:21:A3:E2:44:EF:E4:56:46:31:95:D6:06:31:7E:D7:CD:CC:3C:17:56:E0:98:93:F3:C6:8F:79:BB:5B,

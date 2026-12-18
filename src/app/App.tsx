@@ -4,8 +4,8 @@ import { INCOGNITO_ENDED_MESSAGE, INCOGNITO_MESSAGE, INCOGNITO_SAVE_FAILED_MESSA
 import type { StoredMessage } from '../core/chat';
 import { isReady, MODES, modesFor, PARENT_CHAT_MODES, type ModeId } from '../core/modes';
 import { callFor, fileModelFor, isE2ee, missingFor, modelFor, pickGroupOf, pictureLimitFor, skillFor } from '../storage/settings';
-import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
-import { alwaysSearches } from '../ai/models';
+import { AI_PROVIDERS, type AiProviderId } from '@castroi/llm-providers';
+import { alwaysSearches } from '@castroi/llm-providers';
 import { Composer, SKILL_NO_TOOLS_MESSAGE, SKILL_TOOLS_ONLY_MESSAGE } from '../ui/Composer';
 import { Conversation } from '../ui/Conversation';
 import { EnclavePanel } from '../ui/EnclavePanel';

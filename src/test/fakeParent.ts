@@ -1,5 +1,5 @@
-import type { ModelInfo } from '../ai/models';
-import type { ToolSpec } from '../ai/tools';
+import type { ModelInfo } from '../../packages/llm-providers/src/models';
+import type { ToolSpec } from '../../packages/llm-providers/src/tools';
 import type { ParentServices } from '../app/parentServices';
 import type { BackupSource, ImportResult } from '../core/backup';
 import type { MemoryNotes } from '../core/memory';
@@ -7,7 +7,7 @@ import type { Backup, HandOver } from '../storage/backup';
 import { appVersion, type AppVersion } from '../core/version';
 import type { PinResult } from '../storage/pin';
 import { DEFAULT_SETTINGS, type Settings } from '../storage/settings';
-import { AiError } from '../ai/providers';
+import { AiError } from '../../packages/llm-providers/src/providers';
 
 export interface FakePhone {
   settings: Settings;

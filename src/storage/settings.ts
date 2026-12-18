@@ -1,7 +1,7 @@
-import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
-import { HIDDEN, redactSecret } from '../ai/redact';
-import { alwaysSearches, isModelId, isRouterModel, looksUncensored, MAX_LISTED_IMAGES, mayBeOpus48 } from '../ai/models';
-import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
+import { AI_PROVIDERS, canDraw, type AiProviderId } from '@castroi/llm-providers';
+import { HIDDEN, redactSecret } from '@castroi/llm-providers';
+import { alwaysSearches, isModelId, isRouterModel, looksUncensored, MAX_LISTED_IMAGES, mayBeOpus48 } from '@castroi/llm-providers';
+import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '@castroi/llm-providers';
 import { TOOLS_DOMAIN } from '../ai/toolsDomain';
 import { MAX_PICTURES } from '../core/attachment';
 import { canSearchAuto, isSkillId, MAX_SKILL_NAME_CHARS, skillNameOf, type Chat, type SearchChoice } from '../core/chat';
@@ -12,7 +12,7 @@ import { LAST_PICKS_KEY } from './lastPicks';
 import { MEMORY_KEY } from './memory';
 import { STARRED_MODELS_KEY } from './starredModels';
 
-/** A tool server the parent added (src/ai/tools.ts): its address, its token, its tools as last loaded, and which are on. */
+/** A tool server the parent added (packages/llm-providers/src/tools.ts): its address, its token, its tools as last loaded, and which are on. */
 export interface ToolServer {
   /** Always on the tools domain (`toolServerUrl`). */
   url: string;
@@ -118,7 +118,7 @@ export interface Settings {
   e2ee?: string[];
   /**
    * Which of the chosen models PayPerQ's list tags `zdr` (`privacyLevel`). Their chat calls ask
-   * for zero data retention (`provider: { zdr: true }`, src/ai/providers.ts). Only the tag
+   * for zero data retention (`provider: { zdr: true }`, packages/llm-providers/src/providers.ts). Only the tag
    * counts, never the name. Absent = none. Written by the parent area from the provider's list.
    */
   zdr?: string[];
@@ -382,7 +382,7 @@ export function enabledTools(settings: Settings, audience: ToolAudience, onlySer
  */
 function allowed(model: string, settings: Settings, forSearch: boolean): string {
   if (!isModelId(model) || isRouterModel(model) || (!forSearch && alwaysSearches(model))) return '';
-  // PayPerQ drops ZDR for Claude Opus 4.8 with web search, and such a call is refused (src/ai/providers.ts):
+  // PayPerQ drops ZDR for Claude Opus 4.8 with web search, and such a call is refused (packages/llm-providers/src/providers.ts):
   // the search mode counts as not set up, so she sees that instead of a failed answer.
   if (forSearch && isZdr(model, settings) && mayBeOpus48(model)) return '';
   return settings.parentUse !== true && isUncensored(model, settings) ? '' : model;
@@ -509,7 +509,7 @@ export interface Call {
  * mode, always without search, files or E2EE, and only with the tools the parent turned on (the
  * provider's list said its model can call tools, or it is no tools pick). The drawing pick answers drawing, only from a
  * provider whose pictures can be checked (`canDraw`); the picture call keeps safe mode and the
- * child-safety line whatever model it goes to (src/ai/providers.ts, src/ai/send.ts).
+ * child-safety line whatever model it goes to (packages/llm-providers/src/providers.ts, src/ai/send.ts).
  *
  * A picked model still goes through the rules that don't depend on who is using the app: a router
  * is never called, and a model that searches on every call is used only while search is on or

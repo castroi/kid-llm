@@ -1,10 +1,10 @@
-import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
-import { alwaysSearches, isModelId, isRouterModel, MAX_LISTED_IMAGES } from '../ai/models';
-import { sanitizeReceipt, type PpqReceipt } from '../ai/ppqReceipt';
-import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, TOOL_CALL_ID, type ChatMessage, type GeneratedImage, type ImageType, type ToolCall } from '../ai/providers';
-import { sanitizeSources, type Source } from '../ai/sources';
+import { AI_PROVIDERS, canDraw, type AiProviderId } from '@castroi/llm-providers';
+import { alwaysSearches, isModelId, isRouterModel, MAX_LISTED_IMAGES } from '@castroi/llm-providers';
+import { sanitizeReceipt, type PpqReceipt } from '@castroi/llm-providers';
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, TOOL_CALL_ID, type ChatMessage, type GeneratedImage, type ImageType, type ToolCall } from '@castroi/llm-providers';
+import { sanitizeSources, type Source } from '@castroi/llm-providers';
 import { TOOL_LIMIT, TOOL_REFUSED } from '../ai/send';
-import { isToolName, MAX_TOOL_RESULT_CHARS } from '../ai/tools';
+import { isToolName, MAX_TOOL_RESULT_CHARS } from '@castroi/llm-providers';
 import { MODES, type ModeId } from './modes';
 import { cut } from './text';
 import { canAttachIn, MAX_DOCUMENTS, MAX_PICTURES, sanitizeAttachment, withinLimits, type Attachment } from './attachment';
@@ -43,7 +43,7 @@ export interface StoredMessage {
   toolTurns?: ToolTurn[];
   /**
    * The answer came end-to-end encrypted by Venice's E2EE: the app checked the model's enclave on
-   * the phone before the call left (src/ai/providers.ts), and decrypted every piece. Set when
+   * the phone before the call left (packages/llm-providers/src/providers.ts), and decrypted every piece. Set when
    * that check passed, never guessed afterwards; absent on every other answer and on answers kept
    * before this was. Only chat and maths answers. Shown under the answer ("מוצפן"); never sent.
    */
@@ -56,7 +56,7 @@ export interface StoredMessage {
    */
   ppqSealed?: true;
   /**
-   * PayPerQ's routing receipt for this answer, as PayPerQ wrote it (src/ai/ppqReceipt.ts): where
+   * PayPerQ's routing receipt for this answer, as PayPerQ wrote it (packages/llm-providers/src/ppqReceipt.ts): where
    * PayPerQ says the call went. Unchecked, so PayPerQ's word; shown only to a parent, never sent.
    * In the tools mode, the newest receipt that came during the answer. Never in a backup.
    */
@@ -117,7 +117,7 @@ export interface ParentPick {
   search: SearchChoice;
   /** The provider marks it as uncensored. */
   uncensored?: true;
-  /** Tagged `supportsE2EE`: chat calls without search are encrypted (src/ai/e2ee.ts). Venice only. */
+  /** Tagged `supportsE2EE`: chat calls without search are encrypted (packages/llm-providers/src/e2ee.ts). Venice only. */
   e2ee?: true;
   /**
    * PayPerQ's list tagged it `zdr`: its calls ask for zero data retention (`provider: { zdr: true }`).
@@ -584,7 +584,7 @@ export function sanitizePick(raw: unknown): ParentPick | null {
     // A choice this provider can't do is read as off: nothing reaches a search engine by mistake.
     search: search === 'auto' && !canSearchAuto(provider) ? 'off' : search,
     ...(value.uncensored === true ? { uncensored: true as const } : {}),
-    // E2EE is Venice's (src/ai/e2ee.ts); PayPerQ refuses any call marked so, and its sealing is a different thing.
+    // E2EE is Venice's (packages/llm-providers/src/e2ee.ts); PayPerQ refuses any call marked so, and its sealing is a different thing.
     ...(value.e2ee === true && provider === 'venice' ? { e2ee: true as const } : {}),
     // Zero data retention is PayPerQ's routing flag; Venice has none.
     ...(value.zdr === true && provider === 'payperq' ? { zdr: true as const } : {}),

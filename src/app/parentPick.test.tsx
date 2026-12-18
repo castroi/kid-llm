@@ -1,9 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AiProviderId } from '../ai/catalog';
-import { AiError, type AiErrorReason, type ChatResult } from '../ai/providers';
+import type { AiProviderId } from '../../packages/llm-providers/src/catalog';
+import { AiError, type AiErrorReason, type ChatResult } from '../../packages/llm-providers/src/providers';
 import type { ChatRequest } from '../ai/send';
-import type { Source } from '../ai/sources';
+import type { Source } from '../../packages/llm-providers/src/sources';
 import type { Attachment } from '../core/attachment';
 import type { ParentPick } from '../core/chat';
 import type { Settings } from '../storage/settings';

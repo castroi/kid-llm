@@ -1,13 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { fakePpq } from '../test/ppqEnclave';
-import { AI_PROVIDERS, allEndpoints, canCheckKey, canDraw, modelsNeedKey, PPQ_PUBLISHED_PCR_URL } from './catalog';
-import { alwaysSearches, isRouterModel, modelsFor, sanitizePpqModels } from './models';
-import { AiError, MAX_MODELS_BODY_CHARS, MAX_SEALED_FRAME_BYTES, SAFE_FETCH, type FetchLike } from './providers';
+import { fakePpq } from '../../packages/llm-providers/test/ppqEnclave';
+import { AI_PROVIDERS, allEndpoints, canCheckKey, canDraw, modelsNeedKey, PPQ_PUBLISHED_PCR_URL } from '../../packages/llm-providers/src/catalog';
+import { alwaysSearches, isRouterModel, modelsFor, sanitizePpqModels } from '../../packages/llm-providers/src/models';
+import { AiError, MAX_MODELS_BODY_CHARS, MAX_SEALED_FRAME_BYTES, SAFE_FETCH, type FetchLike } from '../../packages/llm-providers/src/providers';
 import { checkConnection, generateImage, listModels, sendChat, type ChatRequest } from './send';
 
 // AWS's root is replaced by a test root for this file, so the fake enclave's attestation can be signed "by AWS".
-vi.mock('./awsRoot', async (original) => ({ ...(await original<typeof import('./awsRoot')>()), AWS_NITRO_ROOT_DER_BASE64: (await import('../test/nitro')).TEST_ROOT_BASE64 }));
+vi.mock('../../packages/llm-providers/src/awsRoot', async (original) => ({ ...(await original<typeof import('../../packages/llm-providers/src/awsRoot')>()), AWS_NITRO_ROOT_DER_BASE64: (await import('../../packages/llm-providers/test/nitro')).TEST_ROOT_BASE64 }));
 
 const KEY = 'sk-ppq-secret';
 const CHAT = AI_PROVIDERS.payperq.endpoints.chat;

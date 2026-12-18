@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { jsonRpc, mcpServer } from '../test/mcp';
-import { AI_PROVIDERS } from './catalog';
-import { CHAT_TOTAL_TIMEOUT_MS, DEFAULT_BUDGET, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, shapeCall, TOOL_LIMIT, type LoopRequest } from './chatLoop';
-import { AiError, type ChatMessage, type FetchLike } from './providers';
+import { AI_PROVIDERS } from '../../packages/llm-providers/src/catalog';
+import { CHAT_TOTAL_TIMEOUT_MS, DEFAULT_BUDGET, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, shapeCall, TOOL_LIMIT, type LoopRequest } from '../../packages/llm-providers/src/chatLoop';
+import { AiError, type ChatMessage, type FetchLike } from '../../packages/llm-providers/src/providers';
 import { sendChat } from './send';
-import type { EnabledTool } from './tools';
+import type { EnabledTool } from '../../packages/llm-providers/src/tools';
 import { TOOLS_DOMAIN } from './toolsDomain';
 
 const CHAT = AI_PROVIDERS.venice.endpoints.chat;

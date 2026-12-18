@@ -1,4 +1,4 @@
-import type { AiErrorReason } from '../ai/providers';
+import type { AiErrorReason } from '@castroi/llm-providers';
 import { MAX_DOCUMENTS, type AttachmentProblem, type LimitProblem } from './attachment';
 
 /**

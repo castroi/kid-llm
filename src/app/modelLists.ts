@@ -1,9 +1,9 @@
-import type { AiProviderId } from '../ai/catalog';
-import type { ModelInfo } from '../ai/models';
+import type { AiProviderId } from '@castroi/llm-providers';
+import type { ModelInfo } from '@castroi/llm-providers';
 
 /** One provider's list of models, as the model picker of a parent's own chat last got it. */
 export interface ModelList {
-  /** The newest list that came, cleaned (src/ai/models.ts); null before any came. */
+  /** The newest list that came, cleaned (packages/llm-providers/src/models.ts); null before any came. */
   readonly models: readonly ModelInfo[] | null;
   /** A request for it is on its way. */
   readonly loading: boolean;

@@ -27,7 +27,7 @@ export function enclaveEncrypt(clientPublicHex: string, text: string): string {
  * A TDX quote laid out as Intel's DCAP quote format has it, as long as the debug check reads:
  * a 48-byte header (version u16 at 0, TEE type u32 at 4), then for version 5 a 6-byte body
  * descriptor (type u16, size u32), then the TD report body, whose TD attributes are 120 bytes
- * in. Written from the format, not from src/ai/e2ee.ts.
+ * in. Written from the format, not from packages/llm-providers/src/e2ee.ts.
  */
 export function fakeQuote({ debug = false, version = 4, teeType = 0x81, bodyType = 2, bodySize, cut = 0 }: { debug?: boolean; version?: number; teeType?: number; bodyType?: number; bodySize?: number; cut?: number } = {}): Uint8Array {
   const reportBytes = bodyType === 3 ? 648 : 584;

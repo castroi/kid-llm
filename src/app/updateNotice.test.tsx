@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ChatResult } from '../ai/providers';
+import type { ChatResult } from '../../packages/llm-providers/src/providers';
 import type { ChatRequest } from '../ai/send';
 import { UPDATE_MESSAGE } from '../core/kidMessages';
 import type { ChatStore } from '../storage/chatStore';

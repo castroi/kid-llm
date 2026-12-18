@@ -16,7 +16,7 @@ import type { ToolSpec } from './tools';
 /**
  * One adapter per provider: how to ask for a chat answer and how to check a key.
  * Everything else (the timeout, telling a stop from a timeout, checking the answer) is
- * shared in src/ai/send.ts, so a new provider only describes its own request and response.
+ * shared in chatLoop.ts, so a new provider only describes its own request and response.
  * Adapted from kid-closet's src/ai/providers.ts.
  * Docs: Venice https://docs.venice.ai/api-reference/endpoint/chat/completions
  *       and https://docs.venice.ai/api-reference/endpoint/image/generate
@@ -83,7 +83,7 @@ export interface ChatMessage {
   /** `tool`: what a tool answered to the call `toolCallId` (tools mode only). */
   role: 'user' | 'assistant' | 'tool';
   content: string;
-  /** The pictures and documents she attached to this message, numbered (src/ai/files.ts). Only on a message of hers. */
+  /** The pictures and documents she attached to this message, numbered (packages/llm-providers/src/files.ts). Only on a message of hers. */
   files?: SentFile[];
   /** On an answer: the tools it asked for, before the text that came after their results. */
   toolCalls?: ToolCall[];
@@ -105,7 +105,7 @@ export interface ChatCall {
   /** With `webSearch`, Venice only: the model decides whether to search (`enable_web_search: 'auto'`). Refused without `webSearch`, and by any other provider. */
   webSearchAuto?: boolean;
   /**
-   * End-to-end encryption (src/ai/e2ee.ts): the enclave's attestation is checked first, every
+   * End-to-end encryption (packages/llm-providers/src/e2ee.ts): the enclave's attestation is checked first, every
    * message (earlier answers included) leaves the phone encrypted, and the answer is decrypted here.
    * Never together with `webSearch` or a file (refused).
    */
@@ -129,7 +129,7 @@ export interface ChatCall {
    */
   onAttestedEncryption?: (kind: AttestedEncryption) => void;
   /**
-   * PayPerQ only: called with the routing receipt PayPerQ put in the stream (src/ai/ppqReceipt.ts),
+   * PayPerQ only: called with the routing receipt PayPerQ put in the stream (packages/llm-providers/src/ppqReceipt.ts),
    * and again when its signature line comes. PayPerQ's word: the app checks neither.
    */
   onReceipt?: (receipt: PpqReceipt) => void;
@@ -142,7 +142,7 @@ export interface ChatResult {
   text: string;
   /** Why the provider stopped ("stop", "length", "content_filter"), when it said. */
   finishReason: string | null;
-  /** Search mode only: the websites the answer was drawn from, when the provider named any (src/ai/sources.ts). */
+  /** Search mode only: the websites the answer was drawn from, when the provider named any (packages/llm-providers/src/sources.ts). */
   sources?: Source[];
   /** The tools the model asked for in this reply, when it asked for any; the phone calls them (src/ai/send.ts). */
   toolCalls?: ToolCall[];
@@ -195,7 +195,7 @@ export const MAX_TOOL_ARGUMENTS_CHARS = 2_000;
 /** What a tool call's id may look like: anything else is replaced (`call_<n>`). */
 export const TOOL_CALL_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 
-/** Some providers repeat the key in an auth error; it must never reach the screen or storage. The key taken out of a provider's message: an exact copy, a short form or a piece of it (src/ai/redact.ts). */
+/** Some providers repeat the key in an auth error; it must never reach the screen or storage. The key taken out of a provider's message: an exact copy, a short form or a piece of it (packages/llm-providers/src/redact.ts). */
 function redact(text: string, apiKey: string): string {
   return redactSecret(text, apiKey);
 }
@@ -394,7 +394,7 @@ async function readChatStream(response: Response, { apiKey, signal, webSearch, o
       }
       if (chunk?.error) throw new AiError('provider-down', redact(errorMessage(chunk.error), apiKey).slice(0, 300));
       // Read in search mode only, wherever in the stream they arrive; the first list that
-      // holds a usable address is kept. Only the addresses are taken (src/ai/sources.ts).
+      // holds a usable address is kept. Only the addresses are taken (packages/llm-providers/src/sources.ts).
       if (webSearch && sources.length === 0) sources = sanitizeSources(chunk?.venice_parameters?.web_search_citations);
       const choice = chunk?.choices?.[0];
       if (webSearch && sources.length === 0) sources = sanitizeSources(urlCitations(choice?.delta?.annotations));
@@ -786,7 +786,7 @@ const venice: ProviderAdapter = {
   },
 };
 
-/** One kind of Venice's models ("text" or "image"), read with a size limit and cleaned (src/ai/models.ts). */
+/** One kind of Venice's models ("text" or "image"), read with a size limit and cleaned (packages/llm-providers/src/models.ts). */
 async function veniceModels(kind: ModelKind, { apiKey, signal, fetch }: { apiKey: string; signal: AbortSignal; fetch: FetchLike }): Promise<ModelInfo[]> {
   const response = await call(fetch, `${AI_PROVIDERS.venice.endpoints.models}?type=${kind}`, { method: 'GET', headers: headers(apiKey, false), signal });
   if (!response.ok) throw await failure(response, apiKey);
@@ -817,7 +817,7 @@ async function veniceModels(kind: ModelKind, { apiKey, signal, fetch }: { apiKey
  * - No end-to-end encryption by the app: PayPerQ's own enclave seals the call (its `private/*`
  *   models run in Tinfoil enclaves), which the app can't check from a browser yet. A call
  *   marked `e2ee` is refused, so nothing goes out believed encrypted when it is not.
- * - No drawing (src/ai/catalog.ts) and no key check: it has no endpoint for either that the app can use.
+ * - No drawing (packages/llm-providers/src/catalog.ts) and no key check: it has no endpoint for either that the app can use.
  * Docs: https://ppq.ai/api-docs, https://ppq.ai/llms.txt ("Online Mode (Web Search)")
  */
 const payperq: ProviderAdapter = {
@@ -983,7 +983,7 @@ async function limitedJson(fetchFn: FetchLike, url: string, signal: AbortSignal)
 }
 
 /**
- * Checks PayPerQ's enclave now (src/ai/nitroAttestation.ts): asks it for its AWS attestation
+ * Checks PayPerQ's enclave now (packages/llm-providers/src/nitroAttestation.ts): asks it for its AWS attestation
  * with a fresh 16-byte nonce, and reads the PCR0 values PayPerQ publishes. Neither call carries
  * a key or anything of hers. A failed check is a report, not an error; a stop or a time-out
  * still rejects.
@@ -1003,7 +1003,7 @@ export async function checkPpqEnclave(options: { signal: AbortSignal; fetch: Fet
   return { ...(await checkNitroDocument(document, nonce, published, now)), nonce, published };
 }
 
-/** PayPerQ's chat models, read with a size limit and cleaned (src/ai/models.ts). The list needs no key, so none is sent. */
+/** PayPerQ's chat models, read with a size limit and cleaned (packages/llm-providers/src/models.ts). The list needs no key, so none is sent. */
 async function ppqModels(signal: AbortSignal, fetchFn: FetchLike): Promise<ModelInfo[]> {
   const response = await call(fetchFn, `${AI_PROVIDERS.payperq.endpoints.models}?type=chat`, { method: 'GET', signal });
   if (!response.ok) throw await failure(response, '');

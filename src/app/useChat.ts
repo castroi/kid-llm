@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AiProviderId } from '../ai/catalog';
-import { alwaysSearches, type ModelInfo } from '../ai/models';
-import { receiptIsForCall, type PpqReceipt } from '../ai/ppqReceipt';
-import { AiError, type AiErrorReason, type EnclaveReport, type GeneratedImage } from '../ai/providers';
+import type { AiProviderId } from '@castroi/llm-providers';
+import { alwaysSearches, type ModelInfo } from '@castroi/llm-providers';
+import { receiptIsForCall, type PpqReceipt } from '@castroi/llm-providers';
+import { AiError, type AiErrorReason, type EnclaveReport, type GeneratedImage } from '@castroi/llm-providers';
 import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
-import type { Source } from '../ai/sources';
+import type { Source } from '@castroi/llm-providers';
 import { forgetParsed } from '../core/answerText';
 import { canAttachIn, withinLimits, type Attachment } from '../core/attachment';
 import { endsWithFilesAlone, MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type DrawPick, type ParentPick, type StoredMessage, type ToolsPick, type ToolTurn } from '../core/chat';

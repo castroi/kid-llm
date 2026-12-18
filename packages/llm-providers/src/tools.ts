@@ -96,7 +96,7 @@ export function toolServerUrl(raw: unknown, domain: string): string | null {
 }
 
 /**
- * Text as it may be shown or sent: no hidden characters (`HIDDEN`, src/ai/redact.ts), cut to `max`.
+ * Text as it may be shown or sent: no hidden characters (`HIDDEN`, packages/llm-providers/src/redact.ts), cut to `max`.
  */
 export function cleanText(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';

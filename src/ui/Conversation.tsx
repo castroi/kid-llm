@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { plainText } from '../core/answerText';
-import type { GeneratedImage } from '../ai/providers';
-import { siteName, type Source } from '../ai/sources';
+import type { GeneratedImage } from '@castroi/llm-providers';
+import { siteName, type Source } from '@castroi/llm-providers';
 import type { Attachment } from '../core/attachment';
 import { toolNames, type StoredMessage } from '../core/chat';
 import { modeName } from '../core/modes';

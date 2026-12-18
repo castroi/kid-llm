@@ -44,18 +44,22 @@ export default defineConfig({
     css: false,
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'html', 'lcov'],
-      include: ['src/**/*.{ts,tsx}'],
+      reporter: ['text', 'html', 'lcov', 'json-summary'],
+      // The shared provider package is counted with the app: many of its paths are tested through sendChat.
+      include: ['src/**/*.{ts,tsx}', 'packages/llm-providers/src/**/*.ts'],
       // Tests, test helpers, and the app bootstrap that only a real browser runs.
-      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/main.tsx'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/main.tsx', 'packages/llm-providers/src/**/*.test.ts', 'packages/llm-providers/test/**'],
       // CI fails below these, so new code arrives with its tests.
-      thresholds: {
+      // PACKAGE_ONLY=1 measures the package by its own tests alone, for the record (CI prints it, not
+      // blocking): the package must reach its bar on its own before it leaves this repository (step 5).
+      thresholds: process.env.PACKAGE_ONLY ? undefined : {
         lines: 80,
         statements: 80,
         functions: 80,
         branches: 75,
         // The code that carries the key and her chats is held to a higher bar.
         'src/ai/**': { lines: 90, statements: 90, functions: 90, branches: 80 },
+        'packages/llm-providers/src/**': { lines: 90, statements: 90, functions: 90, branches: 80 },
       },
     },
   },

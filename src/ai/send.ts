@@ -1,12 +1,12 @@
 import { IMAGE_BASELINE, systemPromptFor } from './baseline';
-import type { PpqReceipt } from './ppqReceipt';
-import { modelsNeedKey, type AiProviderId } from './catalog';
-import { alwaysSearches, type ModelInfo } from './models';
-import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, checkPpqEnclave as checkPpqEnclaveNow, type PpqEnclaveReport, type AttestedEncryption, type ChatMessage, type EnclaveReport, type FetchLike, type GeneratedImage } from './providers';
+import type { PpqReceipt } from '@castroi/llm-providers';
+import { modelsNeedKey, type AiProviderId } from '@castroi/llm-providers';
+import { alwaysSearches, type ModelInfo } from '@castroi/llm-providers';
+import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, checkPpqEnclave as checkPpqEnclaveNow, type PpqEnclaveReport, type AttestedEncryption, type ChatMessage, type EnclaveReport, type FetchLike, type GeneratedImage } from '@castroi/llm-providers';
 import { memoryBlock } from '../core/memory';
 import { TOOLS_DOMAIN } from './toolsDomain';
-import { LIST_TIMEOUT_MS, McpSession, type EnabledTool, type ToolSpec } from './tools';
-import { DEFAULT_BUDGET, defaultFetch, runChat, shapeCall, usableKey, withDeadline, type ChatAnswer } from './chatLoop';
+import { LIST_TIMEOUT_MS, McpSession, type EnabledTool, type ToolSpec } from '@castroi/llm-providers';
+import { DEFAULT_BUDGET, defaultFetch, runChat, shapeCall, usableKey, withDeadline, type ChatAnswer } from '@castroi/llm-providers';
 
 export {
   CHAT_IDLE_TIMEOUT_MS,
@@ -21,7 +21,7 @@ export {
   TOOL_REFUSED,
   TOOL_TIMEOUT_MS,
   type ChatAnswer,
-} from './chatLoop';
+} from '@castroi/llm-providers';
 
 /**
  * The only way the app calls a provider. It applies the timeout, tells her "עצירה" from
@@ -82,7 +82,7 @@ export interface ChatRequest {
   webSearch?: boolean | 'auto';
   /**
    * The provider's list tagged the model as supporting end-to-end encryption (saved with the
-   * choice; never guessed from its name). The call is then encrypted (src/ai/e2ee.ts), except
+   * choice; never guessed from its name). The call is then encrypted (packages/llm-providers/src/e2ee.ts), except
    * a search call or a call that carries a file: Venice disables web search and takes no
    * files with E2EE, so those go as ordinary calls to the same enclave (TEE).
    */
@@ -93,7 +93,7 @@ export interface ChatRequest {
    */
   zdr?: boolean;
   /**
-   * The tools mode: the tools the parent turned on, each with its server (src/ai/tools.ts).
+   * The tools mode: the tools the parent turned on, each with its server (packages/llm-providers/src/tools.ts).
    * Sent with every request of the answer; never with a search call or a call with a file,
    * and a call with tools is never end-to-end encrypted.
    */
@@ -115,7 +115,7 @@ export interface ChatRequest {
   onDelta: (text: string) => void;
   /** Called once what its kind says was proven (`AttestedEncryption`, providers.ts): Venice's E2EE or PayPerQ's seal. Never for an ordinary call. */
   onAttestedEncryption?: (kind: AttestedEncryption) => void;
-  /** PayPerQ only: the routing receipt of each call of the answer, as PayPerQ wrote it (src/ai/ppqReceipt.ts); unchecked. */
+  /** PayPerQ only: the routing receipt of each call of the answer, as PayPerQ wrote it (packages/llm-providers/src/ppqReceipt.ts); unchecked. */
   onReceipt?: (receipt: PpqReceipt) => void;
   /** Her "עצירה". The pieces already given to onDelta stay hers to keep. */
   signal: AbortSignal;
@@ -130,7 +130,7 @@ export interface ChatRequest {
 
 /**
  * Sends the conversation to the provider the parent picked and streams the answer back
- * (src/ai/chatLoop.ts, `runChat`). This half holds kid-llm's own rules: the built-in lines and
+ * (packages/llm-providers/src/chatLoop.ts, `runChat`). This half holds kid-llm's own rules: the built-in lines and
  * what was written, for a child or for a parent's own use, the memory notes and when they go,
  * and the skill. Throws AiError with a reason the UI can explain.
  */

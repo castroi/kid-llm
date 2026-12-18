@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, MEMORY_BASELINE, MEMORY_BASELINE_PARENT, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
-import { AI_PROVIDERS, canCheckKey, canDraw, modelsNeedKey, type AiProviderId } from '../ai/catalog';
-import { alwaysSearches, isModelId, isRouterModel, looksUncensored, mayBeOpus48, type ModelInfo } from '../ai/models';
-import { AiError } from '../ai/providers';
+import { AI_PROVIDERS, canCheckKey, canDraw, modelsNeedKey, type AiProviderId } from '@castroi/llm-providers';
+import { alwaysSearches, isModelId, isRouterModel, looksUncensored, mayBeOpus48, type ModelInfo } from '@castroi/llm-providers';
+import { AiError } from '@castroi/llm-providers';
 import type { ParentServices } from '../app/parentServices';
 import { isReady, MODES } from '../core/modes';
 import { parentMessage, waitText } from '../core/parentMessages';

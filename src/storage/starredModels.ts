@@ -1,5 +1,5 @@
-import { AI_PROVIDERS, type AiProviderId } from '../ai/catalog';
-import { isModelId } from '../ai/models';
+import { AI_PROVIDERS, type AiProviderId } from '@castroi/llm-providers';
+import { isModelId } from '@castroi/llm-providers';
 
 /**
  * The models a parent starred in the model picker of a parent's own chat, for each provider apart

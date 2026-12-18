@@ -1,5 +1,5 @@
-import type { FetchLike } from '../ai/providers';
-import { MCP_PROTOCOL_VERSION } from '../ai/tools';
+import type { FetchLike } from '../../packages/llm-providers/src/providers';
+import { MCP_PROTOCOL_VERSION } from '../../packages/llm-providers/src/tools';
 
 /** Test helpers: a tool server (MCP over Streamable HTTP) that answers from a handler. */
 export interface Seen {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { AiError } from '../ai/providers';
-import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, toolServerUrl } from '../ai/tools';
+import { AiError } from '@castroi/llm-providers';
+import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, toolServerUrl } from '@castroi/llm-providers';
 import { TOOLS_DOMAIN } from '../ai/toolsDomain';
 import type { ParentServices } from '../app/parentServices';
 import { parentMessage } from '../core/parentMessages';
@@ -21,7 +21,7 @@ export interface ToolsCardProps {
 const TOKEN = /^[\x21-\x7e]+$/;
 
 /**
- * The tool servers of the tools mode (src/ai/tools.ts): add one by its address on the tools
+ * The tool servers of the tools mode (packages/llm-providers/src/tools.ts): add one by its address on the tools
  * domain, load its tools, turn each on or off. A new tool starts off. What a server says is
  * shown as plain text; its error text only here, never saved.
  */

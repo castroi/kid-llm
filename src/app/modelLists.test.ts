@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ModelInfo } from '../ai/models';
+import type { ModelInfo } from '../../packages/llm-providers/src/models';
 import { createModelListCache } from './modelLists';
 
 function model(id: string): ModelInfo {

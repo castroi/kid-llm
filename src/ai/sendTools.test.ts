@@ -2,10 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { jsonRpc, mcpServer, type Handler } from '../test/mcp';
 import { BASELINE_PROMPT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor, systemPromptFor } from './baseline';
-import { AI_PROVIDERS } from './catalog';
-import { ADAPTERS, AiError, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, type FetchLike } from './providers';
+import { AI_PROVIDERS } from '../../packages/llm-providers/src/catalog';
+import { ADAPTERS, AiError, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, type FetchLike } from '../../packages/llm-providers/src/providers';
 import { listTools, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, TOOL_EMPTY, TOOL_FAILED, TOOL_LIMIT, TOOL_REFUSED, sendChat, type ChatRequest } from './send';
-import type { EnabledTool } from './tools';
+import type { EnabledTool } from '../../packages/llm-providers/src/tools';
 
 const NOW = new Date('2026-11-15T08:00:00Z');
 const TODAY = dateLineFor(NOW);

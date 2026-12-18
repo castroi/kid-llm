@@ -22,6 +22,8 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       // Applies only to the files that will become the shared provider package (eslint/packageBoundary.js).
       'package-boundary/imports': 'error',
+      'package-boundary/package-tests': 'error',
+      'package-boundary/kid-imports': 'error',
     },
   },
   {

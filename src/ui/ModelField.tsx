@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { filterModels, modelsFor, priceText, type ModelField as Field, type ModelInfo } from '../ai/models';
+import { filterModels, modelsFor, priceText, type ModelField as Field, type ModelInfo } from '@castroi/llm-providers';
 
 /** A phone screen holds a short list; typing narrows it. */
 export const MAX_SHOWN_MODELS = 40;

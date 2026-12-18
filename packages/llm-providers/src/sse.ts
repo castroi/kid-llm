@@ -16,7 +16,7 @@ export class LineTooLongError extends Error {
  * When `signal` aborts, the body is cancelled right away and the generator ends; the
  * caller checks the signal to tell that from a normal end.
  * A comment line (one that starts with ":") is given to `onComment`, without its colon, when
- * one is passed; PayPerQ puts its routing receipt there (src/ai/ppqReceipt.ts).
+ * one is passed; PayPerQ puts its routing receipt there (packages/llm-providers/src/ppqReceipt.ts).
  */
 export async function* sseData(body: ReadableStream<Uint8Array>, signal?: AbortSignal, onComment?: (comment: string) => void): AsyncGenerator<string> {
   const reader = body.getReader();

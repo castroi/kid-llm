@@ -1,7 +1,7 @@
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { AiError, type ChatResult } from '../ai/providers';
+import { AiError, type ChatResult } from '../../packages/llm-providers/src/providers';
 import { sendChat, type ChatRequest } from '../ai/send';
 import { encodeChat, readBackup, backupHead } from '../core/backup';
 import { MAX_SKILL_NAME_CHARS, sanitizeChat, type Chat } from '../core/chat';

@@ -7,7 +7,7 @@ import { INTEL_SGX_ROOT_KEY } from './intelRoot';
  * Checks, on the phone, that a TDX quote was signed by Intel hardware: the part of DCAP
  * quote verification that needs nothing but the quote itself and Intel's root key.
  *
- * The chain, from the key the app trusts (src/ai/intelRoot.ts) down to the quote:
+ * The chain, from the key the app trusts (packages/llm-providers/src/intelRoot.ts) down to the quote:
  * 1. Intel's root key signed the "PCK Platform CA" (or "Processor CA") certificate.
  * 2. That certificate's key signed the PCK certificate: one processor's key. It must carry
  *    Intel's SGX extension, which only PCK certificates have.

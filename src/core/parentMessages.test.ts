@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AiErrorReason } from '../ai/providers';
+import type { AiErrorReason } from '../../packages/llm-providers/src/providers';
 import { chatsText, importText, parentMessage, sizeText, waitText } from './parentMessages';
 
 const REASONS: AiErrorReason[] = ['unauthorized', 'no-credit', 'rate-limited', 'bad-request', 'provider-down', 'refused', 'network', 'timeout', 'cancelled', 'not-verified', 'bad-response'];

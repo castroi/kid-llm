@@ -6,14 +6,14 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 /**
  * A stand-in for Intel, its processor and its quoting enclave: makes signed TDX quotes that
  * lead back to a test root key instead of Intel's. Written from the formats (Intel's TDX DCAP
- * quote format, RFC 5280 for the certificates), not from src/ai/tdxQuote.ts, so a mistake
+ * quote format, RFC 5280 for the certificates), not from packages/llm-providers/src/tdxQuote.ts, so a mistake
  * there can't hide behind the same mistake here. Every part can be made wrong, one at a time.
  */
 
 const secret = (fill: number) => new Uint8Array(32).fill(fill);
 const publicOf = (key: Uint8Array) => p256.getPublicKey(key, false);
 
-/** The test root: tests put its public key where Intel's is (vi.mock of src/ai/intelRoot.ts). */
+/** The test root: tests put its public key where Intel's is (vi.mock of packages/llm-providers/src/intelRoot.ts). */
 export const TEST_ROOT_SECRET = secret(0x11);
 export const TEST_ROOT_KEY = bytesToHex(publicOf(TEST_ROOT_SECRET));
 const ISSUER_SECRET = secret(0x22);
