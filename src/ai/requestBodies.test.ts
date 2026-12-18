@@ -50,7 +50,7 @@ async function run(extra: Partial<ChatRequest>, replies: string[][] = [[piece('×
     return server.fetch(url, init);
   };
   let memoryMarked = 0;
-  const req: ChatRequest = { provider: 'venice', model: 'chat-model', systemPrompt: 'Call her Noa.', messages: [QUESTION], apiKey: ' sk-test ', onDelta: () => undefined, onMemory: () => memoryMarked++, fetch, now: NOW, ...extra };
+  const req: ChatRequest = { signal: new AbortController().signal, provider: 'venice', model: 'chat-model', systemPrompt: 'Call her Noa.', messages: [QUESTION], apiKey: ' sk-test ', onDelta: () => undefined, onMemory: () => memoryMarked++, fetch, now: NOW, ...extra };
   const outcome = await sendChat(req).then(
     (answer) => ({ answer }),
     (err: unknown) => ({ failed: err instanceof Error ? err.message : String(err) }),

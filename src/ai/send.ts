@@ -11,6 +11,7 @@ import { DEFAULT_BUDGET, defaultFetch, runChat, shapeCall, usableKey, withDeadli
 export {
   CHAT_IDLE_TIMEOUT_MS,
   CHAT_NO_TEXT_TIMEOUT_MS,
+  CHAT_TOTAL_TIMEOUT_MS,
   DEFAULT_BUDGET,
   MAX_TOOL_CALLS_PER_ROUND,
   MAX_TOOL_ROUNDS,
@@ -117,7 +118,9 @@ export interface ChatRequest {
   /** PayPerQ only: the routing receipt of each call of the answer, as PayPerQ wrote it (src/ai/ppqReceipt.ts); unchecked. */
   onReceipt?: (receipt: PpqReceipt) => void;
   /** Her "עצירה". The pieces already given to onDelta stay hers to keep. */
-  signal?: AbortSignal;
+  signal: AbortSignal;
+  /** The most one whole answer may take (`CHAT_TOTAL_TIMEOUT_MS` when absent). */
+  totalTimeoutMs?: number;
   fetch?: FetchLike;
   /** The moment of the call, for the date line of the instructions; the phone's clock unless a test sets it. */
   now?: Date;
@@ -174,7 +177,8 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
     onModelAnswered: memoryReached,
     ...(req.onAttestedEncryption ? { onAttestedEncryption: req.onAttestedEncryption } : {}),
     ...(req.onReceipt ? { onReceipt: req.onReceipt } : {}),
-    ...(req.signal ? { signal: req.signal } : {}),
+    signal: req.signal,
+    ...(req.totalTimeoutMs !== undefined ? { totalTimeoutMs: req.totalTimeoutMs } : {}),
     ...(req.fetch ? { fetch: req.fetch } : {}),
     ...(req.idleTimeoutMs !== undefined ? { idleTimeoutMs: req.idleTimeoutMs } : {}),
     ...(req.noTextTimeoutMs !== undefined ? { noTextTimeoutMs: req.noTextTimeoutMs } : {}),

@@ -92,6 +92,7 @@ describe('sendChat and a skill', () => {
   async function systemOf(request: Partial<ChatRequest>): Promise<string> {
     let system = '';
     await sendChat({
+      signal: new AbortController().signal,
       provider: 'venice',
       model: 'm',
       systemPrompt: 'KID-PROMPT',

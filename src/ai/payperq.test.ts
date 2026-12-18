@@ -38,7 +38,7 @@ function fetchOnce(status: number, body: string): { fetch: FetchLike; calls: Rec
 const text = (content: string, finish: string | null = null) => ({ choices: [{ delta: { content }, finish_reason: finish }] });
 
 function request(fetch: FetchLike, patch: Partial<ChatRequest> = {}): ChatRequest {
-  return { provider: 'payperq', model: 'openai/gpt-test', systemPrompt: '', messages: [{ role: 'user', content: 'שלום' }], apiKey: KEY, onDelta: () => undefined, fetch, now: NOW, ...patch };
+  return { signal: new AbortController().signal, provider: 'payperq', model: 'openai/gpt-test', systemPrompt: '', messages: [{ role: 'user', content: 'שלום' }], apiKey: KEY, onDelta: () => undefined, fetch, now: NOW, ...patch };
 }
 
 /** An error's kind and detail, to compare as one: the detail is read only through `revealDetail`. */

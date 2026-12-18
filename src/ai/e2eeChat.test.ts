@@ -99,6 +99,7 @@ function fakeVenice(options: VeniceOptions = {}) {
 function request(fetch: FetchLike, extra: Partial<ChatRequest> = {}): ChatRequest & { deltas: string[] } {
   const deltas: string[] = [];
   return {
+    signal: new AbortController().signal,
     provider: 'venice',
     model: MODEL,
     systemPrompt: 'Answer in simple Hebrew.',

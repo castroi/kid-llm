@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { jsonRpc, mcpServer } from '../test/mcp';
 import { AI_PROVIDERS } from './catalog';
-import { DEFAULT_BUDGET, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, shapeCall, TOOL_LIMIT, type LoopRequest } from './chatLoop';
+import { CHAT_TOTAL_TIMEOUT_MS, DEFAULT_BUDGET, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, shapeCall, TOOL_LIMIT, type LoopRequest } from './chatLoop';
 import { AiError, type ChatMessage, type FetchLike } from './providers';
 import { sendChat } from './send';
 import type { EnabledTool } from './tools';
@@ -38,6 +38,7 @@ function world(replies: string[][]) {
 function loop(fetch: FetchLike, extra: Partial<LoopRequest> = {}): LoopRequest {
   const tools = extra.tools ?? [];
   return {
+    signal: new AbortController().signal,
     provider: 'venice',
     model: 'chat-model',
     apiKey: 'sk-test',
@@ -129,7 +130,7 @@ describe('the instructions and the request', () => {
       for (const kidUse of [true, false]) {
         const w = world([[piece('תשובה'), DONE]]);
         let marked = 0;
-        await sendChat({ provider: 'venice', model: 'chat-model', systemPrompt: '', kidUse, kidMemory: ['She likes cats.'], parentMemory: ['I use Obsidian.'], messages: [QUESTION], apiKey: 'sk-test', webSearch, onDelta: () => undefined, onMemory: () => marked++, fetch: w.fetch });
+        await sendChat({ signal: new AbortController().signal, provider: 'venice', model: 'chat-model', systemPrompt: '', kidUse, kidMemory: ['She likes cats.'], parentMemory: ['I use Obsidian.'], messages: [QUESTION], apiKey: 'sk-test', webSearch, onDelta: () => undefined, onMemory: () => marked++, fetch: w.fetch });
         const sent = JSON.stringify(w.chats[0]);
         expect(sent).not.toContain('<memory>');
         expect(sent).not.toContain('cats');
@@ -143,5 +144,57 @@ describe('the instructions and the request', () => {
     const ask = { provider: 'venice' as const, messages: [QUESTION], webSearch: 'auto' as const, tools: [GEOCODE], e2ee: true };
     expect(shapeCall(ask)).toEqual(shapeCall(ask));
     expect(shapeCall(ask)).toMatchObject({ searching: true, webSearchAuto: true, withTools: false, e2ee: false, tools: [] });
+  });
+});
+
+describe('the whole answer’s clock', () => {
+  /** A provider that sends a piece of text every few milliseconds and never ends, until the call is stopped. */
+  const dripping: FetchLike = (_url, init) => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const bytes = new TextEncoder();
+        timer = setInterval(() => controller.enqueue(bytes.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'a' } }] })}\n\n`)), 5);
+        init.signal?.addEventListener('abort', () => {
+          clearInterval(timer);
+          controller.error(new DOMException('stopped', 'AbortError'));
+        });
+      },
+      cancel() {
+        clearInterval(timer);
+      },
+    });
+    return Promise.resolve(new Response(body, { status: 200 }));
+  };
+
+  it('is ten minutes unless the caller says otherwise', () => {
+    expect(CHAT_TOTAL_TIMEOUT_MS).toBe(600_000);
+  });
+
+  it('ends an answer that drips text for ever as a timeout, keeping what came, although its idle clocks never run out', async () => {
+    let text = '';
+    const err = await failure(runChat(loop(dripping, { totalTimeoutMs: 120, idleTimeoutMs: 10_000, noTextTimeoutMs: 10_000, onDelta: (piece) => (text += piece) })));
+    expect(err.reason).toBe('timeout');
+    expect(text.length).toBeGreaterThan(0);
+  });
+
+  it('ends an answer whose tool never answers as a timeout too', async () => {
+    const server: FetchLike = (url, init) =>
+      url === CHAT
+        ? Promise.resolve(new Response(asks(1).join(''), { status: 200 }))
+        : new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError'))));
+    const err = await failure(runChat(loop(server, { tools: [GEOCODE], totalTimeoutMs: 100, toolTimeoutMs: 10_000 })));
+    expect(err.reason).toBe('timeout');
+  });
+
+  it('a stop that came first sends nothing, and a stop during the answer is a stop, not a timeout', async () => {
+    const w = world([]);
+    const stopped = new AbortController();
+    stopped.abort();
+    expect((await failure(runChat(loop(w.fetch, { signal: stopped.signal })))).reason).toBe('cancelled');
+    expect(w.chats).toHaveLength(0);
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 30);
+    expect((await failure(runChat(loop(dripping, { signal: stop.signal, totalTimeoutMs: 10_000 })))).reason).toBe('cancelled');
   });
 });
