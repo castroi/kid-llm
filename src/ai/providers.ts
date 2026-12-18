@@ -86,12 +86,12 @@ export interface ChatCall {
   fetch: FetchLike;
   /** Search mode: the provider looks the question up on the web before it answers. */
   webSearch: boolean;
-  /** With `webSearch`, Venice only: the model decides whether to search (`enable_web_search: 'auto'`). send.ts refuses it for any other provider. */
+  /** With `webSearch`, Venice only: the model decides whether to search (`enable_web_search: 'auto'`). Refused without `webSearch`, and by any other provider. */
   webSearchAuto?: boolean;
   /**
    * End-to-end encryption (src/ai/e2ee.ts): the enclave's attestation is checked first, every
    * message (earlier answers included) leaves the phone encrypted, and the answer is decrypted here.
-   * Never together with `webSearch` or a file (send.ts decides).
+   * Never together with `webSearch` or a file (refused).
    */
   e2ee: boolean;
   /**
@@ -100,7 +100,7 @@ export interface ChatCall {
    * Venice ignores it.
    */
   zdr?: boolean;
-  /** The tools the model may ask for (tools mode). Never together with `webSearch`, a file or `e2ee` (send.ts decides). */
+  /** The tools the model may ask for (tools mode). Never together with `webSearch`, a file or `e2ee` (refused); earlier tool turns are sent only with tools offered. */
   tools?: ToolSpec[];
   /** Called with each piece of the answer as it arrives. */
   onDelta: (text: string) => void;
@@ -264,6 +264,24 @@ async function failure(response: Response, apiKey: string): Promise<AiError> {
  */
 function refuseUncallableModel(model: string): void {
   if (!isModelId(model) || isRouterModel(model)) throw new AiError('bad-request', 'not a model the app calls (a router, or not a model name)');
+}
+
+/**
+ * Refuses, before anything is sent, a chat call whose parts don't belong together, as `sendChat`
+ * (src/ai/send.ts) shapes every call: the model deciding when to search (`webSearchAuto`) only with a
+ * search; a search with no file and no tool turn, since what goes into a search can reach a search
+ * engine; tools with no search and no file; earlier tool turns only with tools offered, so a tool's
+ * text never reaches a model without the lines about tool results. Here as the last line, so a
+ * caller that skips `sendChat` still can't send such a call.
+ */
+function refuseUnshapedCall(chat: ChatCall): void {
+  const withFile = chat.messages.some((message) => (message.files ?? []).length > 0);
+  const withToolTurns = chat.messages.some((message) => message.role === 'tool' || (message.toolCalls ?? []).length > 0);
+  const withTools = (chat.tools ?? []).length > 0;
+  if (chat.webSearchAuto === true && !chat.webSearch) throw new AiError('bad-request', 'letting the model decide when to search needs web search');
+  if (chat.webSearch && (withFile || withToolTurns)) throw new AiError('bad-request', 'a search call carries no file and no tool turns');
+  if (withTools && (chat.webSearch || withFile)) throw new AiError('bad-request', 'tools never go with web search or a file');
+  if (withToolTurns && !withTools) throw new AiError('bad-request', 'earlier tool turns go only with a call that offers tools');
 }
 
 /** Calls fetch and maps "no answer at all" to `network` (offline, blocked by CORS, a redirect, or the connection dropped). */
@@ -651,6 +669,7 @@ async function streamChatE2ee(chat: ChatCall): Promise<ChatResult> {
 const venice: ProviderAdapter = {
   async streamChat(chat) {
     refuseUncallableModel(chat.model);
+    refuseUnshapedCall(chat);
     if (chat.e2ee) return streamChatE2ee(chat);
     const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, webSearchAuto, tools } = chat;
     const init: RequestInit = {
@@ -764,6 +783,9 @@ const payperq: ProviderAdapter = {
     // send.ts takes `e2ee` from a tag a PayPerQ model never has; one left over from another provider fails closed.
     if (chat.e2ee) throw new AiError('bad-request', 'PayPerQ calls are not end-to-end encrypted by the app');
     refuseUncallableModel(chat.model);
+    refuseUnshapedCall(chat);
+    // Only Venice lets the model decide when to search; PayPerQ would search on every call instead.
+    if (chat.webSearchAuto === true) throw new AiError('bad-request', 'only Venice lets the model decide when to search');
     const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, tools, zdr } = chat;
     // PayPerQ drops the caller's `zdr` for Claude Opus 4.8 with web search (ppq-enclave-proxy,
     // routing.mjs `opus48Web`), so such a call would go without it: refused, nothing sent. A model
