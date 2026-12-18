@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { jsonRpc, mcpServer } from '../test/mcp';
 import { AI_PROVIDERS } from './catalog';
 import { CHAT_TOTAL_TIMEOUT_MS, DEFAULT_BUDGET, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, shapeCall, TOOL_LIMIT, type LoopRequest } from './chatLoop';
@@ -196,5 +196,33 @@ describe('the whole answer’s clock', () => {
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 30);
     expect((await failure(runChat(loop(dripping, { signal: stop.signal, totalTimeoutMs: 10_000 })))).reason).toBe('cancelled');
+  });
+
+  it('a stop and the clock at the same moment is a stop', async () => {
+    // A provider slow to notice the stop: it fails only at 60 ms, so the clock (at 30 ms) runs out
+    // after her stop (at 10 ms) and before the stop reached the end of the answer.
+    const slow: FetchLike = () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('gone')), 60));
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 10);
+    expect((await failure(runChat(loop(slow, { signal: stop.signal, totalTimeoutMs: 30 })))).reason).toBe('cancelled');
+    // Without her stop the same call is a timeout.
+    expect((await failure(runChat(loop(slow, { totalTimeoutMs: 30 })))).reason).toBe('timeout');
+  });
+
+  it('leaves no timer and no listener behind, whether the answer came or failed', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const fetch of [world([[piece('hi'), DONE]]).fetch, () => Promise.resolve(new Response('no', { status: 500 }))]) {
+        const controller = new AbortController();
+        const added = vi.spyOn(controller.signal, 'addEventListener');
+        const removed = vi.spyOn(controller.signal, 'removeEventListener');
+        await runChat(loop(fetch as FetchLike, { signal: controller.signal })).catch(() => undefined);
+        expect(added).toHaveBeenCalled();
+        for (const [type, handler] of added.mock.calls) expect(removed).toHaveBeenCalledWith(type, handler);
+        expect(vi.getTimerCount()).toBe(0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

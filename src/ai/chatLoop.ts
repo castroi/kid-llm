@@ -232,6 +232,8 @@ export async function runChat(req: LoopRequest): Promise<ChatAnswer> {
   const whole = new AbortController();
   let overTime = false;
   const timer = setTimeout(() => {
+    // Her stop wins: a stop already on its way is never turned into a timeout.
+    if (req.signal.aborted) return;
     overTime = true;
     whole.abort();
   }, req.totalTimeoutMs ?? CHAT_TOTAL_TIMEOUT_MS);
@@ -240,7 +242,7 @@ export async function runChat(req: LoopRequest): Promise<ChatAnswer> {
   try {
     return await answer({ ...req, signal: whole.signal }, { searching, webSearchAuto, withFile, withTools, e2ee, messages, tools }, apiKey);
   } catch (err) {
-    if (overTime) throw new AiError('timeout', 'the whole answer took too long');
+    if (overTime && !req.signal.aborted) throw new AiError('timeout', 'the whole answer took too long');
     throw err;
   } finally {
     clearTimeout(timer);
