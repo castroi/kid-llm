@@ -123,8 +123,9 @@ export interface ChatCall {
   /**
    * Called once, and only once what the kind says was proven (`AttestedEncryption`): for Venice's
    * E2EE when the attestation passed and the call is about to leave encrypted (every piece given to
-   * onDelta after it was decrypted from the enclave); for PayPerQ once the sealed answer opened.
-   * Never called for a plain call.
+   * onDelta after it was decrypted from the enclave); for PayPerQ once the answer carried the
+   * seal's nonce and ehbp accepted it for this request: each frame is opened as it is read, and one
+   * that doesn't open ends the call (`not-verified`). Never called for a plain call.
    */
   onAttestedEncryption?: (kind: AttestedEncryption) => void;
   /**

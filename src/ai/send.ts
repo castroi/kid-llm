@@ -112,7 +112,7 @@ export interface ChatRequest {
   toolsNow?: () => readonly EnabledTool[];
   /** Called with each piece of the answer as it arrives, so she sees it being written. */
   onDelta: (text: string) => void;
-  /** E2EE only: called once the enclave's attestation passed and the call leaves encrypted (providers.ts). Never for an ordinary call. */
+  /** Called once what its kind says was proven (`AttestedEncryption`, providers.ts): Venice's E2EE or PayPerQ's seal. Never for an ordinary call. */
   onAttestedEncryption?: (kind: AttestedEncryption) => void;
   /** PayPerQ only: the routing receipt of each call of the answer, as PayPerQ wrote it (src/ai/ppqReceipt.ts); unchecked. */
   onReceipt?: (receipt: PpqReceipt) => void;
