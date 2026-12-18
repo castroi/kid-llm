@@ -223,12 +223,12 @@ describe('McpSession', () => {
     const isError = mcpServer((body) => jsonRpc(body.id, { isError: true, content: [{ type: 'text', text: 'boom' }] }));
     const marked = await failureOf(new McpSession(SERVER, TOKEN, isError.fetch).callTool('geocode', {}, signal()));
     expect(marked.reason).toBe('bad-request');
-    expect(marked.detail).not.toContain('boom');
+    expect(marked.revealDetail()).not.toContain('boom');
 
     const rpc = mcpServer((body) => new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: `bad token ${TOKEN}` } }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     const rpcError = await failureOf(new McpSession(SERVER, TOKEN, rpc.fetch).callTool('geocode', {}, signal()));
-    expect(rpcError.detail).toContain('tools/call failed');
-    expect(rpcError.detail).not.toContain(TOKEN);
+    expect(rpcError.revealDetail()).toContain('tools/call failed');
+    expect(rpcError.revealDetail()).not.toContain(TOKEN);
 
     for (const [status, reason] of [
       [401, 'unauthorized'],
@@ -239,7 +239,7 @@ describe('McpSession', () => {
       const fetch: FetchLike = () => Promise.resolve(new Response(`no ${TOKEN}`, { status }));
       const err = await failureOf(new McpSession(SERVER, TOKEN, fetch).listTools(signal()));
       expect(err.reason).toBe(reason);
-      expect(err.detail).toBe(`tool server: ${status}`);
+      expect(err.revealDetail()).toBe(`tool server: ${status}`);
     }
   });
 
@@ -247,7 +247,7 @@ describe('McpSession', () => {
     for (const at of [0, 150, 190, 195, 199]) {
       const rpc = mcpServer((body) => new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: 1, message: `${'x'.repeat(at)}${TOKEN} more` } }), { status: 200 }));
       const err = await failureOf(new McpSession(SERVER, TOKEN, rpc.fetch).callTool('geocode', {}, signal()));
-      expect(err.detail, String(at)).not.toContain(TOKEN.slice(0, 4));
+      expect(err.revealDetail(), String(at)).not.toContain(TOKEN.slice(0, 4));
     }
   });
 
@@ -291,7 +291,7 @@ describe('McpSession', () => {
 
     const huge = mcpServer(() => new Response('x'.repeat(MAX_MCP_BODY_CHARS + 10), { status: 200 }));
     const long = await failureOf(new McpSession(SERVER, '', huge.fetch).listTools(signal()));
-    expect(long.detail).toContain('too long');
+    expect(long.revealDetail()).toContain('too long');
   });
 
   it('tries to start again after a failed start', async () => {

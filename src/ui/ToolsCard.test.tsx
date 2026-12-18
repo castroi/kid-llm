@@ -52,6 +52,12 @@ describe('tool servers in the parent area', () => {
     expect(phone.toolsAskedWith).toEqual([]);
   });
 
+  it("shows a parent why a server's tools did not load, with the detail of the failure", async () => {
+    await openSettings();
+    await addServer(SERVER);
+    expect(await card().findByText('tool server: TypeError')).toBeInTheDocument();
+  });
+
   it('adds a server, loads its tools with its token, keeps every tool off, and saves the ones turned on', async () => {
     const phone = await openSettings({ toolLists: { [SERVER]: [GEOCODE, DIRECTIONS] } });
     await addServer(SERVER, 'tok-123');

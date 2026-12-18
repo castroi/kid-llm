@@ -39,17 +39,32 @@ export type AiErrorReason =
   | 'bad-response'; // an answer with no text, far too long, or that could not be decrypted
 
 export class AiError extends Error {
+  /**
+   * The provider's own message, for the parent area only: never shown to the kid, and never
+   * stored, backed up or logged (a provider may quote part of the request in it). A real private
+   * field, so spreading the error, `JSON.stringify` or a crash reporter that walks its fields
+   * never sees it: it is read only on purpose, with `revealDetail`.
+   */
+  readonly #detail: string;
+
   constructor(
     readonly reason: AiErrorReason,
-    /**
-     * The provider's own message, for the parent area only: never shown to the kid, and
-     * never stored, backed up or logged (a provider may quote part of the request in it).
-     */
-    readonly detail = '',
+    detail = '',
   ) {
     // The reason only, so the detail can't travel with the error into a log or a crash report.
     super(reason);
     this.name = 'AiError';
+    this.#detail = detail;
+  }
+
+  /** The provider's own message, for the parent area's screen only: never to store, back up, log or send. */
+  revealDetail(): string {
+    return this.#detail;
+  }
+
+  /** What the error says when written out as JSON: its kind only, never the detail. */
+  toJSON(): { name: string; reason: AiErrorReason } {
+    return { name: this.name, reason: this.reason };
   }
 }
 
@@ -461,7 +476,8 @@ export interface EnclaveReport {
   /** The checks that passed, in order. */
   passed: EnclaveStep[];
   /** The check that failed and why (for the parent only); null when every check passed. Checks after it were not made. */
-  failed: { step: EnclaveStep; reason: AiErrorReason; detail: string } | null;
+  /** The error itself, not a copy of its detail, so the detail stays behind `revealDetail` here too. */
+  failed: { step: EnclaveStep; reason: AiErrorReason; error: AiError } | null;
   /** The nonce this check sent, as hex. */
   nonce: string;
   /** The model the attestation named, once that check passed. */
@@ -484,7 +500,7 @@ export async function checkEnclave(call: { model: string; apiKey: string; signal
     await attest(call.model, call.apiKey, call.signal, call.fetch, trace);
   } catch (err) {
     if (call.signal.aborted || !(err instanceof AiError)) throw err;
-    failed = { step: ENCLAVE_STEPS[trace.passed.length], reason: err.reason, detail: err.detail };
+    failed = { step: ENCLAVE_STEPS[trace.passed.length], reason: err.reason, error: err };
   }
   return {
     passed: [...trace.passed],

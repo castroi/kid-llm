@@ -15,7 +15,7 @@ const PASSED: EnclaveReport = {
 
 const FAILED_AT_INTEL: EnclaveReport = {
   passed: ['answer', 'provider-verdict', 'nonce', 'model', 'not-debug', 'model-key'],
-  failed: { step: 'intel', reason: 'not-verified', detail: "TDX quote: the certificate chain does not lead to Intel's root" },
+  failed: { step: 'intel', reason: 'not-verified', error: new AiError('not-verified', "TDX quote: the certificate chain does not lead to Intel's root") },
   nonce: 'cd'.repeat(32),
   model: 'e2ee-model',
   keyAddress: null,

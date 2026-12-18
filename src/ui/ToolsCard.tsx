@@ -49,7 +49,7 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
       setStatus((current) => ({ ...current, [url]: { state: 'ok', count: tools.length } }));
     } catch (err) {
       const failed = err instanceof AiError ? err : new AiError('bad-response');
-      setStatus((current) => ({ ...current, [url]: { state: 'failed', text: parentMessage(failed.reason), detail: failed.detail } }));
+      setStatus((current) => ({ ...current, [url]: { state: 'failed', text: parentMessage(failed.reason), detail: failed.revealDetail() } }));
     }
   };
 

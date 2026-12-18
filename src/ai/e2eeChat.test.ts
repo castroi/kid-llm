@@ -291,9 +291,9 @@ describe('an attestation that does not pass sends nothing of hers', () => {
 
   it('says why, for the parent area: a key that is not in the quote, and a quote Intel did not sign', async () => {
     const swapped = fakeVenice({ attestation: (good) => ({ ...good, signing_key: PROVIDER_PUBLIC }) });
-    expect((await failureOf(sendChat(request(swapped.fetch)))).detail).toBe('the TDX quote does not hold this model key and this nonce');
+    expect((await failureOf(sendChat(request(swapped.fetch)))).revealDetail()).toBe('the TDX quote does not hold this model key and this nonce');
     const forged = fakeVenice({ attestation: (good, nonce) => ({ ...good, intel_quote: base64(signedQuote({ rootSecret: STRANGER_SECRET, reportData: reportDataFor(good.signing_key as string, nonce) })) }) });
-    expect((await failureOf(sendChat(request(forged.fetch)))).detail).toBe("TDX quote: the certificate chain does not lead to Intel's root");
+    expect((await failureOf(sendChat(request(forged.fetch)))).revealDetail()).toBe("TDX quote: the certificate chain does not lead to Intel's root");
   });
 
   it('an answer that is not JSON, or far too long', async () => {
@@ -308,7 +308,7 @@ describe('an attestation that does not pass sends nothing of hers', () => {
     const venice = fakeVenice({ attestationStatus: 401, attestationBody: JSON.stringify({ error: `bad key ${KEY}` }) });
     const err = await failureOf(sendChat(request(venice.fetch)));
     expect(err.reason).toBe('unauthorized');
-    expect(err.detail).not.toContain(KEY);
+    expect(err.revealDetail()).not.toContain(KEY);
     expect(venice.chatCalls()).toHaveLength(0);
   });
 });
@@ -335,7 +335,7 @@ describe('other failures on the E2EE path', () => {
     const venice = fakeVenice({ chatStatus: 400 });
     const err = await failureOf(sendChat(request(venice.fetch)));
     expect(err.reason).toBe('bad-request');
-    expect(err.detail).toBe('400 Encrypted field is not valid hex');
+    expect(err.revealDetail()).toBe('400 Encrypted field is not valid hex');
   });
 });
 
@@ -353,7 +353,7 @@ describe('an E2EE answer that is not what the enclave wrote', () => {
     const req = request(venice.fetch);
     const err = await failureOf(sendChat(req));
     expect(err.reason).toBe('bad-response');
-    expect(err.detail).toBe('a piece of the answer could not be decrypted');
+    expect(err.revealDetail()).toBe('a piece of the answer could not be decrypted');
     expect(req.deltas).toEqual(['שלום ']);
   });
 
@@ -361,7 +361,7 @@ describe('an E2EE answer that is not what the enclave wrote', () => {
     const venice = fakeVenice({ answer: [{ raw: 'ab'.repeat(120) }] });
     const err = await failureOf(sendChat(request(venice.fetch)));
     expect(err.reason).toBe('bad-response');
-    expect(err.detail).toBe('a piece of the answer could not be decrypted');
+    expect(err.revealDetail()).toBe('a piece of the answer could not be decrypted');
   });
 });
 
@@ -479,7 +479,7 @@ describe("the parent's enclave check", () => {
     const report = await checkEnclave('venice', MODEL, KEY, { fetch: venice.fetch });
     expect(report.passed).toEqual([]);
     expect(report.failed).toMatchObject({ step: 'answer', reason: 'unauthorized' });
-    expect(report.failed?.detail).not.toContain(KEY);
+    expect(report.failed?.error.revealDetail()).not.toContain(KEY);
   });
 
   it('only Venice has one, and it needs a key', async () => {

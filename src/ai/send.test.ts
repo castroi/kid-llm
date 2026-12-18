@@ -484,7 +484,7 @@ describe('sendChat', () => {
     const fetch: FetchLike = () => Promise.reject(new TypeError(`Load failed for ${KEY} שלום`));
     const err = await reasonOf(sendChat(request(fetch)));
     expect(err.reason).toBe('network');
-    expect(err.detail).toBe('TypeError');
+    expect(err.revealDetail()).toBe('TypeError');
     expect(err.message).toBe('network');
   });
 
@@ -583,7 +583,7 @@ describe('sendChat', () => {
     const { fetch } = fetchStream([endless]);
     const err = await reasonOf(sendChat(request(fetch)));
     expect(err.reason).toBe('bad-response');
-    expect(err.detail).toBe('line too long');
+    expect(err.revealDetail()).toBe('line too long');
   });
 
   it("lets an exception from the screen's own code through as it is, not as a network problem", async () => {
@@ -614,29 +614,29 @@ describe('sendChat', () => {
   it("keeps the provider's message for the parent, without the key", async () => {
     const { fetch } = fetchJson(401, { error: { message: `Invalid key ${KEY}` } });
     const err = await reasonOf(sendChat(request(fetch)));
-    expect(err.detail).toBe('401 Invalid key ••••');
+    expect(err.revealDetail()).toBe('401 Invalid key ••••');
     expect(err.message).toBe('unauthorized');
   });
 
   it('removes the key before cutting a long message, so no part of it is left at the cut', async () => {
     const { fetch } = fetchJson(401, { error: `${'x'.repeat(298)} ${KEY}` });
     const err = await reasonOf(sendChat(request(fetch)));
-    expect(err.detail).toHaveLength(304);
-    expect(err.detail).not.toContain('sk-');
+    expect(err.revealDetail()).toHaveLength(304);
+    expect(err.revealDetail()).not.toContain('sk-');
   });
 
   it("removes the key from an error sent in the middle of an answer and from a failed key check", async () => {
     const mid = fetchStream([`data: ${JSON.stringify({ error: `bad ${KEY}` })}\n\n`]);
-    expect((await reasonOf(sendChat(request(mid.fetch)))).detail).toBe('bad ••••');
+    expect((await reasonOf(sendChat(request(mid.fetch)))).revealDetail()).toBe('bad ••••');
     const check = fetchJson(403, { error: { message: `key ${KEY} is disabled` } });
-    expect((await reasonOf(checkConnection('venice', KEY, { fetch: check.fetch }))).detail).toBe('403 key •••• is disabled');
+    expect((await reasonOf(checkConnection('venice', KEY, { fetch: check.fetch }))).revealDetail()).toBe('403 key •••• is disabled');
   });
 
   it("doesn't download an error answer that is far too large", async () => {
     const { fetch } = fetchJson(500, { error: 'y'.repeat(MAX_ERROR_BODY_CHARS + 100) });
     const err = await reasonOf(sendChat(request(fetch)));
     expect(err.reason).toBe('provider-down');
-    expect(err.detail).toBe('500');
+    expect(err.revealDetail()).toBe('500');
   });
 
   it('gives the same results when the connection fails while it is being closed', async () => {
@@ -646,7 +646,7 @@ describe('sendChat', () => {
     const tooLarge: FetchLike = () => Promise.resolve(new Response(unclosable(['y'.repeat(MAX_ERROR_BODY_CHARS + 100)]), { status: 500 }));
     const err = await reasonOf(sendChat(request(tooLarge)));
     expect(err.reason).toBe('provider-down');
-    expect(err.detail).toBe('500');
+    expect(err.revealDetail()).toBe('500');
 
     const stop = new AbortController();
     const stopped: FetchLike = () => Promise.resolve(new Response(unclosable([piece('פעם ')]), { status: 200 }));
@@ -670,8 +670,8 @@ describe('sendChat', () => {
     ];
     for (const fetch of cases) {
       const err = await reasonOf(sendChat(request(fetch, { messages: [{ role: 'user', content: secretText }] })));
-      expect(`${err.message} ${err.detail}`).not.toContain(secretText);
-      expect(`${err.message} ${err.detail}`).not.toContain('Answer in simple Hebrew');
+      expect(`${err.message} ${err.revealDetail()}`).not.toContain(secretText);
+      expect(`${err.message} ${err.revealDetail()}`).not.toContain('Answer in simple Hebrew');
     }
   });
 
@@ -684,7 +684,7 @@ describe('sendChat', () => {
     const { fetch } = fetchStream([piece('היי'), `data: ${JSON.stringify({ error: { message: 'overloaded' } })}\n\n`]);
     const err = await reasonOf(sendChat(request(fetch)));
     expect(err.reason).toBe('provider-down');
-    expect(err.detail).toBe('overloaded');
+    expect(err.revealDetail()).toBe('overloaded');
   });
 
   it('refuses an answer with no text', async () => {
@@ -727,7 +727,7 @@ describe('checkConnection', () => {
     const { fetch } = fetchJson(402, { error: 'Insufficient balance' });
     const err = await reasonOf(checkConnection('venice', KEY, { fetch }));
     expect(err.reason).toBe('no-credit');
-    expect(err.detail).toBe('402 Insufficient balance');
+    expect(err.revealDetail()).toBe('402 Insufficient balance');
   });
 });
 
@@ -774,19 +774,19 @@ describe('listModels', () => {
     const refused = fetchJson(401, { error: `key ${KEY} is not valid` });
     const err = await reasonOf(listModels('venice', KEY, { fetch: refused.fetch }));
     expect(err.reason).toBe('unauthorized');
-    expect(err.detail).toBe('401 key •••• is not valid');
+    expect(err.revealDetail()).toBe('401 key •••• is not valid');
   });
 
   it('gives up on a list it cannot read or that is far too long', async () => {
     const unreadable = fetchLists('<html>not a list</html>');
     const err = await reasonOf(listModels('venice', KEY, { fetch: unreadable.fetch }));
     expect(err.reason).toBe('bad-response');
-    expect(err.detail).toBe('models list unreadable');
+    expect(err.revealDetail()).toBe('models list unreadable');
 
     const huge = fetchLists(`{"data":[],"pad":"${'x'.repeat(MAX_MODELS_BODY_CHARS)}"}`);
     const tooLong = await reasonOf(listModels('venice', KEY, { fetch: huge.fetch }));
     expect(tooLong.reason).toBe('bad-response');
-    expect(tooLong.detail).toBe('models list too long');
+    expect(tooLong.revealDetail()).toBe('models list too long');
   });
 
   it('treats an answer with no body as unreadable', async () => {
@@ -801,7 +801,7 @@ describe('listModels', () => {
     const broken: FetchLike = (_url, init) => Promise.resolve(streamed(['{"data":['], init.signal, { drop: true }));
     const err = await reasonOf(listModels('venice', KEY, { fetch: broken }));
     expect(err.reason).toBe('network');
-    expect(err.detail).toBe('TypeError');
+    expect(err.revealDetail()).toBe('TypeError');
   });
 
   it('stops waiting after the timeout', async () => {
