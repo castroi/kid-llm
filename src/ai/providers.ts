@@ -256,7 +256,6 @@ async function failure(response: Response, apiKey: string): Promise<AiError> {
   return new AiError(reasonForStatus(response.status), `${response.status}${detail ? ` ${redact(detail, apiKey).slice(0, 300)}` : ''}`);
 }
 
-/** Calls fetch and maps "no answer at all" to `network` (offline, blocked by CORS, a redirect, or the connection dropped). */
 /**
  * Refuses, before anything is sent, a model name the app never calls: one that isn't a model's call
  * name (printable ASCII, no spaces, `isModelId`) or names a router (`isRouterModel`), which picks
@@ -267,6 +266,7 @@ function refuseUncallableModel(model: string): void {
   if (!isModelId(model) || isRouterModel(model)) throw new AiError('bad-request', 'not a model the app calls (a router, or not a model name)');
 }
 
+/** Calls fetch and maps "no answer at all" to `network` (offline, blocked by CORS, a redirect, or the connection dropped). */
 async function call(fetchFn: FetchLike, url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetchFn(url, { ...init, ...SAFE_FETCH });

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, modelFor, type Settings } from '../storage/settings';
+import type { ModeId } from '../core/modes';
+import { callFor, DEFAULT_SETTINGS, fileModelFor, modelFor, type Settings } from '../storage/settings';
 import type { AiProviderId } from './catalog';
 import { ADAPTERS, AiError, checkEnclave, type ChatCall, type FetchLike } from './providers';
 
@@ -36,6 +37,7 @@ async function refusal(promise: Promise<unknown>): Promise<AiError> {
 }
 
 const PROVIDERS: AiProviderId[] = ['venice', 'payperq'];
+const MODES: ModeId[] = ['chat', 'search', 'math', 'draw', 'tools'];
 
 describe('a provider call refuses a model the app never calls, and sends nothing', () => {
   it.each(PROVIDERS)('%s chat: routers and names that are not model names', async (provider) => {
@@ -64,23 +66,50 @@ describe('a provider call refuses a model the app never calls, and sends nothing
     }
   });
 
-  it.each(PROVIDERS)('%s: every model the settings let through is still called, so no mode that works stops working', async (provider) => {
-    for (const model of [...NAMES, ...ROUTERS, ...NOT_NAMES]) {
-      for (const parentUse of [false, true]) {
-        const settings: Settings = { ...DEFAULT_SETTINGS, provider, ...(parentUse ? { parentUse } : {}), models: { ...DEFAULT_SETTINGS.models, chat: model, search: model } };
-        for (const mode of ['chat', 'search'] as const) {
-          if (modelFor(mode, settings) === '') continue;
-          const { fetch, urls } = recording();
-          await ADAPTERS[provider].streamChat(chat(model, fetch, { webSearch: mode === 'search' })).catch(() => undefined);
-          expect(urls.length, `${model} in ${mode}`).toBeGreaterThan(0);
-        }
+  it.each(PROVIDERS)('%s: every model the settings or a parent’s pick let through is still called, so no mode that works stops working', async (provider) => {
+    const allowed = allowedBySettings(provider);
+    expect(allowed).toEqual(expect.arrayContaining(NAMES));
+    for (const model of allowed) {
+      for (const webSearch of [false, true]) {
+        const { fetch, urls } = recording();
+        await ADAPTERS[provider].streamChat(chat(model, fetch, { webSearch })).catch(() => undefined);
+        expect(urls.length, `${model}, search ${webSearch}`).toBeGreaterThan(0);
       }
+      if (provider !== 'venice') continue;
+      const e2ee = recording();
+      await ADAPTERS.venice.streamChat(chat(model, e2ee.fetch, { e2ee: true })).catch(() => undefined);
+      expect(e2ee.urls.length, `${model}, E2EE`).toBeGreaterThan(0);
+      const check = recording();
+      const report = await checkEnclave({ model, apiKey: 'sk-test', signal: new AbortController().signal, fetch: check.fetch });
+      expect(report.failed?.reason, `${model}, enclave check`).not.toBe('bad-request');
+      expect(check.urls.length, `${model}, enclave check`).toBeGreaterThan(0);
+      const picture = recording();
+      await ADAPTERS.venice.generateImage({ model, prompt: 'חתול', apiKey: 'sk-test', signal: new AbortController().signal, fetch: picture.fetch }).catch(() => undefined);
+      expect(picture.urls.length, `${model}, picture`).toBeGreaterThan(0);
     }
   });
-
-  it('the settings let through every ordinary name used here, so the test above checks something', () => {
-    const settings: Settings = { ...DEFAULT_SETTINGS, parentUse: true, models: { ...DEFAULT_SETTINGS.models, chat: 'openai/gpt-test', search: 'perplexity/sonar' } };
-    expect(modelFor('chat', settings)).toBe('openai/gpt-test');
-    expect(modelFor('search', settings)).toBe('perplexity/sonar');
-  });
 });
+
+/**
+ * Every name, among those used here, that some way of choosing a model hands to a call: each
+ * mode's model and the model for files, in her use and in a parent's own, and a parent's picks
+ * for text (search off and on), drawing and tools.
+ */
+function allowedBySettings(provider: AiProviderId): string[] {
+  const found = new Set<string>();
+  const add = (model: string) => {
+    if (model !== '') found.add(model);
+  };
+  for (const model of [...NAMES, ...ROUTERS, ...NOT_NAMES]) {
+    for (const parentUse of [false, true]) {
+      const settings: Settings = { ...DEFAULT_SETTINGS, provider, ...(parentUse ? { parentUse } : {}), fileModel: model, models: { chat: model, search: model, math: model, draw: model, tools: model } };
+      for (const mode of MODES) add(modelFor(mode, settings));
+      add(fileModelFor(settings));
+    }
+    const parent: Settings = { ...DEFAULT_SETTINGS, provider, parentUse: true };
+    for (const search of ['off', 'on'] as const) add(callFor('chat', parent, { parentUse: true, pick: { provider, model, search } }).model);
+    add(callFor('draw', parent, { parentUse: true, drawPick: { provider, model } }).model);
+    add(callFor('tools', parent, { parentUse: true, toolsPick: { provider, model, functionCalling: true } }).model);
+  }
+  return [...found];
+}
