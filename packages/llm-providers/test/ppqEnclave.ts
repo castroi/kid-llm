@@ -2,8 +2,8 @@ import { AEAD_AES_256_GCM, KDF_HKDF_SHA256, KEM_DHKEM_X25519_HKDF_SHA256 } from 
 import { deriveResponseKeys, encryptChunk, EXPORT_LABEL, EXPORT_LENGTH, HPKE_REQUEST_INFO } from 'ehbp';
 import { CipherSuite } from 'hpke';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
-import { AI_PROVIDERS, PPQ_PUBLISHED_PCR_URL } from '../ai/catalog';
-import type { FetchLike } from '../ai/providers';
+import { AI_PROVIDERS, PPQ_PUBLISHED_PCR_URL } from '../src/catalog';
+import type { FetchLike } from '../src/providers';
 import { nitroDocument, PCR0_HEX } from './nitro';
 
 /**

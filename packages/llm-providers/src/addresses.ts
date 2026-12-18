@@ -15,14 +15,14 @@ interface Address {
 /**
  * Every address the app calls at a provider, with the query each one takes: the same list as the
  * CSP's `connect-src` (vercel.json), apart from 'self' and the tools domain, whose servers have
- * their own check (`toolServerUrl`, src/ai/tools.ts). The PCR0 file PayPerQ publishes is on it too.
+ * their own check (`toolServerUrl`, packages/llm-providers/src/tools.ts). The PCR0 file PayPerQ publishes is on it too.
  */
 export const CALLED_ADDRESSES: readonly Address[] = [
   { url: AI_PROVIDERS.venice.endpoints.chat, query: [] },
   { url: AI_PROVIDERS.venice.endpoints.check, query: [] },
   { url: AI_PROVIDERS.venice.endpoints.image, query: [] },
   { url: AI_PROVIDERS.venice.endpoints.models, query: [['type', (value) => value === 'text' || value === 'image']] },
-  // A model's call name and a 32-byte nonce (src/ai/e2ee.ts, `attestationNonce`).
+  // A model's call name and a 32-byte nonce (packages/llm-providers/src/e2ee.ts, `attestationNonce`).
   { url: AI_PROVIDERS.venice.endpoints.attestation, query: [['model', isModelId], ['nonce', hex(64)]] },
   { url: AI_PROVIDERS.payperq.endpoints.chat, query: [] },
   { url: AI_PROVIDERS.payperq.endpoints.models, query: [['type', (value) => value === 'chat']] },

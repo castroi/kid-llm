@@ -1,4 +1,4 @@
-import { MAX_IMAGE_BYTES } from '../ai/providers';
+import { MAX_IMAGE_BYTES } from '@castroi/llm-providers';
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_PICTURE_BYTES, MAX_PICTURES } from './attachment';
 import { sanitizeChat, type Chat } from './chat';
 import { MAX_NOTES, noteText } from './memory';

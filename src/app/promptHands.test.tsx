@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { ChatResult, GeneratedImage } from '../ai/providers';
+import type { ChatResult, GeneratedImage } from '../../packages/llm-providers/src/providers';
 import type { ChatRequest, ImageRequest } from '../ai/send';
 import type { ModeId } from '../core/modes';
 import type { Settings } from '../storage/settings';

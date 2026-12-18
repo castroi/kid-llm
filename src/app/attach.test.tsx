@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { AiError } from '../ai/providers';
+import { AiError } from '../../packages/llm-providers/src/providers';
 import type { ChatRequest } from '../ai/send';
 import { AttachmentError, type Attachment } from '../core/attachment';
 import { FILES_ONLY } from '../core/chat';

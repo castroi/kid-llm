@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY } from '../ai/providers';
-import { MAX_TOOL_RESULT_CHARS } from '../ai/tools';
+import { MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY } from '../../packages/llm-providers/src/providers';
+import { MAX_TOOL_RESULT_CHARS } from '../../packages/llm-providers/src/tools';
 import { TOOL_FAILED, TOOL_LIMIT, TOOL_REFUSED } from '../ai/send';
 import { MAX_TOOL_RESULTS_PER_ANSWER, MAX_TOOL_TURNS, sanitizeChat, toolNames, toolTurnMessages, toolTurnsFrom, toProviderMessages, UNKNOWN_TOOL, type StoredMessage, type ToolTurn } from './chat';
 

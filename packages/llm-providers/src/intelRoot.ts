@@ -1,6 +1,6 @@
 /**
  * The public key of the "Intel SGX Root CA" certificate: the one key every TDX quote must
- * lead back to (src/ai/tdxQuote.ts). An uncompressed P-256 point, 04 || x || y, in hex.
+ * lead back to (packages/llm-providers/src/tdxQuote.ts). An uncompressed P-256 point, 04 || x || y, in hex.
  *
  * The certificate is valid from 2018-05-21 to 2049-12-31; its SHA-256 fingerprint is
  * 44a0196b2b99f889b8e149e95b807a350e7424964399e885a7cbb8ccfab674d3. Intel publishes it at

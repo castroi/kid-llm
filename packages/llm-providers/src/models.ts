@@ -33,7 +33,7 @@ export interface ModelInfo {
   uncensored: boolean;
   /** Runs in a trusted execution environment that can be attested. */
   tee: boolean;
-  /** Supports end-to-end encryption (`supportsE2EE`): saved with the choice, and the app then encrypts its chat calls (src/ai/e2ee.ts). */
+  /** Supports end-to-end encryption (`supportsE2EE`): saved with the choice, and the app then encrypts its chat calls (packages/llm-providers/src/e2ee.ts). */
   e2ee: boolean;
   /** Can search the web: what search mode needs. */
   webSearch: boolean;
@@ -195,7 +195,7 @@ function ppqPriceOf(pricing: unknown): PriceRange | null {
 
 /**
  * Makes the picker's list out of PayPerQ's answer to `GET /v1/models` (`{ data: [...] }`).
- * Only chat models: the app doesn't draw with PayPerQ (src/ai/catalog.ts). A model with no
+ * Only chat models: the app doesn't draw with PayPerQ (packages/llm-providers/src/catalog.ts). A model with no
  * `architecture`, and a router (`auto`), are left out: a router picks some other model per
  * call, so nothing about the model that answers could be checked. Never throws.
  * - privacy: `zdr` is its own value, shown as ZDR (its provider reads the text and promises by

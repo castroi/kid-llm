@@ -1,7 +1,7 @@
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AiError, type ChatResult } from '../ai/providers';
+import { AiError, type ChatResult } from '../../packages/llm-providers/src/providers';
 import type { ChatRequest } from '../ai/send';
 import type { Chat, DrawPick, ParentPick, ToolsPick } from '../core/chat';
 import { INCOGNITO_ENDED_MESSAGE, INCOGNITO_MESSAGE, INCOGNITO_SAVE_FAILED_MESSAGE, INCOGNITO_SAVE_WAIT_MESSAGE, INCOGNITO_SAVED_MESSAGE, INCOGNITO_STARTED_MESSAGE, NOT_SAVED_MESSAGE, UPDATE_MESSAGE } from '../core/kidMessages';

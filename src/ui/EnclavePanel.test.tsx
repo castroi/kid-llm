@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { AiError, ENCLAVE_STEPS, type EnclaveReport } from '../ai/providers';
+import { AiError, ENCLAVE_STEPS, type EnclaveReport } from '../../packages/llm-providers/src/providers';
 import { EnclavePanel, NOT_CHECKED, SHOWN_BY_THE_PHONE, STEP_TEXT } from './EnclavePanel';
 
 const PASSED: EnclaveReport = {

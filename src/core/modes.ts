@@ -16,7 +16,7 @@ export const MODES: readonly Mode[] = [
   { id: 'search', name: 'חיפוש', description: 'למצוא תשובות באינטרנט' },
   { id: 'math', name: 'חשבון', description: 'עזרה בתרגילים' },
   { id: 'draw', name: 'ציור', description: 'ליצור תמונה' },
-  // Tools the parent turned on (src/ai/tools.ts), such as train and bus times.
+  // Tools the parent turned on (packages/llm-providers/src/tools.ts), such as train and bus times.
   { id: 'tools', name: 'כלים', description: 'נסיעות ועוד' },
 ];
 

@@ -1,4 +1,4 @@
-import type { AiErrorReason } from '../ai/providers';
+import type { AiErrorReason } from '@castroi/llm-providers';
 import type { ImportResult } from './backup';
 
 /** What the parent is told when a call to the provider fails. The provider's own message is shown next to it. */

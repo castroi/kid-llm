@@ -1,4 +1,4 @@
-import { HIDDEN } from '../ai/redact';
+import { HIDDEN } from '@castroi/llm-providers';
 import { cut } from './text';
 
 /*

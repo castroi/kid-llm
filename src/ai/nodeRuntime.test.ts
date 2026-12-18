@@ -2,13 +2,13 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { fakePpq } from '../test/ppqEnclave';
-import { AI_PROVIDERS } from './catalog';
-import { AiError, SAFE_FETCH, type AttestedEncryption, type FetchLike } from './providers';
+import { fakePpq } from '../../packages/llm-providers/test/ppqEnclave';
+import { AI_PROVIDERS } from '../../packages/llm-providers/src/catalog';
+import { AiError, SAFE_FETCH, type AttestedEncryption, type FetchLike } from '../../packages/llm-providers/src/providers';
 import { sendChat } from './send';
 
 // The fake enclave's documents are signed by a test root, as in payperq.test.ts.
-vi.mock('./awsRoot', async (original) => ({ ...(await original<typeof import('./awsRoot')>()), AWS_NITRO_ROOT_DER_BASE64: (await import('../test/nitro')).TEST_ROOT_BASE64 }));
+vi.mock('../../packages/llm-providers/src/awsRoot', async (original) => ({ ...(await original<typeof import('../../packages/llm-providers/src/awsRoot')>()), AWS_NITRO_ROOT_DER_BASE64: (await import('../../packages/llm-providers/test/nitro')).TEST_ROOT_BASE64 }));
 
 /**
  * What the provider code needs from its runtime, checked on Node itself rather than on a test's

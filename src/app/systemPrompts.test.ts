@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
-import type { ChatMessage, FetchLike } from '../ai/providers';
+import type { ChatMessage, FetchLike } from '../../packages/llm-providers/src/providers';
 import { sendChat, type ChatRequest } from '../ai/send';
 import { instructionsFor, loadSettings, MAX_SYSTEM_PROMPT_CHARS, saveSettings, SETTINGS_KEY, type Settings } from '../storage/settings';
 

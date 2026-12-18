@@ -1,0 +1,18 @@
+{
+  "name": "@castroi/llm-providers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Venice and PayPerQ chat calls with their enclave checks, shared by kid-llm and other apps.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@panva/hpke-noble": "1.1.9",
+    "ehbp": "0.2.0",
+    "hpke": "1.1.10"
+  }
+}

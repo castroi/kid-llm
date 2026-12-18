@@ -1,6 +1,6 @@
-import type { AiProviderId } from '../ai/catalog';
-import type { ModelInfo } from '../ai/models';
-import type { ToolSpec } from '../ai/tools';
+import type { AiProviderId } from '@castroi/llm-providers';
+import type { ModelInfo } from '@castroi/llm-providers';
+import type { ToolSpec } from '@castroi/llm-providers';
 import type { BackupSource, ImportResult } from '../core/backup';
 import type { MemoryNotes } from '../core/memory';
 import type { AppVersion } from '../core/version';

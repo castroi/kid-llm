@@ -1,7 +1,7 @@
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { AiError, type AiErrorReason, type ChatResult, type GeneratedImage } from '../ai/providers';
+import { AiError, type AiErrorReason, type ChatResult, type GeneratedImage } from '../../packages/llm-providers/src/providers';
 import type { ChatRequest, ImageRequest } from '../ai/send';
 import type { ChatStore } from '../storage/chatStore';
 import type { Settings } from '../storage/settings';

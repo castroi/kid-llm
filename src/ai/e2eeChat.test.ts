@@ -2,16 +2,16 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { describe, expect, it, vi } from 'vitest';
-import { base64, enclaveDecrypt, enclaveEncrypt, fakeQuote } from '../test/enclave';
-import { reportDataFor, signedQuote, STRANGER_SECRET } from '../test/quote';
-import { AI_PROVIDERS } from './catalog';
+import { base64, enclaveDecrypt, enclaveEncrypt, fakeQuote } from '../../packages/llm-providers/test/enclave';
+import { reportDataFor, signedQuote, STRANGER_SECRET } from '../../packages/llm-providers/test/quote';
+import { AI_PROVIDERS } from '../../packages/llm-providers/src/catalog';
 import { keccak_256 } from '@noble/hashes/sha3.js';
-import { ADAPTERS, AiError, ENCLAVE_STEPS, encryptedRequestProblem, MAX_ATTESTATION_BODY_CHARS, type EnclaveStep, type FetchLike } from './providers';
+import { ADAPTERS, AiError, ENCLAVE_STEPS, encryptedRequestProblem, MAX_ATTESTATION_BODY_CHARS, type EnclaveStep, type FetchLike } from '../../packages/llm-providers/src/providers';
 import { checkEnclave, sendChat, type ChatRequest } from './send';
 
 // Intel's root is replaced by a test root for this file, so the fake enclave's quotes can be
 // signed "by Intel". The real root is tested with real quotes in tdxQuote.intel.test.ts.
-vi.mock('./intelRoot', async () => ({ INTEL_SGX_ROOT_KEY: (await import('../test/quote')).TEST_ROOT_KEY }));
+vi.mock('../../packages/llm-providers/src/intelRoot', async () => ({ INTEL_SGX_ROOT_KEY: (await import('../../packages/llm-providers/test/quote')).TEST_ROOT_KEY }));
 
 const KEY = 'sk-test-secret';
 const MODEL = 'private-model-1';

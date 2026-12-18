@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ModeId } from '../core/modes';
 import { callFor, DEFAULT_SETTINGS, fileModelFor, modelFor, type Settings } from '../storage/settings';
-import type { AiProviderId } from './catalog';
-import { ADAPTERS, AiError, checkEnclave, type ChatCall, type FetchLike } from './providers';
+import type { AiProviderId } from '../../packages/llm-providers/src/catalog';
+import { ADAPTERS, AiError, checkEnclave, type ChatCall, type FetchLike } from '../../packages/llm-providers/src/providers';
 
 /** Routers pick another model per call; none may ever be sent. */
 const ROUTERS = ['auto', 'AUTO', 'auto:nitro', 'openrouter/auto', '~openrouter/auto', '~~auto', 'autoclaw', 'autoclaw/fast', 'autorouter/x', 'ppq/free', 'openrouter/free:', 'OpenRouter/Free'];

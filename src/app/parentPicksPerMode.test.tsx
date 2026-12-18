@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { AiProviderId } from '../ai/catalog';
-import type { ChatResult } from '../ai/providers';
+import type { AiProviderId } from '../../packages/llm-providers/src/catalog';
+import type { ChatResult } from '../../packages/llm-providers/src/providers';
 import type { ChatRequest, ImageRequest } from '../ai/send';
 import type { DrawPick, ParentPick, ToolsPick } from '../core/chat';
 import type { LastPicks } from '../storage/lastPicks';

@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { IMAGE_BASELINE } from './baseline';
-import { AI_PROVIDERS } from './catalog';
-import { ADAPTERS, AiError, MAX_IMAGE_BYTES, picturePrompt, SAFE_FETCH, type FetchLike } from './providers';
+import { AI_PROVIDERS } from '../../packages/llm-providers/src/catalog';
+import { ADAPTERS, AiError, MAX_IMAGE_BYTES, picturePrompt, SAFE_FETCH, type FetchLike } from '../../packages/llm-providers/src/providers';
 import { generateImage, type ImageRequest } from './send';
 
 const KEY = 'sk-test-secret';

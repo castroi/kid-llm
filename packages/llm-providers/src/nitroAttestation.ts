@@ -9,7 +9,7 @@ import { cborHead, decodeCbor, type Cbor } from './cbor';
  * verifier (github.com/PayPerQ/ppq-enclave-proxy, client/browser-verify.mjs):
  *
  * - document: a COSE_Sign1 (RFC 9052) signed with ES384, holding the attestation's fields
- * - chain: its CA bundle starts with exactly AWS's root, pinned in src/ai/awsRoot.ts; each
+ * - chain: its CA bundle starts with exactly AWS's root, pinned in packages/llm-providers/src/awsRoot.ts; each
  *   certificate after it is signed by the one before, which may sign certificates; each is in
  *   date by the phone's clock; the document's own certificate is signed by the last of them
  * - signature: the document is signed by that certificate's key
@@ -23,7 +23,7 @@ import { cborHead, decodeCbor, type Cbor } from './cbor';
  * What it does NOT check: certificate revocation (AWS's guide says to leave it off), and
  * anything about the code beyond its hash being on PayPerQ's list: the list is PayPerQ's.
  * The four signatures are checked by the browser's own cryptography (WebCrypto), as in
- * src/ai/tdxQuote.ts.
+ * packages/llm-providers/src/tdxQuote.ts.
  */
 
 export const NITRO_STEPS = ['document', 'chain', 'signature', 'nonce', 'pcr0', 'key'] as const;

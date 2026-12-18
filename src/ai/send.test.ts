@@ -5,9 +5,9 @@ import { BASELINE_PROMPT, DATE_LINE_RULE, FILE_BASELINE, FILE_BASELINE_PARENT, S
 /** The moment every call in this file is made at: Sunday 15 November 2026, 10:00 in Israel. */
 const NOW = new Date('2026-11-15T08:00:00Z');
 const TODAY = dateLineFor(NOW);
-import { AI_PROVIDERS } from './catalog';
-import { AiError, MAX_ANSWER_CHARS, MAX_ERROR_BODY_CHARS, MAX_MODELS_BODY_CHARS, SAFE_FETCH, type FetchLike } from './providers';
-import { MAX_LINE_CHARS } from './sse';
+import { AI_PROVIDERS } from '../../packages/llm-providers/src/catalog';
+import { AiError, MAX_ANSWER_CHARS, MAX_ERROR_BODY_CHARS, MAX_MODELS_BODY_CHARS, SAFE_FETCH, type FetchLike } from '../../packages/llm-providers/src/providers';
+import { MAX_LINE_CHARS } from '../../packages/llm-providers/src/sse';
 import { checkConnection, listModels, sendChat, type ChatRequest } from './send';
 
 const KEY = 'sk-test-secret';

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
-import { alwaysSearches, filterModels, mayBeOpus48, type ModelInfo } from '../ai/models';
+import { AI_PROVIDERS, canDraw, type AiProviderId } from '@castroi/llm-providers';
+import { alwaysSearches, filterModels, mayBeOpus48, type ModelInfo } from '@castroi/llm-providers';
 import { canSearchAuto, type DrawPick, type ParentPick, type SearchChoice, type ToolsPick } from '../core/chat';
 import type { ModelListCache } from '../app/modelLists';
 import { MAX_STARRED_PER_PROVIDER, starredFirst, withStar, type StarredModels } from '../storage/starredModels';

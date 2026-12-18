@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AiError, ENCLAVE_STEPS, type EnclaveReport, type EnclaveStep } from '../ai/providers';
+import { AiError, ENCLAVE_STEPS, type EnclaveReport, type EnclaveStep } from '@castroi/llm-providers';
 import { CheckIcon, CloseIcon, CopyIcon, RetryIcon } from './icons';
 
 /**
- * Each check, in the words the panel uses. One line per `if` in `attest` (src/ai/providers.ts):
+ * Each check, in the words the panel uses. One line per `if` in `attest` (packages/llm-providers/src/providers.ts):
  * the panel says nothing that check does not do.
  */
 /**
@@ -23,7 +23,7 @@ export const STEP_TEXT: Record<EnclaveStep, string> = {
   bound: 'הדוח החתום מכיל את הכתובת של מפתח המודל ואת המספר החד־פעמי של הבדיקה הזאת, אז הוא נעשה עכשיו, בשביל המפתח הזה',
 };
 
-/** What the app does not check, as the code says (src/ai/tdxQuote.ts, src/ai/providers.ts). */
+/** What the app does not check, as the code says (packages/llm-providers/src/tdxQuote.ts, packages/llm-providers/src/providers.ts). */
 export const NOT_CHECKED = [
   'איזו תוכנה רצה במובלעת: הערכים למטה לא מושווים לשום רשימה',
   'שהמובלעת הזאת מריצה את המודל ששמו נבדק: שם המודל לא נמצא בדוח החתום',

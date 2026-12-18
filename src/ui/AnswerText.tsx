@@ -1,4 +1,4 @@
-import { siteName } from '../ai/sources';
+import { siteName } from '@castroi/llm-providers';
 import { parseAnswer, type Inline, type LinkPart } from '../core/answerText';
 
 /** A label that reads as an address ("https://…") or a site's name ("www.google.com", "google.com."), checked with wide letters made plain ("google．com"). */
@@ -65,7 +65,7 @@ function Parts({ parts, links }: { parts: Inline[]; links: boolean }) {
  * An answer on the screen. The model's text is shown as text only (React escapes it);
  * nothing in it can become HTML, and nothing in it becomes a link she could tap. Only with
  * `links` (a parent's own use) does a safe https address in it become one. (The links under
- * a search answer are not the model's text: they come from the provider's list of sources, src/ai/sources.ts.)
+ * a search answer are not the model's text: they come from the provider's list of sources, packages/llm-providers/src/sources.ts.)
  */
 export function AnswerText({ text, links = false }: { text: string; links?: boolean }) {
   return (

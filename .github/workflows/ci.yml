@@ -54,6 +54,26 @@ jobs:
       - name: Test with coverage
         run: npm run test:coverage
 
+      # A threshold whose files dropped out of the run would pass silently: every file of the
+      # shared provider package must be in the coverage report.
+      - name: Coverage counts every package file
+        run: |
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs';
+            import { PACKAGE_DIR, PACKAGE_FILES } from './eslint/packageBoundary.js';
+            const rows = Object.keys(JSON.parse(readFileSync('coverage/coverage-summary.json', 'utf8')));
+            const missing = PACKAGE_FILES.filter((name) => !rows.some((row) => row.endsWith('/' + PACKAGE_DIR + '/src/' + name + '.ts')));
+            if (missing.length > 0) { console.error('Not in the coverage report:', missing.join(', ')); process.exit(1); }
+          "
+
+      # The package by its own tests alone, for the record: it must reach its bar this way before
+      # it leaves this repository. Not blocking yet; see this step's log.
+      - name: Package coverage by its own tests (not blocking)
+        continue-on-error: true
+        env:
+          PACKAGE_ONLY: '1'
+        run: npx vitest run packages/llm-providers --coverage --coverage.include='packages/llm-providers/src/**/*.ts' --coverage.reportsDirectory=coverage-package --coverage.reporter=text
+
       - name: Build
         run: npm run build
 

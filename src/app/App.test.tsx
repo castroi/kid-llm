@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AiError, ENCLAVE_STEPS, type ChatResult, type EnclaveReport } from '../ai/providers';
-import type { AiProviderId } from '../ai/catalog';
+import { AiError, ENCLAVE_STEPS, type ChatResult, type EnclaveReport } from '../../packages/llm-providers/src/providers';
+import type { AiProviderId } from '../../packages/llm-providers/src/catalog';
 import type { ChatRequest } from '../ai/send';
 import { MAX_MESSAGE_CHARS, type Chat } from '../core/chat';
 import { LIMIT_MESSAGE, NOT_SAVED_MESSAGE, PARENT_USE_MESSAGE, SETUP_MESSAGE } from '../core/kidMessages';

@@ -1,9 +1,9 @@
-import { FILE_KINDS, startsLike, type ChatFile, type FileKind } from '../ai/files';
+import { FILE_KINDS, startsLike, type ChatFile, type FileKind } from '@castroi/llm-providers';
 import { cut } from './text';
 
 /**
  * A file she attached to a message, as it is kept with the chat on the phone: what is sent
- * (src/ai/files.ts) and her own name for it, which is shown to her only.
+ * (packages/llm-providers/src/files.ts) and her own name for it, which is shown to her only.
  */
 export interface Attachment extends ChatFile {
   /**

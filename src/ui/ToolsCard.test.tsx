@@ -2,8 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { TOOLS_BASELINE, TOOLS_BASELINE_PARENT } from '../ai/baseline';
-import type { ModelInfo } from '../ai/models';
-import type { ToolSpec } from '../ai/tools';
+import type { ModelInfo } from '../../packages/llm-providers/src/models';
+import type { ToolSpec } from '../../packages/llm-providers/src/tools';
 import { fakeParent, type FakePhone } from '../test/fakeParent';
 import { ParentArea } from './ParentArea';
 

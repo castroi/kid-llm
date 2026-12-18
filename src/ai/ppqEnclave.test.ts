@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { NOW, nitroDocument, PCR0_HEX } from '../test/nitro';
-import { AI_PROVIDERS, PPQ_PUBLISHED_PCR_URL } from './catalog';
-import type { FetchLike } from './providers';
+import { NOW, nitroDocument, PCR0_HEX } from '../../packages/llm-providers/test/nitro';
+import { AI_PROVIDERS, PPQ_PUBLISHED_PCR_URL } from '../../packages/llm-providers/src/catalog';
+import type { FetchLike } from '../../packages/llm-providers/src/providers';
 import { checkPpqEnclave } from './send';
 
-vi.mock('./awsRoot', async (original) => ({ ...(await original<typeof import('./awsRoot')>()), AWS_NITRO_ROOT_DER_BASE64: (await import('../test/nitro')).TEST_ROOT_BASE64 }));
+vi.mock('../../packages/llm-providers/src/awsRoot', async (original) => ({ ...(await original<typeof import('../../packages/llm-providers/src/awsRoot')>()), AWS_NITRO_ROOT_DER_BASE64: (await import('../../packages/llm-providers/test/nitro')).TEST_ROOT_BASE64 }));
 
 const ATTESTATION = AI_PROVIDERS.payperq.endpoints.attestation;
 const PUBLISHED = PPQ_PUBLISHED_PCR_URL;

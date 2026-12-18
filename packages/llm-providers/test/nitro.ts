@@ -6,7 +6,7 @@ import { der, NOW, VALID_FROM, VALID_TO } from './quote';
  * A stand-in for AWS's Nitro attestation PKI and an enclave: makes signed attestation documents
  * that lead back to a test root instead of AWS's. Written from the formats (AWS "Verifying the
  * root of trust", RFC 9052 COSE_Sign1, RFC 8949 CBOR, RFC 5280), not from
- * src/ai/nitroAttestation.ts. Every part can be made wrong, one at a time.
+ * packages/llm-providers/src/nitroAttestation.ts. Every part can be made wrong, one at a time.
  */
 
 export { NOW };
@@ -69,7 +69,7 @@ export function cert(options: Cert): Uint8Array {
   return options.trailing ? concat([whole, [0x00]]) : whole;
 }
 
-/** The test root, self-signed: tests put its bytes where AWS's root is (vi.mock of src/ai/awsRoot.ts). */
+/** The test root, self-signed: tests put its bytes where AWS's root is (vi.mock of packages/llm-providers/src/awsRoot.ts). */
 export const TEST_ROOT = cert({ subject: 'aws.nitro-enclaves', issuer: 'aws.nitro-enclaves', secret: ROOT_SECRET, signer: ROOT_SECRET, authority: true });
 export const TEST_ROOT_BASE64 = btoa(String.fromCharCode(...TEST_ROOT));
 

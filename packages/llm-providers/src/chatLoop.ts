@@ -173,7 +173,7 @@ export interface LoopRequest extends CallAsk {
   /** The most this answer may ask for. */
   budget: CallBudget;
   /**
-   * The domain every tool server must be on (`toolServerUrl`, src/ai/tools.ts). No default: a
+   * The domain every tool server must be on (`toolServerUrl`, packages/llm-providers/src/tools.ts). No default: a
    * call that offers tools with a domain `isToolsDomain` refuses sends nothing.
    */
   toolsDomain: string;
@@ -212,7 +212,7 @@ export interface ChatAnswer extends ChatResult {
 
 /**
  * Asks the provider and streams the answer back. In the tools mode, when the model asks for tools
- * the phone calls them (src/ai/tools.ts), adds their answers and asks again: at most
+ * the phone calls them (packages/llm-providers/src/tools.ts), adds their answers and asks again: at most
  * `MAX_TOOL_ROUNDS` rounds, and never more than the budget. Throws AiError with a reason the UI
  * can explain; after a stop, a timeout or a dropped connection the pieces already delivered are a
  * partial answer the caller may keep.

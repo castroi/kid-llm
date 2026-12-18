@@ -2,9 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import indexHtml from '../../index.html?raw';
 import vercel from '../../vercel.json';
-import { CALLED_ADDRESSES } from '../ai/addresses';
-import { AI_PROVIDERS, allEndpoints, PPQ_PUBLISHED_PCR_URL } from '../ai/catalog';
-import { toolServerUrl } from '../ai/tools';
+import { CALLED_ADDRESSES } from '../../packages/llm-providers/src/addresses';
+import { AI_PROVIDERS, allEndpoints, PPQ_PUBLISHED_PCR_URL } from '../../packages/llm-providers/src/catalog';
+import { toolServerUrl } from '../../packages/llm-providers/src/tools';
 import { TOOLS_CSP_SOURCE, TOOLS_DOMAIN } from '../ai/toolsDomain';
 
 const siteHeaders = vercel.headers.find((rule) => rule.source === '/(.*)')?.headers ?? [];
@@ -53,7 +53,7 @@ describe('security headers (vercel.json)', () => {
     // Her chats may leave the phone only to these URLs; anything else stays blocked,
     // including other paths on the providers' own sites.
     expect([...directive('connect-src')].sort()).toEqual(["'self'", ...allEndpoints(), PPQ_PUBLISHED_PCR_URL, TOOLS_CSP_SOURCE].sort());
-    // The list every provider call is checked against (src/ai/addresses.ts) is exactly the CSP's, apart from 'self' and the tools domain.
+    // The list every provider call is checked against (packages/llm-providers/src/addresses.ts) is exactly the CSP's, apart from 'self' and the tools domain.
     expect(CALLED_ADDRESSES.map((address) => address.url).sort()).toEqual([...directive('connect-src')].filter((source) => source !== "'self'" && source !== TOOLS_CSP_SOURCE).sort());
     // The one address that is not a provider's: PayPerQ's published PCR0 file, by its full path
     // to one .json file in PayPerQ's own repository, never a folder (it carries nothing of hers).
