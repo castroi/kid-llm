@@ -1,5 +1,6 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { EhbpError, Identity } from 'ehbp';
+import { checkedAddress } from './addresses';
 import { AI_PROVIDERS, PPQ_PUBLISHED_PCR_URL, type AiProviderId } from './catalog';
 import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, tdMeasurements, wipe, type TdMeasurements } from './e2ee';
 import { dataUrl, sentFileName, type SentFile } from './files';
@@ -314,10 +315,16 @@ export function picturePrompt(prompt: string, safetyLine: string): string {
   return `${prompt.trim()}\n\n${safetyLine.trim()}`;
 }
 
-/** Calls fetch and maps "no answer at all" to `network` (offline, blocked by CORS, a redirect, or the connection dropped). */
+/**
+ * Calls fetch and maps "no answer at all" to `network` (offline, blocked by CORS, a redirect, or the
+ * connection dropped). The address is checked first, outside the `try`, so one the app never calls
+ * is refused (`bad-request`) before anything is sent, and never taken for a dropped connection.
+ */
 async function call(fetchFn: FetchLike, url: string, init: RequestInit): Promise<Response> {
+  const address = checkedAddress(url);
+  if (address === null) throw new AiError('bad-request', 'not an address the app calls');
   try {
-    return await fetchFn(url, { ...init, ...SAFE_FETCH });
+    return await fetchFn(address, { ...init, ...SAFE_FETCH });
   } catch (err) {
     if (init.signal?.aborted) throw err; // send.ts tells a timeout from a stop
     throw new AiError('network', errorName(err));
@@ -943,8 +950,9 @@ async function limitedJson(fetchFn: FetchLike, url: string, signal: AbortSignal)
   try {
     response = await call(fetchFn, url, { method: 'GET', signal });
   } catch (err) {
-    // A stop or a time-out rejects; a network failure is a check that can't be made.
-    if (signal.aborted) throw err;
+    // A stop or a time-out rejects; a network failure is a check that can't be made. An address the
+    // app never calls is a refusal, never taken for an outage.
+    if (signal.aborted || (err instanceof AiError && err.reason === 'bad-request')) throw err;
     return null;
   }
   if (!response.ok) return null;
