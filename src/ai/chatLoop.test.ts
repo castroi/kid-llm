@@ -1,0 +1,127 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { jsonRpc, mcpServer } from '../test/mcp';
+import { AI_PROVIDERS } from './catalog';
+import { DEFAULT_BUDGET, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, shapeCall, TOOL_LIMIT, type LoopRequest } from './chatLoop';
+import { AiError, type ChatMessage, type FetchLike } from './providers';
+import { sendChat } from './send';
+import type { EnabledTool } from './tools';
+
+const CHAT = AI_PROVIDERS.venice.endpoints.chat;
+const SERVER = 'https://transit.foondy.uk/mcp';
+const GEOCODE: EnabledTool = { server: SERVER, token: '', spec: { name: 'geocode', description: 'Find a place', parameters: { type: 'object', properties: { query: { type: 'string' } } } } };
+const DONE = 'data: [DONE]\n\n';
+const piece = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: 'stop' }] })}\n\n`;
+/** One reply that asks for `count` tool calls at once. */
+const asks = (count: number) => [
+  ...Array.from({ length: count }, (_, index) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index, id: `call_${index}`, type: 'function', function: { name: 'geocode', arguments: '{"query":"x"}' } }] }, finish_reason: null }] })}\n\n`),
+  `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] })}\n\n`,
+  DONE,
+];
+const QUESTION: ChatMessage = { role: 'user', content: 'איפה התחנה?' };
+
+function world(replies: string[][]) {
+  const server = mcpServer((body) => jsonRpc(body.id, { content: [{ type: 'text', text: 'Haifa' }] }));
+  const chats: Record<string, unknown>[] = [];
+  const fetch: FetchLike = (url, init) => {
+    if (url === CHAT) {
+      chats.push(JSON.parse(init.body as string) as Record<string, unknown>);
+      return Promise.resolve(new Response((replies[chats.length - 1] ?? [piece('?'), DONE]).join(''), { status: 200 }));
+    }
+    return server.fetch(url, init);
+  };
+  const toolCalls = () => server.seen.filter((s) => s.body.method === 'tools/call').length;
+  return { fetch, chats, toolCalls };
+}
+
+function loop(fetch: FetchLike, extra: Partial<LoopRequest> = {}): LoopRequest {
+  const tools = extra.tools ?? [];
+  return {
+    provider: 'venice',
+    model: 'chat-model',
+    apiKey: 'sk-test',
+    messages: [QUESTION],
+    tools,
+    systemPrompt: 'Be kind.',
+    writtenFor: { searching: false, withFile: false, withTools: tools.length > 0, e2ee: false },
+    budget: DEFAULT_BUDGET,
+    onDelta: () => undefined,
+    fetch,
+    ...extra,
+  };
+}
+
+async function failure(promise: Promise<unknown>): Promise<AiError> {
+  const err = await promise.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(AiError);
+  return err as AiError;
+}
+
+describe('the budget', () => {
+  it('by default is exactly what the loop itself can ask: 6 model requests and 16 tool calls', () => {
+    expect(DEFAULT_BUDGET).toEqual({ modelRequests: MAX_TOOL_ROUNDS + 2, toolCalls: MAX_TOOL_ROUNDS * MAX_TOOL_CALLS_PER_ROUND });
+    expect(DEFAULT_BUDGET).toEqual({ modelRequests: 6, toolCalls: 16 });
+  });
+
+  it('lets the loop run to its own limit, every tool of every round called, without cutting the answer', async () => {
+    const w = world([...Array.from({ length: MAX_TOOL_ROUNDS + 1 }, () => asks(MAX_TOOL_CALLS_PER_ROUND)), [piece('סוף'), DONE]]);
+    const answer = await runChat(loop(w.fetch, { tools: [GEOCODE] }));
+    expect(answer.text).toBe('סוף');
+    expect(w.chats).toHaveLength(MAX_TOOL_ROUNDS + 2);
+    expect(w.toolCalls()).toBe(MAX_TOOL_ROUNDS * MAX_TOOL_CALLS_PER_ROUND);
+  });
+
+  it('ends the answer before a model request over the budget is sent', async () => {
+    const w = world([asks(1), asks(1), [piece('סוף'), DONE]]);
+    const err = await failure(runChat(loop(w.fetch, { tools: [GEOCODE], budget: { modelRequests: 2, toolCalls: 16 } })));
+    expect(err.reason).toBe('bad-request');
+    expect(w.chats).toHaveLength(2);
+  });
+
+  it('answers a tool call over the budget with the limit line, and calls no tool for it', async () => {
+    const w = world([asks(3), [piece('סוף'), DONE]]);
+    const answer = await runChat(loop(w.fetch, { tools: [GEOCODE], budget: { modelRequests: 6, toolCalls: 2 } }));
+    expect(w.toolCalls()).toBe(2);
+    expect(answer.toolTurns?.filter((turn) => turn.role === 'tool').map((turn) => turn.content)).toEqual(['Haifa', 'Haifa', TOOL_LIMIT]);
+  });
+});
+
+describe('the instructions and the request', () => {
+  it('refuses a call whose instructions were written for another shape, and sends nothing', async () => {
+    const shapes = [
+      { searching: true, withFile: false, withTools: false, e2ee: false },
+      { searching: false, withFile: true, withTools: false, e2ee: false },
+      { searching: false, withFile: false, withTools: true, e2ee: false },
+      { searching: false, withFile: false, withTools: false, e2ee: true },
+    ];
+    for (const writtenFor of shapes) {
+      const w = world([]);
+      expect((await failure(runChat(loop(w.fetch, { writtenFor })))).reason).toBe('bad-request');
+      expect(w.chats).toHaveLength(0);
+    }
+  });
+
+  it('a search through sendChat carries no memory notes and is not marked as using them, in her use and a parent’s', async () => {
+    for (const webSearch of [true, 'auto'] as const) {
+      for (const kidUse of [true, false]) {
+        const w = world([[piece('תשובה'), DONE]]);
+        let marked = 0;
+        await sendChat({ provider: 'venice', model: 'chat-model', systemPrompt: '', kidUse, kidMemory: ['She likes cats.'], parentMemory: ['I use Obsidian.'], messages: [QUESTION], apiKey: 'sk-test', webSearch, onDelta: () => undefined, onMemory: () => marked++, fetch: w.fetch });
+        const sent = JSON.stringify(w.chats[0]);
+        expect(sent).not.toContain('<memory>');
+        expect(sent).not.toContain('cats');
+        expect(sent).not.toContain('Obsidian');
+        expect(marked).toBe(0);
+      }
+    }
+  });
+
+  it('works out a shape the same way however often it is asked', () => {
+    const ask = { provider: 'venice' as const, messages: [QUESTION], webSearch: 'auto' as const, tools: [GEOCODE], e2ee: true };
+    expect(shapeCall(ask)).toEqual(shapeCall(ask));
+    expect(shapeCall(ask)).toMatchObject({ searching: true, webSearchAuto: true, withTools: false, e2ee: false, tools: [] });
+  });
+});
