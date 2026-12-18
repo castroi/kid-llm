@@ -92,10 +92,10 @@ describe('PayPerQ chat', () => {
   });
 
   it('says the answer came sealed to PayPerQ’s enclave, never as Venice’s E2EE, only once it was opened', async () => {
-    const onEncrypted = vi.fn();
-    await sendChat(request((await fakePpq()).fetch, { onEncrypted }));
-    expect(onEncrypted).toHaveBeenCalledTimes(1);
-    expect(onEncrypted).toHaveBeenCalledWith('ppq-enclave');
+    const onAttestedEncryption = vi.fn();
+    await sendChat(request((await fakePpq()).fetch, { onAttestedEncryption }));
+    expect(onAttestedEncryption).toHaveBeenCalledTimes(1);
+    expect(onAttestedEncryption).toHaveBeenCalledWith('sealed-to-attested-ppq-proxy');
   });
 
   it('refuses a sealed answer cut short, between frames or inside one: a cut answer is never taken as whole', async () => {
@@ -138,13 +138,13 @@ describe('PayPerQ chat', () => {
     const cases = [{ attestation: 503 }, { attestation: { pcr0: new Uint8Array(48).fill(0xbb) } }, { published: 'not json' }, { attestation: { nonce: new Uint8Array(16) } }];
     for (const options of cases) {
       const ppq = await fakePpq(options);
-      const onEncrypted = vi.fn();
-      const err = await reasonOf(sendChat(request(ppq.fetch, { onEncrypted })));
+      const onAttestedEncryption = vi.fn();
+      const err = await reasonOf(sendChat(request(ppq.fetch, { onAttestedEncryption })));
       expect(err.reason).toBe('not-verified');
       expect(err.revealDetail()).toMatch(/^PayPerQ's enclave, /);
       expect(ppq.chats).toHaveLength(0);
       expect(ppq.urls).not.toContain(CHAT);
-      expect(onEncrypted).not.toHaveBeenCalled();
+      expect(onAttestedEncryption).not.toHaveBeenCalled();
     }
   });
 

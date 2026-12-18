@@ -2,6 +2,7 @@ import { AI_PROVIDERS, canDraw, type AiProviderId } from '../ai/catalog';
 import { HIDDEN, redactSecret } from '../ai/redact';
 import { alwaysSearches, isModelId, isRouterModel, looksUncensored, MAX_LISTED_IMAGES, mayBeOpus48 } from '../ai/models';
 import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, MAX_TOOLS_OFFERED, MAX_TOOLS_OFFERED_CHARS, sanitizeTools, toolServerUrl, type EnabledTool, type ToolSpec } from '../ai/tools';
+import { TOOLS_DOMAIN } from '../ai/toolsDomain';
 import { MAX_PICTURES } from '../core/attachment';
 import { canSearchAuto, isSkillId, MAX_SKILL_NAME_CHARS, skillNameOf, type Chat, type SearchChoice } from '../core/chat';
 import { MODES, type ModeId } from '../core/modes';
@@ -236,7 +237,7 @@ function sanitizeSkills(raw: unknown): Skill[] {
     const description = typeof value.description === 'string' ? cut(value.description.replace(/\s+/g, ' ').trim(), MAX_SKILL_DESCRIPTION_CHARS).trim() : '';
     const servers: string[] = [];
     for (const address of Array.isArray(value.servers) ? value.servers : []) {
-      const url = toolServerUrl(address);
+      const url = toolServerUrl(address, TOOLS_DOMAIN);
       if (url && !servers.includes(url) && servers.length < MAX_TOOL_SERVERS) servers.push(url);
     }
     skills.push({ id: value.id, name, description, body, ...(servers.length > 0 ? { servers } : {}) });
@@ -257,7 +258,7 @@ function sanitizeToolServers(raw: unknown): ToolServer[] {
     if (servers.length >= MAX_TOOL_SERVERS) break;
     if (!entry || typeof entry !== 'object') continue;
     const value = entry as Record<string, unknown>;
-    const url = toolServerUrl(value.url);
+    const url = toolServerUrl(value.url, TOOLS_DOMAIN);
     if (!url || servers.some((server) => server.url === url)) continue;
     const tools = sanitizeTools(value.tools);
     const names = new Set(tools.map((tool) => tool.name));

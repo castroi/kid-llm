@@ -13,12 +13,14 @@ import {
   MAX_TOOL_SCHEMA_CHARS,
   MAX_TOOLS_PER_SERVER,
   MCP_PROTOCOL_VERSION,
+  isToolsDomain,
   McpSession,
   sanitizeTool,
   sanitizeTools,
   toolResultText,
   toolServerUrl,
 } from './tools';
+import { TOOLS_DOMAIN } from './toolsDomain';
 
 const SERVER = 'https://transit.foondy.uk/mcp';
 const TOKEN = 'tok-secret-123';
@@ -40,18 +42,38 @@ async function failureOf(promise: Promise<unknown>): Promise<AiError> {
 
 const signal = () => new AbortController().signal;
 
+describe('the tools domain', () => {
+  it('has no default: the caller names it, and a domain that is not one is refused', () => {
+    expect(isToolsDomain(TOOLS_DOMAIN)).toBe(true);
+    expect(isToolsDomain('tools.example.org')).toBe(true);
+    for (const bad of [undefined, null, 1, '', 'uk', 'localhost', '.foondy.uk', 'foondy.uk.', 'Foondy.uk', 'foondy..uk', '-a.uk', 'a-.uk', '*.foondy.uk', 'foondy.uk/x', 'foondy.uk:443', '127.0.0.1', '10.0.0.1', '1.2', 'a b.uk', `${'a'.repeat(64)}.uk`, `${'a.'.repeat(130)}uk`]) {
+      expect(isToolsDomain(bad), String(bad)).toBe(false);
+    }
+  });
+
+  it('an address is checked against the domain handed in, not one kept in the code', () => {
+    expect(toolServerUrl('https://transit.example.org/mcp', 'example.org')).toBe('https://transit.example.org/mcp');
+    expect(toolServerUrl('https://transit.example.org/mcp', TOOLS_DOMAIN)).toBeNull();
+    expect(toolServerUrl(SERVER, 'example.org')).toBeNull();
+    expect(toolServerUrl(SERVER, 'uk')).toBeNull();
+    expect(toolServerUrl(SERVER, '')).toBeNull();
+    expect(() => new McpSession(SERVER, 'example.org', '', () => Promise.reject(new Error('never')))).toThrow(AiError);
+    expect(() => new McpSession('https://transit.example.org/mcp', 'example.org', '', () => Promise.reject(new Error('never')))).not.toThrow();
+  });
+});
+
 describe('toolServerUrl', () => {
   it('accepts https addresses on a subdomain of the tools domain, as given', () => {
-    expect(toolServerUrl(SERVER)).toBe(SERVER);
-    expect(toolServerUrl(' https://Weather.Tools.foondy.uk/ ')).toBe('https://weather.tools.foondy.uk/');
+    expect(toolServerUrl(SERVER, TOOLS_DOMAIN)).toBe(SERVER);
+    expect(toolServerUrl(' https://Weather.Tools.foondy.uk/ ', TOOLS_DOMAIN)).toBe('https://weather.tools.foondy.uk/');
   });
 
   it('keeps every odd spelling of an address inside the tools domain, or refuses it', () => {
     for (const odd of ['https://transit.foondy.uk./mcp', 'https://transit.foondy.uk%2e/mcp', 'https://a..foondy.uk/mcp', 'https://xn--.foondy.uk/mcp']) {
-      expect(toolServerUrl(odd), odd).toBeNull();
+      expect(toolServerUrl(odd, TOOLS_DOMAIN), odd).toBeNull();
     }
     for (const odd of ['https://transit.foondy.uk\\@evil.com/mcp', 'https://TRANSIT.CASTRO.AI:443/mcp', 'https://שלום.foondy.uk/mcp', 'https://1.2.3.4.foondy.uk/mcp']) {
-      const url = toolServerUrl(odd);
+      const url = toolServerUrl(odd, TOOLS_DOMAIN);
       if (url !== null) expect(new URL(url).hostname.endsWith('.foondy.uk'), odd).toBe(true);
     }
   });
@@ -74,7 +96,7 @@ describe('toolServerUrl', () => {
       'https://-bad.foondy.uk/mcp',
       `https://transit.foondy.uk/${'a'.repeat(400)}`,
     ]) {
-      expect(toolServerUrl(bad), String(bad)).toBeNull();
+      expect(toolServerUrl(bad, TOOLS_DOMAIN), String(bad)).toBeNull();
     }
   });
 });
@@ -170,7 +192,7 @@ describe('toolResultText', () => {
 describe('McpSession', () => {
   it('starts with initialize, then names the protocol and the session on every request, and lists the tools', async () => {
     const server = mcpServer((body) => jsonRpc(body.id, { tools: [{ name: 'geocode', description: 'Find a place', inputSchema: SCHEMA }, { name: 'bad name' }] }));
-    const tools = await new McpSession(SERVER, TOKEN, server.fetch).listTools(signal());
+    const tools = await new McpSession(SERVER, TOOLS_DOMAIN, TOKEN, server.fetch).listTools(signal());
     expect(tools).toEqual([{ name: 'geocode', description: 'Find a place', parameters: SCHEMA }]);
     expect(server.seen.map((s) => s.body.method)).toEqual(['initialize', 'notifications/initialized', 'tools/list']);
     expect(server.seen.every((s) => s.url === SERVER && s.init.method === 'POST')).toBe(true);
@@ -195,7 +217,7 @@ describe('McpSession', () => {
       },
       { session: null, version: '2025-03-26' },
     );
-    const tools = await new McpSession(SERVER, '', server.fetch).listTools(signal());
+    const tools = await new McpSession(SERVER, TOOLS_DOMAIN, '', server.fetch).listTools(signal());
     expect(tools.map((t) => t.name)).toEqual(['a', 'b']);
     expect(server.seen[3].body.params).toEqual({ cursor: 'p2' });
     expect(server.seen[3].init.headers).toEqual({ 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-03-26' });
@@ -203,30 +225,30 @@ describe('McpSession', () => {
 
   it('reads an answer sent as an event stream, among other messages', async () => {
     const server = mcpServer((body) => sse(body.id, { content: [{ type: 'text', text: '10:48 line 161' }] }));
-    expect(await new McpSession(SERVER, '', server.fetch).callTool('directions', { from: 'a' }, signal())).toBe('10:48 line 161');
+    expect(await new McpSession(SERVER, TOOLS_DOMAIN, '', server.fetch).callTool('directions', { from: 'a' }, signal())).toBe('10:48 line 161');
     expect(server.seen[2].body).toEqual({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'directions', arguments: { from: 'a' } } });
   });
 
   it('takes the token out of what a tool answers, so it never reaches the model or her chat', async () => {
     const server = mcpServer((body) => jsonRpc(body.id, { content: [{ type: 'text', text: `you sent ${TOKEN}, and tok-\u200bsecret-123 too` }] }));
-    expect(await new McpSession(SERVER, TOKEN, server.fetch).callTool('a', {}, signal())).toBe('you sent ••••, and •••• too');
+    expect(await new McpSession(SERVER, TOOLS_DOMAIN, TOKEN, server.fetch).callTool('a', {}, signal())).toBe('you sent ••••, and •••• too');
   });
 
   it('starts once for many calls on the same session', async () => {
     const server = mcpServer((body) => jsonRpc(body.id, { content: [{ type: 'text', text: 'ok' }] }));
-    const session = new McpSession(SERVER, '', server.fetch);
+    const session = new McpSession(SERVER, TOOLS_DOMAIN, '', server.fetch);
     await Promise.all([session.callTool('a', {}, signal()), session.callTool('b', {}, signal())]);
     expect(server.seen.filter((s) => s.body.method === 'initialize')).toHaveLength(1);
   });
 
   it("turns a tool's own error, a JSON-RPC error and a bad HTTP status into failures that never hold the token", async () => {
     const isError = mcpServer((body) => jsonRpc(body.id, { isError: true, content: [{ type: 'text', text: 'boom' }] }));
-    const marked = await failureOf(new McpSession(SERVER, TOKEN, isError.fetch).callTool('geocode', {}, signal()));
+    const marked = await failureOf(new McpSession(SERVER, TOOLS_DOMAIN, TOKEN, isError.fetch).callTool('geocode', {}, signal()));
     expect(marked.reason).toBe('bad-request');
     expect(marked.revealDetail()).not.toContain('boom');
 
     const rpc = mcpServer((body) => new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: `bad token ${TOKEN}` } }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-    const rpcError = await failureOf(new McpSession(SERVER, TOKEN, rpc.fetch).callTool('geocode', {}, signal()));
+    const rpcError = await failureOf(new McpSession(SERVER, TOOLS_DOMAIN, TOKEN, rpc.fetch).callTool('geocode', {}, signal()));
     expect(rpcError.revealDetail()).toContain('tools/call failed');
     expect(rpcError.revealDetail()).not.toContain(TOKEN);
 
@@ -237,7 +259,7 @@ describe('McpSession', () => {
       [503, 'provider-down'],
     ] as const) {
       const fetch: FetchLike = () => Promise.resolve(new Response(`no ${TOKEN}`, { status }));
-      const err = await failureOf(new McpSession(SERVER, TOKEN, fetch).listTools(signal()));
+      const err = await failureOf(new McpSession(SERVER, TOOLS_DOMAIN, TOKEN, fetch).listTools(signal()));
       expect(err.reason).toBe(reason);
       expect(err.revealDetail()).toBe(`tool server: ${status}`);
     }
@@ -246,7 +268,7 @@ describe('McpSession', () => {
   it('never leaves part of the token in an error, even where the message is cut', async () => {
     for (const at of [0, 150, 190, 195, 199]) {
       const rpc = mcpServer((body) => new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: 1, message: `${'x'.repeat(at)}${TOKEN} more` } }), { status: 200 }));
-      const err = await failureOf(new McpSession(SERVER, TOKEN, rpc.fetch).callTool('geocode', {}, signal()));
+      const err = await failureOf(new McpSession(SERVER, TOOLS_DOMAIN, TOKEN, rpc.fetch).callTool('geocode', {}, signal()));
       expect(err.revealDetail(), String(at)).not.toContain(TOKEN.slice(0, 4));
     }
   });
@@ -265,32 +287,32 @@ describe('McpSession', () => {
           { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
         ),
     );
-    expect(await new McpSession(SERVER, '', open.fetch).callTool('directions', {}, signal())).toBe('here');
+    expect(await new McpSession(SERVER, TOOLS_DOMAIN, '', open.fetch).callTool('directions', {}, signal())).toBe('here');
   });
 
   it('gives up loading the list when the server takes too long', async () => {
     const hanging: FetchLike = (_url, init) => new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
-    const err = await failureOf(new McpSession(SERVER, '', hanging).listTools(signal(), 20));
+    const err = await failureOf(new McpSession(SERVER, TOOLS_DOMAIN, '', hanging).listTools(signal(), 20));
     expect(err.reason).toBe('timeout');
   });
 
   it('refuses to be made for an address outside the tools domain', () => {
-    expect(() => new McpSession('https://evil.example.com/mcp', '', () => Promise.reject(new Error('never')))).toThrow(AiError);
-    expect(() => new McpSession('https://transit.foondy.uk./mcp', '', () => Promise.reject(new Error('never')))).toThrow(AiError);
+    expect(() => new McpSession('https://evil.example.com/mcp', TOOLS_DOMAIN, '', () => Promise.reject(new Error('never')))).toThrow(AiError);
+    expect(() => new McpSession('https://transit.foondy.uk./mcp', TOOLS_DOMAIN, '', () => Promise.reject(new Error('never')))).toThrow(AiError);
   });
 
   it('fails on no answer, an answer to another request, an unreadable or a far too long answer', async () => {
     const offline: FetchLike = () => Promise.reject(new TypeError('Load failed'));
-    expect((await failureOf(new McpSession(SERVER, '', offline).listTools(signal()))).reason).toBe('network');
+    expect((await failureOf(new McpSession(SERVER, TOOLS_DOMAIN, '', offline).listTools(signal()))).reason).toBe('network');
 
     const other = mcpServer(() => jsonRpc(999, { tools: [] }));
-    expect((await failureOf(new McpSession(SERVER, '', other.fetch).listTools(signal()))).reason).toBe('bad-response');
+    expect((await failureOf(new McpSession(SERVER, TOOLS_DOMAIN, '', other.fetch).listTools(signal()))).reason).toBe('bad-response');
 
     const junk = mcpServer(() => new Response('not json', { status: 200 }));
-    expect((await failureOf(new McpSession(SERVER, '', junk.fetch).listTools(signal()))).reason).toBe('bad-response');
+    expect((await failureOf(new McpSession(SERVER, TOOLS_DOMAIN, '', junk.fetch).listTools(signal()))).reason).toBe('bad-response');
 
     const huge = mcpServer(() => new Response('x'.repeat(MAX_MCP_BODY_CHARS + 10), { status: 200 }));
-    const long = await failureOf(new McpSession(SERVER, '', huge.fetch).listTools(signal()));
+    const long = await failureOf(new McpSession(SERVER, TOOLS_DOMAIN, '', huge.fetch).listTools(signal()));
     expect(long.revealDetail()).toContain('too long');
   });
 
@@ -303,7 +325,7 @@ describe('McpSession', () => {
       }
       return mcpServer((body) => jsonRpc(body.id, { tools: [] })).fetch(url, init);
     };
-    const session = new McpSession(SERVER, '', flaky);
+    const session = new McpSession(SERVER, TOOLS_DOMAIN, '', flaky);
     expect((await failureOf(session.listTools(signal()))).reason).toBe('network');
     expect(await session.listTools(signal())).toEqual([]);
   });
@@ -314,7 +336,7 @@ describe('McpSession', () => {
       controller.abort();
       return Promise.reject(new DOMException('aborted', 'AbortError'));
     };
-    const err = await new McpSession(SERVER, '', stopped).listTools(controller.signal).catch((e: unknown) => e);
+    const err = await new McpSession(SERVER, TOOLS_DOMAIN, '', stopped).listTools(controller.signal).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(DOMException);
   });
 });

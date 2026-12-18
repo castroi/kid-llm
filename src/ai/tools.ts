@@ -3,17 +3,12 @@ import { HIDDEN, redactSecret } from './redact';
 
 /**
  * Tools from MCP servers (Model Context Protocol, Streamable HTTP), called from the phone.
- * The parent adds a server by its address; it must be on the owner's tools domain, which is
- * also the one wildcard in the CSP's connect-src (vercel.json), so nothing typed on the phone
- * can send anything elsewhere. What a server says is cleaned here before it is stored, shown
+ * The parent adds a server by its address; it must be on the tools domain the caller names
+ * (kid-llm's is in src/ai/toolsDomain.ts, the one wildcard in the CSP's connect-src, vercel.json),
+ * so nothing typed on the phone can send anything elsewhere. There is no default domain. What a server says is cleaned here before it is stored, shown
  * or sent to a model.
  * Spec: https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http
  */
-
-/** The owner's domain for tool servers (working name). The CSP allows `https://*.` + this, and nothing else for tools. */
-export const TOOLS_DOMAIN = 'foondy.uk';
-/** The CSP source for tool servers, as vercel.json lists it (securityHeaders.test.ts checks it). */
-export const TOOLS_CSP_SOURCE = `https://*.${TOOLS_DOMAIN}`;
 
 /** The protocol version the phone asks for; the server answers with the one it speaks. */
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
@@ -67,10 +62,24 @@ export function isToolName(value: unknown): value is string {
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 /**
- * The server's address as it may be saved and called: `https`, on a subdomain of the tools
- * domain, on the usual port, with no user name, password, query or fragment. null otherwise.
+ * A tools domain as the caller may name it: lower-case host labels, at least two, the last not
+ * all digits (so never a number address), at most 253 characters. It can't tell a domain the
+ * caller controls from a shared one (`co.uk`, `onrender.com`): naming one it controls is the
+ * caller's job, and it should match the caller's own network rule (kid-llm's CSP).
  */
-export function toolServerUrl(raw: unknown): string | null {
+export function isToolsDomain(domain: unknown): domain is string {
+  if (typeof domain !== 'string' || domain.length > 253) return false;
+  const labels = domain.split('.');
+  return labels.length >= 2 && labels.every((label) => label.length <= 63 && HOST_LABEL.test(label)) && !/^[0-9]+$/.test(labels[labels.length - 1]);
+}
+
+/**
+ * The server's address as it may be saved and called: `https`, on a subdomain of `domain` (the
+ * tools domain the caller names; there is no default), on the usual port, with no user name,
+ * password, query or fragment. null otherwise, also for a domain `isToolsDomain` refuses.
+ */
+export function toolServerUrl(raw: unknown, domain: string): string | null {
+  if (!isToolsDomain(domain)) return null;
   if (typeof raw !== 'string' || raw.trim() === '' || raw.length > MAX_SERVER_URL_CHARS) return null;
   let url: URL;
   try {
@@ -80,8 +89,8 @@ export function toolServerUrl(raw: unknown): string | null {
   }
   if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '' || url.search !== '' || url.hash !== '') return null;
   const host = url.hostname;
-  if (!host.endsWith(`.${TOOLS_DOMAIN}`)) return null;
-  const sub = host.slice(0, -(TOOLS_DOMAIN.length + 1));
+  if (!host.endsWith(`.${domain}`)) return null;
+  const sub = host.slice(0, -(domain.length + 1));
   if (sub === '' || !sub.split('.').every((label) => HOST_LABEL.test(label))) return null;
   return url.href;
 }
@@ -257,11 +266,13 @@ export class McpSession {
 
   constructor(
     private readonly url: string,
+    /** The tools domain the address must be on (`toolServerUrl`); kid-llm's is in src/ai/toolsDomain.ts. */
+    domain: string,
     private readonly token: string,
     private readonly fetchFn: FetchLike,
   ) {
     // Checked again here, not only when the address was saved, so no other path can reach elsewhere.
-    if (toolServerUrl(url) !== url) throw new AiError('bad-request', 'tool server: address not allowed');
+    if (toolServerUrl(url, domain) !== url) throw new AiError('bad-request', 'tool server: address not allowed');
   }
 
   private headers(): Record<string, string> {

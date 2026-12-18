@@ -4,7 +4,8 @@ import indexHtml from '../../index.html?raw';
 import vercel from '../../vercel.json';
 import { CALLED_ADDRESSES } from '../ai/addresses';
 import { AI_PROVIDERS, allEndpoints, PPQ_PUBLISHED_PCR_URL } from '../ai/catalog';
-import { TOOLS_CSP_SOURCE, TOOLS_DOMAIN, toolServerUrl } from '../ai/tools';
+import { toolServerUrl } from '../ai/tools';
+import { TOOLS_CSP_SOURCE, TOOLS_DOMAIN } from '../ai/toolsDomain';
 
 const siteHeaders = vercel.headers.find((rule) => rule.source === '/(.*)')?.headers ?? [];
 const header = (key: string) => siteHeaders.find((h) => h.key === key)?.value;
@@ -81,9 +82,9 @@ describe('security headers (vercel.json)', () => {
 
 describe('tool servers and the CSP', () => {
   it('accepts as a tool server only an address the CSP lets the page call', () => {
-    expect(toolServerUrl(`https://transit.${TOOLS_DOMAIN}/mcp`)).toBe(`https://transit.${TOOLS_DOMAIN}/mcp`);
+    expect(toolServerUrl(`https://transit.${TOOLS_DOMAIN}/mcp`, TOOLS_DOMAIN)).toBe(`https://transit.${TOOLS_DOMAIN}/mcp`);
     for (const outside of [`https://${TOOLS_DOMAIN}/mcp`, `http://transit.${TOOLS_DOMAIN}/mcp`, `https://transit.${TOOLS_DOMAIN}.evil.com/mcp`, 'https://transit.onrender.com/mcp', `https://evil${TOOLS_DOMAIN}/mcp`]) {
-      expect(toolServerUrl(outside), outside).toBeNull();
+      expect(toolServerUrl(outside, TOOLS_DOMAIN), outside).toBeNull();
     }
   });
 });

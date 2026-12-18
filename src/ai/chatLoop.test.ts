@@ -6,6 +6,7 @@ import { DEFAULT_BUDGET, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, sha
 import { AiError, type ChatMessage, type FetchLike } from './providers';
 import { sendChat } from './send';
 import type { EnabledTool } from './tools';
+import { TOOLS_DOMAIN } from './toolsDomain';
 
 const CHAT = AI_PROVIDERS.venice.endpoints.chat;
 const SERVER = 'https://transit.foondy.uk/mcp';
@@ -45,6 +46,7 @@ function loop(fetch: FetchLike, extra: Partial<LoopRequest> = {}): LoopRequest {
     systemPrompt: 'Be kind.',
     writtenFor: { searching: false, withFile: false, withTools: tools.length > 0, e2ee: false },
     budget: DEFAULT_BUDGET,
+    toolsDomain: TOOLS_DOMAIN,
     onDelta: () => undefined,
     fetch,
     ...extra,
@@ -102,6 +104,24 @@ describe('the instructions and the request', () => {
       expect((await failure(runChat(loop(w.fetch, { writtenFor })))).reason).toBe('bad-request');
       expect(w.chats).toHaveLength(0);
     }
+  });
+
+  it('a tools call with no usable tools domain sends nothing, and one without tools needs none', async () => {
+    for (const toolsDomain of ['', 'uk', '127.0.0.1', '*.foondy.uk']) {
+      const w = world([asks(1)]);
+      expect((await failure(runChat(loop(w.fetch, { tools: [GEOCODE], toolsDomain })))).reason).toBe('bad-request');
+      expect(w.chats).toHaveLength(0);
+      expect(w.toolCalls()).toBe(0);
+    }
+    const plain = world([[piece('hi'), DONE]]);
+    expect((await runChat(loop(plain.fetch, { toolsDomain: '' }))).text).toBe('hi');
+  });
+
+  it('calls no tool server outside the domain the call names', async () => {
+    const w = world([asks(1), [piece('done'), DONE]]);
+    const answer = await runChat(loop(w.fetch, { tools: [GEOCODE], toolsDomain: 'example.org' }));
+    expect(w.toolCalls()).toBe(0);
+    expect(answer.toolProblems?.length).toBe(1);
   });
 
   it('a search through sendChat carries no memory notes and is not marked as using them, in her use and a parent’s', async () => {
