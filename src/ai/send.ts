@@ -1,4 +1,4 @@
-import { imagePromptFor, systemPromptFor } from './baseline';
+import { IMAGE_BASELINE, systemPromptFor } from './baseline';
 import type { PpqReceipt } from './ppqReceipt';
 import { modelsNeedKey, type AiProviderId } from './catalog';
 import { alwaysSearches, type ModelInfo } from './models';
@@ -382,7 +382,8 @@ export function generateImage(req: ImageRequest): Promise<GeneratedImage> {
   return withDeadline(req.signal, req.timeoutMs ?? IMAGE_TIMEOUT_MS, async (signal) =>
     ADAPTERS[req.provider].generateImage({
       model: req.model,
-      prompt: imagePromptFor(req.prompt),
+      prompt: req.prompt,
+      safetyLine: IMAGE_BASELINE,
       apiKey: usableKey(req.apiKey),
       signal,
       fetch: req.fetch ?? defaultFetch,

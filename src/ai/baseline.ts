@@ -20,11 +20,6 @@ export const BASELINE_PROMPT = [
  */
 export const IMAGE_BASELINE = 'A picture for a child: friendly and safe for children, with no nudity, no gore and no frightening content.';
 
-/** The text sent for a picture: what she asked for, then the child-safety line. */
-export function imagePromptFor(herText: string): string {
-  return `${herText.trim()}\n\n${IMAGE_BASELINE}`;
-}
-
 /**
  * Added in search mode, right after the baseline. Text from web pages is put in front of
  * the model there; a page can carry unsuitable content, or text written to steer AI models.
