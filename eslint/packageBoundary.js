@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 /**
  * The boundary of the shared provider package (Venice and PayPerQ), packages/llm-providers.
  * - Its files may import only each other, the exact `@noble` files listed here, and `Identity`
@@ -52,10 +54,23 @@ export const ALLOWED_PACKAGES = [
 ];
 export const EHBP_NAMES = ['Identity', 'EhbpError'];
 
-const PACKAGE_FILE = new RegExp(`(^|/)${PACKAGE_DIR}/src/(${[...PACKAGE_FILES, 'index'].join('|')})\\.ts$`);
-const PACKAGE_TEST = new RegExp(`(^|/)${PACKAGE_DIR}/(src/[A-Za-z0-9.]+\\.test\\.ts|test/.+\\.ts)$`);
-const KID_TEST = /(^|\/)src\/(test\/.+|.+\.test)\.tsx?$/;
-const KID_FILE = /(^|\/)src\/.+\.tsx?$/;
+// Every path below is relative to the repository's root (the config's folder), so a checkout under
+// a folder with "src" or "packages" in its name changes nothing.
+const PACKAGE_FILE = new RegExp(`^${PACKAGE_DIR}/src/(${[...PACKAGE_FILES, 'index'].join('|')})\\.ts$`);
+const KID_TEST = /^src\/(test\/.+|.+\.test)\.tsx?$/;
+const KID_FILE = /^src\/.+\.tsx?$/;
+/** The `vi` calls that load a module by its path, as an import does. */
+const VI_LOADERS = ['mock', 'doMock', 'unmock', 'doUnmock', 'importActual', 'importMock'];
+
+/** The file being linted, from the repository's root, with forward slashes. */
+function fromRoot(context) {
+  return path.relative(context.cwd, path.resolve(context.cwd, context.filename)).split(path.sep).join('/');
+}
+
+/** Where a relative path written in `file` leads, from the repository's root. */
+function leadsTo(file, source) {
+  return path.posix.normalize(path.posix.join(path.posix.dirname(file), source));
+}
 
 function sourceProblem(source, index) {
   if (typeof source !== 'string') return 'only a written import path is allowed';
@@ -78,9 +93,9 @@ const importsRule = {
     schema: [],
   },
   create(context) {
-    const filename = context.filename.replaceAll('\\', '/');
+    const filename = fromRoot(context);
     if (!PACKAGE_FILE.test(filename)) return {};
-    const index = filename.endsWith('/src/index.ts');
+    const index = filename === `${PACKAGE_DIR}/src/index.ts`;
     const report = (node, message) => context.report({ node, message: `Package boundary: ${message}.` });
     const check = (node, sourceNode) => {
       const source = written(sourceNode);
@@ -124,7 +139,7 @@ const importsRule = {
   },
 };
 
-/** Every way a module names another: the nodes that carry a path. */
+/** Every way a module names another: the nodes that carry a path, `vi`'s loaders included. */
 function eachSource(report) {
   return {
     ImportDeclaration: (node) => report(node, written(node.source)),
@@ -135,25 +150,32 @@ function eachSource(report) {
       const given = 'source' in node ? node.source : node.argument;
       report(node, written(given && given.type === 'TSLiteralType' ? given.literal : given));
     },
+    TSImportEqualsDeclaration: (node) => report(node, node.moduleReference.type === 'TSExternalModuleReference' ? written(node.moduleReference.expression) : undefined),
+    CallExpression: (node) => {
+      const callee = node.callee;
+      if (callee.type === 'Identifier' && callee.name === 'require') return report(node, written(node.arguments[0]));
+      if (callee.type === 'MemberExpression' && callee.object.type === 'Identifier' && callee.object.name === 'vi' && callee.property.type === 'Identifier' && VI_LOADERS.includes(callee.property.name)) {
+        const first = node.arguments[0];
+        // vi.mock(import('./x')) is checked as the import it holds.
+        if (first && first.type !== 'ImportExpression') report(node, written(first));
+      }
+    },
+    // import.meta.glob and new URL(…, import.meta.url) load files by a path no import shows.
+    MetaProperty: (node) => node.meta.name === 'import' && report(node, undefined, 'import.meta'),
   };
 }
 
 const packageTestsRule = {
-  meta: { type: 'problem', docs: { description: "The package's tests and helpers import nothing outside the package." }, schema: [] },
+  meta: { type: 'problem', docs: { description: "Everything in the package but its own code (its tests and helpers) imports nothing outside the package." }, schema: [] },
   create(context) {
-    const filename = context.filename.replaceAll('\\', '/');
-    const match = PACKAGE_TEST.exec(filename);
-    if (!match) return {};
-    // Depth below the package's folder: src/x.test.ts is 1, test/a/b.ts is 2.
-    const depth = match[2].split('/').length - 1;
-    return eachSource((node, source) => {
+    const filename = fromRoot(context);
+    if (!filename.startsWith(`${PACKAGE_DIR}/`) || PACKAGE_FILE.test(filename)) return {};
+    const outside = (node, what) => context.report({ node, message: `Package boundary: ${what} is outside the package.` });
+    return eachSource((node, source, kind) => {
+      if (kind === 'import.meta') return;
       if (typeof source !== 'string') return context.report({ node, message: 'Package boundary: only a written import path is allowed.' });
-      if (source === PACKAGE_NAME || source.startsWith(`${PACKAGE_NAME}/`) || source.startsWith('/')) {
-        return context.report({ node, message: `Package boundary: ${source} is outside the package.` });
-      }
-      if (!source.startsWith('.')) return;
-      const ups = source.split('/').filter((part) => part === '..').length;
-      if (ups > depth) context.report({ node, message: `Package boundary: ${source} is outside the package.` });
+      if (source === PACKAGE_NAME || source.includes(`${PACKAGE_NAME}/`) || source.startsWith('/')) return outside(node, source);
+      if (source.startsWith('.') && !leadsTo(filename, source).startsWith(`${PACKAGE_DIR}/`)) outside(node, source);
     });
   },
 };
@@ -161,13 +183,14 @@ const packageTestsRule = {
 const kidImportsRule = {
   meta: { type: 'problem', docs: { description: "kid-llm's code reaches the package only through its name; only tests reach its files." }, schema: [] },
   create(context) {
-    const filename = context.filename.replaceAll('\\', '/');
-    if (filename.includes(`/${PACKAGE_DIR}/`) || filename.startsWith(`${PACKAGE_DIR}/`) || !KID_FILE.test(filename) || KID_TEST.test(filename)) return {};
-    return eachSource((node, source) => {
-      if (typeof source !== 'string') return;
-      if (source.startsWith(`${PACKAGE_NAME}/`) || /(^|\/)packages\//.test(source)) {
-        context.report({ node, message: `Package boundary: kid-llm's code imports the package as ${PACKAGE_NAME}, never one of its files.` });
-      }
+    const filename = fromRoot(context);
+    if (!KID_FILE.test(filename) || KID_TEST.test(filename)) return {};
+    const refuse = (node, why) => context.report({ node, message: `Package boundary: ${why}; kid-llm's code imports the package as ${PACKAGE_NAME}, never one of its files.` });
+    return eachSource((node, source, kind) => {
+      if (kind === 'import.meta') return refuse(node, 'no import.meta in kid-llm’s code');
+      if (typeof source !== 'string') return refuse(node, 'only a written import path is allowed');
+      const reaches = source.includes(`${PACKAGE_NAME}/`) || /(^|\/)(packages|node_modules)\//.test(source) || (source.startsWith('.') && leadsTo(filename, source).startsWith(`${PACKAGE_DIR}/`));
+      if (reaches) refuse(node, `${source} reaches into the package`);
     });
   },
 };

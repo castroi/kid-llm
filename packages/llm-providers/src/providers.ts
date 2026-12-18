@@ -16,8 +16,8 @@ import type { ToolSpec } from './tools';
 /**
  * One adapter per provider: how to ask for a chat answer and how to check a key.
  * Everything else (the timeout, telling a stop from a timeout, checking the answer) is
- * shared in src/ai/send.ts, so a new provider only describes its own request and response.
- * Adapted from kid-closet's packages/llm-providers/src/providers.ts.
+ * shared in chatLoop.ts, so a new provider only describes its own request and response.
+ * Adapted from kid-closet's src/ai/providers.ts.
  * Docs: Venice https://docs.venice.ai/api-reference/endpoint/chat/completions
  *       and https://docs.venice.ai/api-reference/endpoint/image/generate
  *       Files in a chat: https://docs.venice.ai/guides/features/vision and .../guides/features/file-inputs

@@ -29,6 +29,10 @@ later, other apps (an eval MCP server). Private; not published. kid-llm links it
   of an enclave Intel's signature vouched for, not which software runs there.
   `sealed-to-attested-ppq-proxy` stops at PayPerQ's enclave, which forwards the text in the clear
   to the model's provider.
+- **Go through `runChat`, not around it.** `ADAPTERS` and `McpSession` are exported for tests and
+  for kid-llm's own checks, but they skip `runChat`'s guards: `McpSession.callTool` sends whatever
+  arguments it is given (no `limitArguments`, no list of tools that are on, no round limits), and an
+  adapter called alone has no timeout, no redaction of the key and no check of the call's shape.
 
 ## Not yet
 - **Its own tests don't reach its coverage bar alone.** CI prints that figure; much of

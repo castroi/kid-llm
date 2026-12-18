@@ -38,6 +38,11 @@ describe('the package boundary: what is where', () => {
     expect(files.sort()).toEqual([...PACKAGE_FILES, 'index'].sort());
   });
 
+  it('the package’s folder holds its manifest, readme, two tsconfigs, src and test, and nothing else', () => {
+    const entries = readdirSync(PKG).filter((name) => name !== 'node_modules');
+    expect(entries.sort()).toEqual(['README.md', 'package.json', 'src', 'test', 'tsconfig.json', 'tsconfig.test.json']);
+  });
+
   it('the package’s test folder holds only .ts helpers', () => {
     expect(readdirSync(`${PKG}test`).filter((name) => !/^[A-Za-z0-9]+\.ts$/.test(name))).toEqual([]);
   });
@@ -143,6 +148,13 @@ describe('the package boundary: the lint rules', () => {
       [`import { AiError } from '${PACKAGE_NAME}';`, `${PACKAGE_DIR}/src/cbor.test.ts`],
       ["import { x } from '../../src/core/chat';", `${PACKAGE_DIR}/test/nitro.ts`],
       ["const m = await import('../../../src/ai/send');", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["vi.mock('../../../src/storage/settings');", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["vi.doMock('../../../src/storage/settings', () => ({}));", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["const a = await vi.importActual('../../../src/ai/send');", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["const a = await vi.importMock('../../src/ai/send');", `${PACKAGE_DIR}/test/nitro.ts`],
+      ["vi.mock(name);", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["import { x } from '/abs/src/ai/send';", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["import { x } from '../../src/ai/send';", `${PACKAGE_DIR}/vitest.setup.ts`],
     ]) {
       expect(problems(code, file), code).not.toEqual([]);
     }
@@ -155,8 +167,31 @@ describe('the package boundary: the lint rules', () => {
       expect(problems(code, 'src/ai/send.ts'), code).not.toEqual([]);
       expect(problems(code, 'src/app/useChat.ts'), code).not.toEqual([]);
     }
+    for (const code of [
+      "import { attest } from '../../node_modules/@castroi/llm-providers/src/providers';",
+      "import { attest } from '../../packages/llm-providers';",
+      "import { attest } from '../../packages/./llm-providers/src/providers';",
+      "const m = await import(`../../packages/llm-providers/src/${name}`);",
+      'const m = await import(name);',
+      "const all = import.meta.glob('../../packages/llm-providers/src/*.ts');",
+      "const url = new URL('../../packages/llm-providers/src/awsRoot.ts', import.meta.url);",
+    ]) {
+      expect(problems(code, 'src/app/useChat.ts'), code).not.toEqual([]);
+    }
     expect(problems("import { attest } from '../../packages/llm-providers/src/providers';", 'src/ai/e2eeChat.test.ts')).toEqual([]);
     expect(problems("import { AiError } from '../../packages/llm-providers/src/providers';", 'src/test/fakeParent.ts')).toEqual([]);
+  });
+});
+
+describe('the package boundary: paths are read from the repository’s root', () => {
+  it('a checkout under folders named src or packages changes nothing', () => {
+    const root = '/home/src/test/packages/llm-providers/repo';
+    const nested = new Linter({ configType: 'flat', cwd: root });
+    const say = (code: string, file: string) => nested.verify(code, config, `${root}/${file}`).map((message) => message.message);
+    expect(say("import { attest } from '../../packages/llm-providers/src/providers';", 'src/app/App.tsx')).not.toEqual([]);
+    expect(say("import { memoryBlock } from '../core/memory';", pkgFile('providers'))).not.toEqual([]);
+    expect(say("import { sendChat } from '../../../src/ai/send';", `${PACKAGE_DIR}/src/cbor.test.ts`)).not.toEqual([]);
+    expect(say(`import { AiError } from '${PACKAGE_NAME}';`, 'src/app/App.tsx')).toEqual([]);
   });
 });
 
