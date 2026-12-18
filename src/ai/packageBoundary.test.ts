@@ -48,8 +48,9 @@ describe('the package boundary', () => {
   });
 
   it('runs every test of src/ai/ on Node, the runtime another app (a server) gives this code', () => {
-    const tests = readdirSync(HERE).filter((name) => /\.test\.tsx?$/.test(name));
-    for (const name of tests) expect(readFileSync(`${HERE}${name}`, 'utf8').startsWith('// @vitest-environment node\n'), name).toBe(true);
+    const tests = readdirSync(HERE, { recursive: true, encoding: 'utf8' }).filter((name) => /\.test\.tsx?$/.test(name));
+    expect(tests.length).toBeGreaterThan(20);
+    for (const name of tests) expect(/^\/\/ @vitest-environment node\r?\n/.test(readFileSync(`${HERE}${name}`, 'utf8')), name).toBe(true);
   });
 
   it('keeps kid-llm’s own files out of the package', () => {
