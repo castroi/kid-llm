@@ -97,7 +97,7 @@ describe('every call sendChat makes still reaches the provider', () => {
               const req: ChatRequest = { provider, model: 'openai/gpt-test', systemPrompt: '', messages, apiKey: KEY, onDelta: () => undefined, fetch, webSearch, tools, e2ee, now: new Date('2026-11-15T08:00:00Z') };
               const err = await refusal(sendChat(req));
               const shape = `search ${String(webSearch)}, file ${String(file)}, tool turns ${String(turns)}, tools ${tools.length}, e2ee ${String(e2ee)}`;
-              expect(err.detail, shape).not.toMatch(/search call|tools never|tool turns go only|needs web search/);
+              expect(err.revealDetail(), shape).not.toMatch(/search call|tools never|tool turns go only|needs web search/);
               expect(urls.length, shape).toBeGreaterThan(0);
               made++;
             }

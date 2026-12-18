@@ -11,6 +11,7 @@ describe("an AiError's detail is read only on purpose", () => {
     expect(JSON.stringify({ error: err })).not.toContain('נועה');
     expect(JSON.stringify({ ...err })).not.toContain('נועה');
     expect(Object.keys(err)).not.toContain('detail');
+    expect(Reflect.ownKeys(err)).not.toContain('detail');
     expect(Object.values(err)).not.toContain(DETAIL);
     expect(err.message).toBe('bad-request');
     expect(String(err)).toBe('AiError: bad-request');
