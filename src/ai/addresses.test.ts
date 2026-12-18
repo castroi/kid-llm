@@ -69,6 +69,14 @@ describe('the addresses the app calls', () => {
       PPQ_PUBLISHED_PCR_URL.replace('/main/', '/other-branch/'),
       `${PPQ_PUBLISHED_PCR_URL}?x=1`,
       'https://raw.githubusercontent.com/PayPerQ/ppq-enclave-proxy/main/attestation/other.json',
+      // Forms the URL parser cleans up, which must never pass as the address they clean up to.
+      'https://api.ppq.ai/v1/chat/com\tpletions',
+      `${P.chat}\n`,
+      ` ${P.chat}`,
+      'https:\\\\api.ppq.ai\\v1\\chat\\completions',
+      'HTTPS://api.ppq.ai/v1/chat/completions',
+      'https://api.ppq.ai/v1/chat/./completions',
+      'https://xn--pi-0ma.ppq.ai/v1/chat/completions',
       'not an address',
       '',
     ];
