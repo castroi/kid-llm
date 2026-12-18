@@ -135,13 +135,21 @@ describe('PayPerQ chat', () => {
   });
 
   it('sends nothing of hers when the enclave check does not pass', async () => {
-    const cases = [{ attestation: 503 }, { attestation: { pcr0: new Uint8Array(48).fill(0xbb) } }, { published: 'not json' }, { attestation: { nonce: new Uint8Array(16) } }];
-    for (const options of cases) {
+    // Each case with the step it must fail at, so a case can't pass by failing earlier.
+    const cases = [
+      { options: { attestation: 503 }, step: 'document' },
+      { options: { attestation: { pcr0: new Uint8Array(48).fill(0xbb) } }, step: 'pcr0' },
+      { options: { published: 'not json' }, step: 'pcr0' },
+      { options: { attestation: { nonce: new Uint8Array(16) } }, step: 'nonce' },
+      { options: { attestation: { publicKey: null } }, step: 'key' },
+      { options: { attestation: { publicKey: new Uint8Array(31).fill(7) } }, step: 'key' },
+    ];
+    for (const { options, step } of cases) {
       const ppq = await fakePpq(options);
       const onAttestedEncryption = vi.fn();
       const err = await reasonOf(sendChat(request(ppq.fetch, { onAttestedEncryption })));
       expect(err.reason).toBe('not-verified');
-      expect(err.revealDetail()).toMatch(/^PayPerQ's enclave, /);
+      expect(err.revealDetail(), step).toMatch(new RegExp(`^PayPerQ's enclave, ${step}: `));
       expect(ppq.chats).toHaveLength(0);
       expect(ppq.urls).not.toContain(CHAT);
       expect(onAttestedEncryption).not.toHaveBeenCalled();
