@@ -3,7 +3,7 @@ import { EhbpError, Identity } from 'ehbp';
 import { AI_PROVIDERS, PPQ_PUBLISHED_PCR_URL, type AiProviderId } from './catalog';
 import { attestationNonce, decryptPiece, encryptFor, looksEncrypted, modelKeyFrom, newClientKeys, quoteBytes, quoteIsNotDebug, quoteNamesKey, tdMeasurements, wipe, type TdMeasurements } from './e2ee';
 import { dataUrl, sentFileName, type SentFile } from './files';
-import { alwaysSearches, mayBeOpus48, sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
+import { alwaysSearches, isModelId, isRouterModel, mayBeOpus48, sanitizeModels, sanitizePpqModels, type ModelInfo, type ModelKind } from './models';
 import { acceptedPcr0From, checkNitroDocument, type NitroReport } from './nitroAttestation';
 import { newRequestId, receiptReader, type PpqReceipt } from './ppqReceipt';
 import { redactSecret } from './redact';
@@ -257,6 +257,16 @@ async function failure(response: Response, apiKey: string): Promise<AiError> {
 }
 
 /** Calls fetch and maps "no answer at all" to `network` (offline, blocked by CORS, a redirect, or the connection dropped). */
+/**
+ * Refuses, before anything is sent, a model name the app never calls: one that isn't a model's call
+ * name (printable ASCII, no spaces, `isModelId`) or names a router (`isRouterModel`), which picks
+ * another model per call. The same checks as `allowed` (src/storage/settings.ts), here as the last
+ * line, so a caller that skips the settings still can't reach a router.
+ */
+function refuseUncallableModel(model: string): void {
+  if (!isModelId(model) || isRouterModel(model)) throw new AiError('bad-request', 'not a model the app calls (a router, or not a model name)');
+}
+
 async function call(fetchFn: FetchLike, url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetchFn(url, { ...init, ...SAFE_FETCH });
@@ -506,6 +516,7 @@ export const MAX_ATTESTATION_BODY_CHARS = 1024 * 1024;
  * Docs: https://docs.venice.ai/guides/features/tee-e2ee-models#step-3-fetch-and-verify-tee-attestation
  */
 async function attest(model: string, apiKey: string, signal: AbortSignal, fetchFn: FetchLike, trace?: AttestTrace): Promise<{ key: string; asGiven: string }> {
+  refuseUncallableModel(model);
   const nonce = attestationNonce();
   // Each check is noted only once it passed, so a trace never says more than was checked.
   const passed = (step: EnclaveStep) => trace?.passed.push(step);
@@ -639,6 +650,7 @@ async function streamChatE2ee(chat: ChatCall): Promise<ChatResult> {
 
 const venice: ProviderAdapter = {
   async streamChat(chat) {
+    refuseUncallableModel(chat.model);
     if (chat.e2ee) return streamChatE2ee(chat);
     const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, webSearchAuto, tools } = chat;
     const init: RequestInit = {
@@ -665,6 +677,7 @@ const venice: ProviderAdapter = {
     return readChatStream(response, chat);
   },
   async generateImage({ model, prompt, apiKey, signal, fetch }) {
+    refuseUncallableModel(model);
     const init: RequestInit = {
       method: 'POST',
       headers: headers(apiKey, true),
@@ -750,6 +763,7 @@ const payperq: ProviderAdapter = {
   async streamChat(chat) {
     // send.ts takes `e2ee` from a tag a PayPerQ model never has; one left over from another provider fails closed.
     if (chat.e2ee) throw new AiError('bad-request', 'PayPerQ calls are not end-to-end encrypted by the app');
+    refuseUncallableModel(chat.model);
     const { model, systemPrompt, messages, apiKey, signal, fetch, webSearch, tools, zdr } = chat;
     // PayPerQ drops the caller's `zdr` for Claude Opus 4.8 with web search (ppq-enclave-proxy,
     // routing.mjs `opus48Web`), so such a call would go without it: refused, nothing sent. A model
