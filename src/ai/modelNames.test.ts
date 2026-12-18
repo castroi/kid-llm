@@ -61,7 +61,7 @@ describe('a provider call refuses a model the app never calls, and sends nothing
       expect(check.urls, model).toEqual([]);
 
       const picture = recording();
-      expect((await refusal(ADAPTERS.venice.generateImage({ model, prompt: 'חתול', apiKey: 'sk-test', signal: new AbortController().signal, fetch: picture.fetch }))).reason, model).toBe('bad-request');
+      expect((await refusal(ADAPTERS.venice.generateImage({ model, prompt: 'חתול', safetyLine: 'safe', apiKey: 'sk-test', signal: new AbortController().signal, fetch: picture.fetch }))).reason, model).toBe('bad-request');
       expect(picture.urls, model).toEqual([]);
     }
   });
@@ -84,7 +84,7 @@ describe('a provider call refuses a model the app never calls, and sends nothing
       expect(report.failed?.reason, `${model}, enclave check`).not.toBe('bad-request');
       expect(check.urls.length, `${model}, enclave check`).toBeGreaterThan(0);
       const picture = recording();
-      await ADAPTERS.venice.generateImage({ model, prompt: 'חתול', apiKey: 'sk-test', signal: new AbortController().signal, fetch: picture.fetch }).catch(() => undefined);
+      await ADAPTERS.venice.generateImage({ model, prompt: 'חתול', safetyLine: 'safe', apiKey: 'sk-test', signal: new AbortController().signal, fetch: picture.fetch }).catch(() => undefined);
       expect(picture.urls.length, `${model}, picture`).toBeGreaterThan(0);
     }
   });

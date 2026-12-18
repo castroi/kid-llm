@@ -158,8 +158,14 @@ export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
 export interface ImageCall {
   model: string;
-  /** What she asked for, with the child-safety line added (src/ai/baseline.ts). */
+  /** What was written for this picture, and nothing else. */
   prompt: string;
+  /**
+   * The child-safety line (src/ai/baseline.ts, `IMAGE_BASELINE`), sent after the prompt in every
+   * picture request. Required and never empty: a picture call without it is refused, so a caller
+   * can't leave it out by forgetting it.
+   */
+  safetyLine: string;
   apiKey: string;
   signal: AbortSignal;
   fetch: FetchLike;
@@ -297,6 +303,15 @@ function refuseUnshapedCall(chat: ChatCall): void {
   if (chat.webSearch && (withFile || withToolTurns)) throw new AiError('bad-request', 'a search call carries no file and no tool turns');
   if (withTools && (chat.webSearch || withFile)) throw new AiError('bad-request', 'tools never go with web search or a file');
   if (withToolTurns && !withTools) throw new AiError('bad-request', 'earlier tool turns go only with a call that offers tools');
+}
+
+/**
+ * The text sent for a picture: what was written for it, then the child-safety line. A missing or
+ * empty line is refused before anything is sent, never left out.
+ */
+export function picturePrompt(prompt: string, safetyLine: string): string {
+  if (typeof safetyLine !== 'string' || safetyLine.trim() === '') throw new AiError('bad-request', 'a picture request needs the child-safety line');
+  return `${prompt.trim()}\n\n${safetyLine.trim()}`;
 }
 
 /** Calls fetch and maps "no answer at all" to `network` (offline, blocked by CORS, a redirect, or the connection dropped). */
@@ -711,14 +726,15 @@ const venice: ProviderAdapter = {
     if (!response.ok) throw await failure(response, apiKey);
     return readChatStream(response, chat);
   },
-  async generateImage({ model, prompt, apiKey, signal, fetch }) {
+  async generateImage({ model, prompt, safetyLine, apiKey, signal, fetch }) {
     refuseUncallableModel(model);
+    const fullPrompt = picturePrompt(prompt, safetyLine);
     const init: RequestInit = {
       method: 'POST',
       headers: headers(apiKey, true),
       // safe_mode stays on (Venice's default) and is always sent: it's a kid's app.
       // The picture comes back as the answer's bytes, so the refusal headers below come with it.
-      body: JSON.stringify({ model, prompt, safe_mode: true, return_binary: true, format: 'webp' }),
+      body: JSON.stringify({ model, prompt: fullPrompt, safe_mode: true, return_binary: true, format: 'webp' }),
       signal,
     };
     const response = await call(fetch, AI_PROVIDERS.venice.endpoints.image, init);
