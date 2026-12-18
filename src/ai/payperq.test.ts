@@ -135,7 +135,7 @@ describe('PayPerQ chat', () => {
   });
 
   it('sends nothing of hers when the enclave check does not pass', async () => {
-    const cases = [{ attestation: 503 }, { attestation: { pcr0: new Uint8Array(48).fill(0xbb) } }, { published: 'not json' }, { attestation: { nonce: new Uint8Array(16) } }];
+    const cases = [{ attestation: 503 }, { attestation: { pcr0: new Uint8Array(48).fill(0xbb) } }, { published: 'not json' }, { attestation: { nonce: new Uint8Array(16) } }, { attestation: { publicKey: null } }, { attestation: { publicKey: new Uint8Array(31).fill(7) } }];
     for (const options of cases) {
       const ppq = await fakePpq(options);
       const onAttestedEncryption = vi.fn();
