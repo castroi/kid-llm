@@ -121,10 +121,13 @@ export interface ChatCall {
   /** Called with each piece of the answer as it arrives. */
   onDelta: (text: string) => void;
   /**
-   * E2EE only: called once, when the enclave's attestation passed every check and the call is
-   * about to leave encrypted. Every piece given to onDelta after it was decrypted from the enclave.
+   * Called once, and only once what the kind says was proven (`AttestedEncryption`): for Venice's
+   * E2EE when the attestation passed and the call is about to leave encrypted (every piece given to
+   * onDelta after it was decrypted from the enclave); for PayPerQ once the answer carried the
+   * seal's nonce and ehbp accepted it for this request: each frame is opened as it is read, and one
+   * that doesn't open ends the call (`not-verified`). Never called for a plain call.
    */
-  onEncrypted?: (kind: EncryptedKind) => void;
+  onAttestedEncryption?: (kind: AttestedEncryption) => void;
   /**
    * PayPerQ only: called with the routing receipt PayPerQ put in the stream (src/ai/ppqReceipt.ts),
    * and again when its signature line comes. PayPerQ's word: the app checks neither.
@@ -676,7 +679,7 @@ async function streamChatE2ee(chat: ChatCall): Promise<ChatResult> {
     const problem = encryptedRequestProblem(sentHeaders, sent);
     if (problem) throw new AiError('bad-request', problem);
     // Only now: the attestation passed and nothing in the call is plain. The answer is marked as encrypted.
-    chat.onEncrypted?.('venice-e2ee');
+    chat.onAttestedEncryption?.('e2ee-to-attested-model');
     const init: RequestInit = {
       method: 'POST',
       headers: sentHeaders,
@@ -873,7 +876,7 @@ const payperq: ProviderAdapter = {
     } catch {
       throw new AiError('not-verified', 'the answer could not be opened');
     }
-    chat.onEncrypted?.('ppq-enclave');
+    chat.onAttestedEncryption?.('sealed-to-attested-ppq-proxy');
     // The receipt rides as a comment line before the answer, inside the seal; a reader for this call only.
     const onReceipt = chat.onReceipt;
     return readChatStream(opened, chat, undefined, onReceipt ? receiptReader(onReceipt, requestId) : undefined, true);
@@ -894,8 +897,16 @@ const payperq: ProviderAdapter = {
   },
 };
 
-/** How an answer came encrypted: Venice's E2EE to the model's own enclave, or sealed to PayPerQ's enclave, which forwards it to the model's provider. */
-export type EncryptedKind = 'venice-e2ee' | 'ppq-enclave';
+/**
+ * What was proven before a call left, named for exactly that and no more:
+ * - `e2ee-to-attested-model` (Venice): the enclave's attestation passed every check `attest` makes
+ *   (Intel's signature on the quote, this call's nonce, the model key it names), and every message
+ *   was encrypted to that key. It doesn't prove which software runs there (see `attest`).
+ * - `sealed-to-attested-ppq-proxy` (PayPerQ): the request was sealed to the key a checked AWS Nitro
+ *   document named, and the answer opened from that seal. PayPerQ's enclave then forwards the
+ *   text in the clear to the model's provider: it is not encrypted to the model.
+ */
+export type AttestedEncryption = 'e2ee-to-attested-model' | 'sealed-to-attested-ppq-proxy';
 
 /** Far larger than any frame of a streamed answer (a few words each); a longer one is refused before it is gathered. */
 export const MAX_SEALED_FRAME_BYTES = 1024 * 1024;

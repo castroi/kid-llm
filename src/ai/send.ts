@@ -2,8 +2,9 @@ import { IMAGE_BASELINE, systemPromptFor } from './baseline';
 import type { PpqReceipt } from './ppqReceipt';
 import { modelsNeedKey, type AiProviderId } from './catalog';
 import { alwaysSearches, type ModelInfo } from './models';
-import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, checkPpqEnclave as checkPpqEnclaveNow, type PpqEnclaveReport, type EncryptedKind, type ChatMessage, type EnclaveReport, type FetchLike, type GeneratedImage } from './providers';
+import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, checkPpqEnclave as checkPpqEnclaveNow, type PpqEnclaveReport, type AttestedEncryption, type ChatMessage, type EnclaveReport, type FetchLike, type GeneratedImage } from './providers';
 import { memoryBlock } from '../core/memory';
+import { TOOLS_DOMAIN } from './toolsDomain';
 import { LIST_TIMEOUT_MS, McpSession, type EnabledTool, type ToolSpec } from './tools';
 import { DEFAULT_BUDGET, defaultFetch, runChat, shapeCall, usableKey, withDeadline, type ChatAnswer } from './chatLoop';
 
@@ -111,8 +112,8 @@ export interface ChatRequest {
   toolsNow?: () => readonly EnabledTool[];
   /** Called with each piece of the answer as it arrives, so she sees it being written. */
   onDelta: (text: string) => void;
-  /** E2EE only: called once the enclave's attestation passed and the call leaves encrypted (providers.ts). Never for an ordinary call. */
-  onEncrypted?: (kind: EncryptedKind) => void;
+  /** Called once what its kind says was proven (`AttestedEncryption`, providers.ts): Venice's E2EE or PayPerQ's seal. Never for an ordinary call. */
+  onAttestedEncryption?: (kind: AttestedEncryption) => void;
   /** PayPerQ only: the routing receipt of each call of the answer, as PayPerQ wrote it (src/ai/ppqReceipt.ts); unchecked. */
   onReceipt?: (receipt: PpqReceipt) => void;
   /** Her "עצירה". The pieces already given to onDelta stay hers to keep. */
@@ -164,13 +165,14 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
     systemPrompt,
     writtenFor: { searching, withFile, withTools, e2ee: shape.e2ee },
     budget: DEFAULT_BUDGET,
+    toolsDomain: TOOLS_DOMAIN,
     ...(req.zdr !== undefined ? { zdr: req.zdr } : {}),
     ...(req.toolTimeoutMs !== undefined ? { toolTimeoutMs: req.toolTimeoutMs } : {}),
     ...(req.stillSameHands ? { stillSameHands: req.stillSameHands } : {}),
     ...(req.toolsNow ? { toolsNow: req.toolsNow } : {}),
     onDelta: req.onDelta,
     onModelAnswered: memoryReached,
-    ...(req.onEncrypted ? { onEncrypted: req.onEncrypted } : {}),
+    ...(req.onAttestedEncryption ? { onAttestedEncryption: req.onAttestedEncryption } : {}),
     ...(req.onReceipt ? { onReceipt: req.onReceipt } : {}),
     ...(req.signal ? { signal: req.signal } : {}),
     ...(req.fetch ? { fetch: req.fetch } : {}),
@@ -254,7 +256,7 @@ export function checkPpqEnclave(options: { signal?: AbortSignal; fetch?: FetchLi
  * outside the tools domain.
  */
 export function listTools(url: string, token: string, options: { signal?: AbortSignal; fetch?: FetchLike; timeoutMs?: number } = {}): Promise<ToolSpec[]> {
-  return withDeadline(options.signal, options.timeoutMs ?? LIST_TIMEOUT_MS, async (signal) => new McpSession(url, token.trim(), options.fetch ?? defaultFetch).listTools(signal));
+  return withDeadline(options.signal, options.timeoutMs ?? LIST_TIMEOUT_MS, async (signal) => new McpSession(url, TOOLS_DOMAIN, token.trim(), options.fetch ?? defaultFetch).listTools(signal));
 }
 
 /**

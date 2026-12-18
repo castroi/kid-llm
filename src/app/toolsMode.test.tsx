@@ -130,7 +130,7 @@ describe('the tools mode', () => {
       loadSettings: () => ({ ...SETTINGS, provider: 'payperq', parentUse: true }),
       loadApiKey: () => 'sk-test',
       sendChat: async (request) => {
-        request.onEncrypted?.('ppq-enclave');
+        request.onAttestedEncryption?.('sealed-to-attested-ppq-proxy');
         request.onReceipt?.(receipt);
         request.onDelta('חצי תשובה');
         throw new AiError('cancelled');

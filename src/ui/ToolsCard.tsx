@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AiError } from '../ai/providers';
-import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, TOOLS_DOMAIN, toolServerUrl } from '../ai/tools';
+import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, toolServerUrl } from '../ai/tools';
+import { TOOLS_DOMAIN } from '../ai/toolsDomain';
 import type { ParentServices } from '../app/parentServices';
 import { parentMessage } from '../core/parentMessages';
 import { isKidServer, type ToolAudience, type ToolServer } from '../storage/settings';
@@ -54,7 +55,7 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
   };
 
   const add = () => {
-    const url = toolServerUrl(address);
+    const url = toolServerUrl(address, TOOLS_DOMAIN);
     if (!url) return setProblem(`הכתובת צריכה להתחיל ב-https:// ולהיות על ${TOOLS_DOMAIN}, למשל https://transit.${TOOLS_DOMAIN}/mcp`);
     if (servers.some((server) => server.url === url)) return setProblem('השרת הזה כבר ברשימה.');
     if (servers.length >= MAX_TOOL_SERVERS) return setProblem(`אפשר להוסיף עד ${MAX_TOOL_SERVERS} שרתים.`);

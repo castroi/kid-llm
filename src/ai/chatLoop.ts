@@ -1,7 +1,7 @@
-import { ADAPTERS, AiError, type ChatMessage, type ChatResult, type EncryptedKind, type FetchLike, type ToolCall } from './providers';
+import { ADAPTERS, AiError, type ChatMessage, type ChatResult, type AttestedEncryption, type FetchLike, type ToolCall } from './providers';
 import type { PpqReceipt } from './ppqReceipt';
 import type { AiProviderId } from './catalog';
-import { cleanText, limitArguments, McpSession, type EnabledTool } from './tools';
+import { cleanText, isToolsDomain, limitArguments, McpSession, type EnabledTool } from './tools';
 
 /**
  * The chat loop: one answer from a provider, with its timeouts, and in the tools mode the rounds of
@@ -166,6 +166,11 @@ export interface LoopRequest extends CallAsk {
   writtenFor: ShapeFlags;
   /** The most this answer may ask for. */
   budget: CallBudget;
+  /**
+   * The domain every tool server must be on (`toolServerUrl`, src/ai/tools.ts). No default: a
+   * call that offers tools with a domain `isToolsDomain` refuses sends nothing.
+   */
+  toolsDomain: string;
   /** PayPerQ only: ask for zero data retention. */
   zdr?: boolean;
   toolTimeoutMs?: number;
@@ -176,7 +181,7 @@ export interface LoopRequest extends CallAsk {
   onDelta: (text: string) => void;
   /** Called on every piece of the answer and after every request a model answered. */
   onModelAnswered?: () => void;
-  onEncrypted?: (kind: EncryptedKind) => void;
+  onAttestedEncryption?: (kind: AttestedEncryption) => void;
   onReceipt?: (receipt: PpqReceipt) => void;
   signal?: AbortSignal;
   fetch?: FetchLike;
@@ -212,6 +217,7 @@ export async function runChat(req: LoopRequest): Promise<ChatAnswer> {
   if (told.searching !== searching || told.withFile !== withFile || told.withTools !== withTools || told.e2ee !== e2ee) {
     throw new AiError('bad-request', 'the instructions were written for another kind of call');
   }
+  if (withTools && !isToolsDomain(req.toolsDomain)) throw new AiError('bad-request', 'no tools domain was named');
   const fetchFn = req.fetch ?? defaultFetch;
   let modelRequests = 0;
   let toolCallsRun = 0;
@@ -236,7 +242,7 @@ export async function runChat(req: LoopRequest): Promise<ChatAnswer> {
           req.onModelAnswered?.();
           req.onDelta(text);
         },
-        ...(req.onEncrypted ? { onEncrypted: req.onEncrypted } : {}),
+        ...(req.onAttestedEncryption ? { onAttestedEncryption: req.onAttestedEncryption } : {}),
         ...(req.onReceipt ? { onReceipt: req.onReceipt } : {}),
         onAlive: alive,
       });
@@ -317,7 +323,7 @@ async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: 
   try {
     let session = sessions.get(tool.server);
     if (!session) {
-      session = new McpSession(tool.server, tool.token, fetchFn);
+      session = new McpSession(tool.server, req.toolsDomain, tool.token, fetchFn);
       sessions.set(tool.server, session);
     }
     const running = session;

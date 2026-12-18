@@ -218,7 +218,7 @@ describe('chatting', () => {
   it('marks an answer that came encrypted, under it and in what is kept, once the check passed', async () => {
     const store = fakeStore();
     const send: Send = async (request) => {
-      request.onEncrypted?.('venice-e2ee');
+      request.onAttestedEncryption?.('e2ee-to-attested-model');
       return answers('היי ', 'לך!')(request);
     };
     open({ store, send, settings: { e2ee: ['model-chat'] } });
@@ -233,7 +233,7 @@ describe('chatting', () => {
   it('keeps the mark on an answer she stopped after it came encrypted', async () => {
     const store = fakeStore();
     const send: Send = (request) => {
-      request.onEncrypted?.('venice-e2ee');
+      request.onAttestedEncryption?.('e2ee-to-attested-model');
       return hangsAfter('חצי ')(request);
     };
     open({ store, send, settings: { e2ee: ['model-chat'] } });
@@ -246,7 +246,7 @@ describe('chatting', () => {
   it("marks an answer sealed to PayPerQ's enclave apart from Venice's E2EE, under it and in what is kept", async () => {
     const store = fakeStore();
     const send: Send = async (request) => {
-      request.onEncrypted?.('ppq-enclave');
+      request.onAttestedEncryption?.('sealed-to-attested-ppq-proxy');
       return answers('היי ', 'לך!')(request);
     };
     open({ store, send, settings: { provider: 'payperq' } });
@@ -921,7 +921,7 @@ describe("PayPerQ's receipt under an answer", () => {
 
   it('tells the panel the answer came sealed, so it says where the receipt was written', async () => {
     const sealedWithReceipt: Send = async (request) => {
-      request.onEncrypted?.('ppq-enclave');
+      request.onAttestedEncryption?.('sealed-to-attested-ppq-proxy');
       return withReceipt(request);
     };
     open({ send: sealedWithReceipt, settings: { provider: 'payperq', parentUse: true } });

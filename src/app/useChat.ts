@@ -432,8 +432,8 @@ export function useChat(services: Services): ChatController {
             // By PayPerQ's `zdr` tag saved with the choice (or with the pick): the call asks for zero data retention.
             ...((call.picked ? call.zdr : isZdr(model, settings)) ? { zdr: true } : {}),
             signal: controller.signal,
-            onEncrypted: (kind) => {
-              if (kind === 'venice-e2ee') e2ee = true;
+            onAttestedEncryption: (kind) => {
+              if (kind === 'e2ee-to-attested-model') e2ee = true;
               else ppqSealed = true;
             },
             onReceipt: (given) => {

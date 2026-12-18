@@ -183,7 +183,7 @@ describe('a model the list tags E2EE', () => {
   it('says once that the call went encrypted: after the attestation passed, before the chat call left', async () => {
     const venice = fakeVenice();
     const seen: number[] = [];
-    await sendChat(request(venice.fetch, { onEncrypted: () => seen.push(venice.sent.length) }));
+    await sendChat(request(venice.fetch, { onAttestedEncryption: () => seen.push(venice.sent.length) }));
     // One call so far, the attestation: the encrypted chat call had not left yet.
     expect(seen).toEqual([1]);
   });
@@ -246,12 +246,12 @@ describe('an attestation that does not pass sends nothing of hers', () => {
   ];
   it.each(cases)('%s', async (_name: string, attestation: VeniceOptions['attestation']) => {
     const venice = fakeVenice({ attestation });
-    const onEncrypted = vi.fn();
-    const err = await failureOf(sendChat(request(venice.fetch, { onEncrypted })));
+    const onAttestedEncryption = vi.fn();
+    const err = await failureOf(sendChat(request(venice.fetch, { onAttestedEncryption })));
     expect(err.reason).toBe('not-verified');
     expect(venice.chatCalls()).toHaveLength(0);
     // Nothing is marked encrypted when the check failed.
-    expect(onEncrypted).not.toHaveBeenCalled();
+    expect(onAttestedEncryption).not.toHaveBeenCalled();
   });
 
   // The step each case fails at, in the parent's panel: the same check, so the same place.
@@ -367,13 +367,13 @@ describe('an E2EE answer that is not what the enclave wrote', () => {
 
 describe('when E2EE is not used', () => {
   it('an ordinary call is never said to be encrypted: no tag, a search, or a file', async () => {
-    const onEncrypted = vi.fn();
+    const onAttestedEncryption = vi.fn();
     const file = { kind: 'image' as const, bytes: new Uint8Array([0xff, 0xd8, 0xff]).buffer, number: 1 };
     for (const extra of [{ e2ee: undefined }, { webSearch: true }]) {
-      await sendChat(request(fakeVenice({ answer: [{ plain: 'היי' }] }).fetch, { ...extra, onEncrypted }));
+      await sendChat(request(fakeVenice({ answer: [{ plain: 'היי' }] }).fetch, { ...extra, onAttestedEncryption }));
     }
-    await sendChat(request(fakeVenice({ answer: [{ plain: 'היי' }] }).fetch, { messages: [{ role: 'user', content: 'מה זה?', files: [file] }], onEncrypted }));
-    expect(onEncrypted).not.toHaveBeenCalled();
+    await sendChat(request(fakeVenice({ answer: [{ plain: 'היי' }] }).fetch, { messages: [{ role: 'user', content: 'מה זה?', files: [file] }], onAttestedEncryption }));
+    expect(onAttestedEncryption).not.toHaveBeenCalled();
   });
 
   it('a model with no E2EE tag gets the ordinary call: no attestation, no TEE headers, plain text', async () => {

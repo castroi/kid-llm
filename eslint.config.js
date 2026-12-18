@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
+import { packageBoundary } from './eslint/packageBoundary.js';
 
 export default tseslint.config(
   { ignores: ['dist', 'coverage', 'test-results', 'playwright-report'] },
@@ -15,9 +16,12 @@ export default tseslint.config(
     },
     plugins: {
       'react-hooks': reactHooks,
+      'package-boundary': packageBoundary,
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      // Applies only to the files that will become the shared provider package (eslint/packageBoundary.js).
+      'package-boundary/imports': 'error',
     },
   },
   {
