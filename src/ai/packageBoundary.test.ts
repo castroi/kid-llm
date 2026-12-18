@@ -127,6 +127,8 @@ describe('the package boundary: the lint rules', () => {
       "import fs = require('node:fs');",
       "const fs = require('node:fs');",
       "type S = import('../../../src/storage/settings').Settings;",
+      "const all = (import.meta as unknown as { glob: (p: string) => unknown }).glob('../../../src/storage/*.ts');",
+      "const url = new URL('./awsRoot.ts', import.meta.url);",
     ];
     for (const code of refused) expect(problems(code, pkgFile('providers')), code).not.toEqual([]);
   });
@@ -155,6 +157,12 @@ describe('the package boundary: the lint rules', () => {
       ["vi.mock(name);", `${PACKAGE_DIR}/src/cbor.test.ts`],
       ["import { x } from '/abs/src/ai/send';", `${PACKAGE_DIR}/src/cbor.test.ts`],
       ["import { x } from '../../src/ai/send';", `${PACKAGE_DIR}/vitest.setup.ts`],
+      ["import { vi as v } from 'vitest';\nv.mock('../../../src/storage/settings');", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["import * as vt from 'vitest';\nvt.vi.mock('x');\nvt.mock('../../../src/storage/settings');", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["vi['importActual']('../../../src/ai/send');", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["const all = import.meta.glob('../../../src/ai/*.ts', { eager: true });", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["import { createRequire } from 'node:module';", `${PACKAGE_DIR}/src/cbor.test.ts`],
+      ["import { createRequire } from 'module';", `${PACKAGE_DIR}/test/nitro.ts`],
     ]) {
       expect(problems(code, file), code).not.toEqual([]);
     }
@@ -175,6 +183,9 @@ describe('the package boundary: the lint rules', () => {
       'const m = await import(name);',
       "const all = import.meta.glob('../../packages/llm-providers/src/*.ts');",
       "const url = new URL('../../packages/llm-providers/src/awsRoot.ts', import.meta.url);",
+      "export { attest } from '../test/bridge';",
+      "import { x } from '../ai/send.test';",
+      "import { fakeParent } from '../test/fakeParent';",
     ]) {
       expect(problems(code, 'src/app/useChat.ts'), code).not.toEqual([]);
     }
@@ -184,14 +195,15 @@ describe('the package boundary: the lint rules', () => {
 });
 
 describe('the package boundary: paths are read from the repository’s root', () => {
-  it('a checkout under folders named src or packages changes nothing', () => {
-    const root = '/home/src/test/packages/llm-providers/repo';
-    const nested = new Linter({ configType: 'flat', cwd: root });
-    const say = (code: string, file: string) => nested.verify(code, config, `${root}/${file}`).map((message) => message.message);
-    expect(say("import { attest } from '../../packages/llm-providers/src/providers';", 'src/app/App.tsx')).not.toEqual([]);
-    expect(say("import { memoryBlock } from '../core/memory';", pkgFile('providers'))).not.toEqual([]);
-    expect(say("import { sendChat } from '../../../src/ai/send';", `${PACKAGE_DIR}/src/cbor.test.ts`)).not.toEqual([]);
-    expect(say(`import { AiError } from '${PACKAGE_NAME}';`, 'src/app/App.tsx')).toEqual([]);
+  it('whatever folder ESLint runs from (ESLint itself lints only files inside it)', () => {
+    const say = (cwd: string, code: string, file: string) => new Linter({ configType: 'flat', cwd }).verify(code, config, `${ROOT}${file}`).map((message) => message.message);
+    for (const cwd of [PKG, `${PKG}src`]) {
+      expect(say(cwd, "import { memoryBlock } from '../core/memory';", pkgFile('providers')), cwd).not.toEqual([]);
+      expect(say(cwd, "import { AiError } from './providers';", pkgFile('chatLoop')), cwd).toEqual([]);
+    }
+    expect(say(PKG, "import { sendChat } from '../../../src/ai/send';", `${PACKAGE_DIR}/src/cbor.test.ts`)).not.toEqual([]);
+    expect(say(`${ROOT}src/app`, "import { attest } from '../../packages/llm-providers/src/providers';", 'src/app/App.tsx')).not.toEqual([]);
+    expect(say(`${ROOT}src/app`, `import { AiError } from '${PACKAGE_NAME}';`, 'src/app/App.tsx')).toEqual([]);
   });
 });
 

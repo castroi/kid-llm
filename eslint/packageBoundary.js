@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * The boundary of the shared provider package (Venice and PayPerQ), packages/llm-providers.
@@ -54,8 +55,9 @@ export const ALLOWED_PACKAGES = [
 ];
 export const EHBP_NAMES = ['Identity', 'EhbpError'];
 
-// Every path below is relative to the repository's root (the config's folder), so a checkout under
-// a folder with "src" or "packages" in its name changes nothing.
+// Every path below is relative to the repository's root (this file's parent folder, whatever folder
+// ESLint runs from), so a checkout under a folder with "src" or "packages" in its name changes nothing.
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGE_FILE = new RegExp(`^${PACKAGE_DIR}/src/(${[...PACKAGE_FILES, 'index'].join('|')})\\.ts$`);
 const KID_TEST = /^src\/(test\/.+|.+\.test)\.tsx?$/;
 const KID_FILE = /^src\/.+\.tsx?$/;
@@ -64,7 +66,7 @@ const VI_LOADERS = ['mock', 'doMock', 'unmock', 'doUnmock', 'importActual', 'imp
 
 /** The file being linted, from the repository's root, with forward slashes. */
 function fromRoot(context) {
-  return path.relative(context.cwd, path.resolve(context.cwd, context.filename)).split(path.sep).join('/');
+  return path.relative(ROOT, path.resolve(context.cwd, context.filename)).split(path.sep).join('/');
 }
 
 /** Where a relative path written in `file` leads, from the repository's root. */
@@ -135,14 +137,27 @@ const importsRule = {
       CallExpression(node) {
         if (node.callee.type === 'Identifier' && node.callee.name === 'require') report(node, 'no require()');
       },
+      // import.meta.glob and new URL(…, import.meta.url) load files by a path no import shows.
+      MetaProperty(node) {
+        if (node.meta.name === 'import') report(node, 'no import.meta');
+      },
     };
   },
 };
 
 /** Every way a module names another: the nodes that carry a path, `vi`'s loaders included. */
 function eachSource(report) {
+  // `vi` under whatever name the file gave it, and any name for vitest's whole module.
+  const vitestNames = new Set(['vi']);
   return {
-    ImportDeclaration: (node) => report(node, written(node.source)),
+    ImportDeclaration: (node) => {
+      if (node.source.value === 'vitest') {
+        for (const spec of node.specifiers) {
+          if (spec.type !== 'ImportSpecifier' || (spec.imported.type === 'Identifier' && spec.imported.name === 'vi')) vitestNames.add(spec.local.name);
+        }
+      }
+      report(node, written(node.source));
+    },
     ExportNamedDeclaration: (node) => node.source && report(node, written(node.source)),
     ExportAllDeclaration: (node) => report(node, written(node.source)),
     ImportExpression: (node) => report(node, written(node.source)),
@@ -154,11 +169,11 @@ function eachSource(report) {
     CallExpression: (node) => {
       const callee = node.callee;
       if (callee.type === 'Identifier' && callee.name === 'require') return report(node, written(node.arguments[0]));
-      if (callee.type === 'MemberExpression' && callee.object.type === 'Identifier' && callee.object.name === 'vi' && callee.property.type === 'Identifier' && VI_LOADERS.includes(callee.property.name)) {
-        const first = node.arguments[0];
-        // vi.mock(import('./x')) is checked as the import it holds.
-        if (first && first.type !== 'ImportExpression') report(node, written(first));
-      }
+      if (callee.type !== 'MemberExpression' || callee.object.type !== 'Identifier' || !vitestNames.has(callee.object.name)) return;
+      if (callee.computed || callee.property.type !== 'Identifier') return report(node, undefined, 'computed vi');
+      const first = node.arguments[0];
+      // vi.mock(import('./x')) is checked as the import it holds.
+      if (VI_LOADERS.includes(callee.property.name) && first && first.type !== 'ImportExpression') report(node, written(first));
     },
     // import.meta.glob and new URL(…, import.meta.url) load files by a path no import shows.
     MetaProperty: (node) => node.meta.name === 'import' && report(node, undefined, 'import.meta'),
@@ -172,9 +187,12 @@ const packageTestsRule = {
     if (!filename.startsWith(`${PACKAGE_DIR}/`) || PACKAGE_FILE.test(filename)) return {};
     const outside = (node, what) => context.report({ node, message: `Package boundary: ${what} is outside the package.` });
     return eachSource((node, source, kind) => {
-      if (kind === 'import.meta') return;
+      if (kind === 'import.meta') return context.report({ node, message: 'Package boundary: no import.meta in the package’s tests; read files with a path inside the package.' });
+      if (kind === 'computed vi') return context.report({ node, message: 'Package boundary: call vi’s loaders by name.' });
       if (typeof source !== 'string') return context.report({ node, message: 'Package boundary: only a written import path is allowed.' });
       if (source === PACKAGE_NAME || source.includes(`${PACKAGE_NAME}/`) || source.startsWith('/')) return outside(node, source);
+      // createRequire loads by a path no import shows.
+      if (source === 'module' || source === 'node:module') return outside(node, source);
       if (source.startsWith('.') && !leadsTo(filename, source).startsWith(`${PACKAGE_DIR}/`)) outside(node, source);
     });
   },
@@ -188,9 +206,12 @@ const kidImportsRule = {
     const refuse = (node, why) => context.report({ node, message: `Package boundary: ${why}; kid-llm's code imports the package as ${PACKAGE_NAME}, never one of its files.` });
     return eachSource((node, source, kind) => {
       if (kind === 'import.meta') return refuse(node, 'no import.meta in kid-llm’s code');
+      if (kind === 'computed vi') return;
       if (typeof source !== 'string') return refuse(node, 'only a written import path is allowed');
       const reaches = source.includes(`${PACKAGE_NAME}/`) || /(^|\/)(packages|node_modules)\//.test(source) || (source.startsWith('.') && leadsTo(filename, source).startsWith(`${PACKAGE_DIR}/`));
-      if (reaches) refuse(node, `${source} reaches into the package`);
+      if (reaches) return refuse(node, `${source} reaches into the package`);
+      // A test file may reach the package's files, so code that ships must not import one.
+      if (source.startsWith('.') && /(^|\/)test(\/|$)|\.test(\.|$)/.test(leadsTo(filename, source))) refuse(node, `${source} is a test file`);
     });
   },
 };
