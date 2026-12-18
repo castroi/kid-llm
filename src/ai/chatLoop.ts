@@ -206,6 +206,8 @@ export interface ChatAnswer extends ChatResult {
 export async function runChat(req: LoopRequest): Promise<ChatAnswer> {
   const apiKey = usableKey(req.apiKey);
   const { searching, webSearchAuto, withFile, withTools, e2ee, messages, tools } = shapeCall(req);
+  // This guard compares the call's shape only, never what the system prompt says: whatever calls
+  // runChat must itself keep notes out of a search call (sendChat does; its test proves it).
   const told = req.writtenFor;
   if (told.searching !== searching || told.withFile !== withFile || told.withTools !== withTools || told.e2ee !== e2ee) {
     throw new AiError('bad-request', 'the instructions were written for another kind of call');
