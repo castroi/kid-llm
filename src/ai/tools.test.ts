@@ -215,6 +215,19 @@ describe('limitArguments', () => {
     expect(limitArguments(right, either)).toEqual(right);
     expect(limitArguments({ days: '3', stops: null, code: 1.5 }, either)).toEqual({ days: 3, stops: null, code: '1.5' });
     expect(limitArguments({ days: '', lang: '', kind: null }, either)).toEqual({});
+    // Choices inside a list, and what stands next to choices, hold too.
+    const nested = {
+      type: 'object',
+      properties: {
+        days: { type: 'array', items: { anyOf: [{ type: 'integer' }, { type: 'null' }] } },
+        lang: { enum: ['he', 'en'], anyOf: [{ type: 'string' }] },
+        max: { type: 'integer', oneOf: [{ enum: [1, 2] }, { enum: [5] }] },
+      },
+    };
+    expect(limitArguments({ days: [1, null, '2'], lang: 'he', max: 5 }, nested)).toEqual({ days: [1, null, 2], lang: 'he', max: 5 });
+    for (const bad of [{ days: ['her whole message'] }, { days: [[1]] }, { lang: 'free text' }, { max: 3 }, { max: 'text' }]) {
+      expect(limitArguments(bad, nested), JSON.stringify(bad)).toBeNull();
+    }
     // A choice that takes the value as written wins over one that would turn it into another type.
     const ids = { type: 'object', properties: { ids: { anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'array', items: { type: 'integer' } }] }, open: { anyOf: [{ type: 'string' }, { type: 'null' }] } } };
     expect(limitArguments({ ids: [1, 2], open: null }, ids)).toEqual({ ids: [1, 2], open: null });
