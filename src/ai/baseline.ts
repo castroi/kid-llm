@@ -116,6 +116,20 @@ export function dateLineFor(now: Date): string {
   return `Today is ${part({ weekday: 'long' })}, ${day} ${part({ month: 'long' })} ${year} (day ${day}, month ${part({ month: 'numeric' })}, year ${year}), Israel time. Next days: ${nextDays.join(', ')}. ${DATE_LINE_RULE}`;
 }
 
+/** The rest of the time line; the parent area shows it word for word. */
+export const TIME_LINE_RULE =
+  'It is the current time even if something from earlier in the chat gives another; but if a tool you call for this answer gives another current time, or says that the time has passed, go by the tool. Work out times such as "in two hours" from it, with the next day\'s date when that passes midnight. When the user means now, leave out the date and time of a tool call if the tool allows that.';
+
+/**
+ * The time in Israel, sent with the date in the tools mode only: asked for a route "in the next two
+ * hours", a model with no clock sent a time that had passed, and a wrong time later in the day
+ * would show in no result. Not in other modes: it changes every minute, and a provider that keeps
+ * the start of a request for less money could then keep nothing after it.
+ */
+export function timeLineFor(now: Date): string {
+  return `The time in Israel now is ${new Intl.DateTimeFormat('en-GB', { timeZone: DATE_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now)} (24-hour clock). ${TIME_LINE_RULE}`;
+}
+
 /**
  * The system message for a call. For a child (`kidUse`, the default): the baseline (with
  * the search lines in search mode, the file lines with a file, the tool lines in the tools mode, the memory line with
@@ -123,14 +137,14 @@ export function dateLineFor(now: Date): string {
  * for her. For a parent's own use: no child baseline, only the lines about web text, files
  * and tools when they apply, then what the parent wrote for a parent. `parentPrompt` is the one text
  * that belongs to this call; `sendChat` picks it by the same `kidUse`. With `now` (every call the app makes), today's
- * date closes the built-in lines; without it, a parent's own use with nothing written is ''.
+ * date closes the built-in lines, with the time after it in the tools mode; without it, a parent's own use with nothing written is ''.
  */
 export function systemPromptFor(parentPrompt: string, webSearch = false, withFile = false, kidUse = true, now?: Date, withTools = false, withMemory = false): string {
   const fixed = [
     ...(kidUse
       ? [BASELINE_PROMPT, ...(webSearch ? [SEARCH_BASELINE] : []), ...(withFile ? [FILE_BASELINE] : []), ...(withTools ? [TOOLS_BASELINE] : []), ...(withMemory ? [MEMORY_BASELINE] : [])]
       : [...(webSearch ? [SEARCH_BASELINE_PARENT] : []), ...(withFile ? [FILE_BASELINE_PARENT] : []), ...(withTools ? [TOOLS_BASELINE_PARENT] : []), ...(withMemory ? [MEMORY_BASELINE_PARENT] : [])]),
-    ...(now ? [dateLineFor(now)] : []),
+    ...(now ? [dateLineFor(now), ...(withTools ? [timeLineFor(now)] : [])] : []),
   ];
   return [fixed.join(' '), parentPrompt.trim()].filter((part) => part !== '').join('\n\n');
 }

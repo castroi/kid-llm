@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { jsonRpc, mcpServer, type Handler } from '../test/mcp';
-import { BASELINE_PROMPT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor, systemPromptFor } from './baseline';
+import { BASELINE_PROMPT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor, systemPromptFor, timeLineFor, TIME_LINE_RULE } from './baseline';
 import { AI_PROVIDERS } from '../../packages/llm-providers/src/catalog';
 import { ADAPTERS, AiError, MAX_TOOL_ARGUMENTS_CHARS, MAX_TOOL_CALLS_PER_REPLY, type FetchLike } from '../../packages/llm-providers/src/providers';
 import { listTools, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, TOOL_EMPTY, TOOL_FAILED, TOOL_LIMIT, TOOL_REFUSED, sendChat, type ChatRequest } from './send';
@@ -220,7 +220,7 @@ describe('sendChat with tools', () => {
     const [first, second] = w.bodies();
     expect(first.tools).toEqual([{ type: 'function', function: { name: 'geocode', description: 'Find a place', parameters: SCHEMA } }]);
     expect(first).not.toHaveProperty('tool_choice');
-    expect(first.messages[0]).toEqual({ role: 'system', content: `${BASELINE_PROMPT} ${TOOLS_BASELINE} ${TODAY}` });
+    expect(first.messages[0]).toEqual({ role: 'system', content: `${BASELINE_PROMPT} ${TOOLS_BASELINE} ${TODAY} ${timeLineFor(NOW)}` });
 
     expect(w.toolCalls()).toHaveLength(1);
     expect(w.toolCalls()[0].body.params).toEqual({ name: 'geocode', arguments: { query: 'חיפה' } });
@@ -392,7 +392,26 @@ describe('sendChat with tools', () => {
   it("uses the parent's tool lines in a parent's own use", async () => {
     const w = world([[piece('ok'), DONE]]);
     await sendChat(request(w.fetch, { kidUse: false }));
-    expect(w.bodies()[0].messages[0]).toEqual({ role: 'system', content: `${TOOLS_BASELINE_PARENT} ${TODAY}` });
+    expect(w.bodies()[0].messages[0]).toEqual({ role: 'system', content: `${TOOLS_BASELINE_PARENT} ${TODAY} ${timeLineFor(NOW)}` });
+  });
+});
+
+describe('the time line', () => {
+  it('gives the time in Israel, in winter and in summer time, on a 24-hour clock', () => {
+    expect(timeLineFor(NOW)).toBe(`The time in Israel now is 10:00 (24-hour clock). ${TIME_LINE_RULE}`);
+    expect(timeLineFor(new Date('2026-07-15T15:05:00Z'))).toContain('is 18:05 (24-hour clock)');
+    // Midnight is 00, on the day the date line gives.
+    expect(timeLineFor(new Date('2026-11-14T22:07:00Z'))).toContain('is 00:07 (24-hour clock)');
+  });
+
+  it('goes only with a call that offers tools', async () => {
+    const sent = async (extra: Partial<ChatRequest>) => {
+      const w = world([[piece('הנה.'), DONE]]);
+      await sendChat(request(w.fetch, extra));
+      return JSON.stringify(w.bodies()[0].messages[0]);
+    };
+    expect(await sent({})).toContain('The time in Israel now is 10:00');
+    for (const extra of [{ tools: undefined }, { tools: [] }, { webSearch: true }]) expect(await sent(extra)).not.toContain('The time in Israel');
   });
 });
 
@@ -404,7 +423,8 @@ describe('the tool lines', () => {
     }
     expect(TOOLS_BASELINE).toMatch(/child/);
     expect(TOOLS_BASELINE_PARENT).not.toMatch(/child/i);
-    expect(systemPromptFor('Be kind.', false, false, true, NOW, true)).toBe(`${BASELINE_PROMPT} ${TOOLS_BASELINE} ${TODAY}\n\nBe kind.`);
+    expect(systemPromptFor('Be kind.', false, false, true, NOW, true)).toBe(`${BASELINE_PROMPT} ${TOOLS_BASELINE} ${TODAY} ${timeLineFor(NOW)}\n\nBe kind.`);
+    expect(systemPromptFor('', false, false, false, NOW, true)).toBe(`${TOOLS_BASELINE_PARENT} ${TODAY} ${timeLineFor(NOW)}`);
     expect(systemPromptFor('', false, false, false, undefined, true)).toBe(TOOLS_BASELINE_PARENT);
   });
 });

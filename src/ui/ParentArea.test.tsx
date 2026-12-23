@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BASELINE_PROMPT, DATE_LINE_RULE, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT } from '../ai/baseline';
+import { BASELINE_PROMPT, DATE_LINE_RULE, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TIME_LINE_RULE } from '../ai/baseline';
 import type { ModelInfo } from '../../packages/llm-providers/src/models';
 import { AiError } from '../../packages/llm-providers/src/providers';
 import { appVersion } from '../core/version';
@@ -721,6 +721,7 @@ describe('who uses the app', () => {
       expect(shown.closest('details')).not.toBeNull();
     }
     // The date line changes every day; it is shown as it would be sent now.
+    expect(screen.getByText((text) => /^The time in Israel now is \d{2}:\d{2} \(24-hour clock\)\. /.test(text) && text.endsWith(TIME_LINE_RULE))).toBeInTheDocument();
     const date = screen.getByText((text) => /^Today is \w+, \d{1,2} \w+ \d{4} \(day \d{1,2}, month \d{1,2}, year \d{4}\), Israel time\. /.test(text) && text.endsWith(DATE_LINE_RULE));
     expect(date).toHaveAttribute('dir', 'ltr');
     expect(date.closest('details')).not.toBeNull();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
-import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, MEMORY_BASELINE, MEMORY_BASELINE_PARENT, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor } from '../ai/baseline';
+import { BASELINE_PROMPT, FILE_BASELINE, FILE_BASELINE_PARENT, IMAGE_BASELINE, MEMORY_BASELINE, MEMORY_BASELINE_PARENT, SEARCH_BASELINE, SEARCH_BASELINE_PARENT, TOOLS_BASELINE, TOOLS_BASELINE_PARENT, dateLineFor, timeLineFor } from '../ai/baseline';
 import { AI_PROVIDERS, canCheckKey, canDraw, modelsNeedKey, type AiProviderId } from '@castroi/llm-providers';
 import { alwaysSearches, isModelId, isRouterModel, looksUncensored, mayBeOpus48, type ModelInfo } from '@castroi/llm-providers';
 import { AiError } from '@castroi/llm-providers';
@@ -920,6 +920,10 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
               <p className="hint">התאריך של היום, לפי שעון ישראל, עם כל הודעה (תמיד, גם בלי סימון). כך זה נשלח עכשיו:</p>
               <p className="builtin-text" dir="ltr" lang="en">
                 {dateLineFor(new Date())}
+              </p>
+              <p className="hint">במצב "כלים", אחרי התאריך, גם השעה בישראל (תמיד, גם בלי סימון). כך זה נשלח עכשיו:</p>
+              <p className="builtin-text" dir="ltr" lang="en">
+                {timeLineFor(new Date())}
               </p>
             </details>
           </div>
