@@ -656,7 +656,7 @@ describe('who uses the app', () => {
     // The parent is told what else goes, where these chats are kept and shown, and that it doesn't end by itself.
     expect(screen.getByText(/ובחיפוש או עם קובץ מצורף גם השורות הקבועות שמופיעות ברשימה למטה/)).toBeInTheDocument();
     expect(screen.getByText(/שיחות במצב הזה נשמרות באייפון, מסומנות "הורים" ומוצגות רק במצב הזה:\s+הן לא מופיעות ברשימת השיחות שלה/)).toBeInTheDocument();
-    expect(screen.getByText(/מה שנכתב כאן בתוך שיחה שלה לא נשמר\. "מחיקת כל השיחות" מוחקת גם אותן/)).toBeInTheDocument();
+    expect(screen.getByText(/מה שנכתב כאן בתוך שיחה שלה לא נשמר \(רק קריאות לכלים נרשמות, בכרטיס "מה נשלח לכלים"\)\. "מחיקת כל השיחות" מוחקת גם אותן/)).toBeInTheDocument();
     expect(screen.getByText(/המצב הזה לא מסתיים מעצמו/)).toBeInTheDocument();
     expect(screen.getByText(/מגבלת ההודעות היומית חלה גם כאן/)).toBeInTheDocument();
     // Saved already, and said so next to the box.
@@ -763,7 +763,7 @@ describe('data on the phone', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'מחיקת כל השיחות' }));
     await userEvent.click(screen.getByRole('button', { name: 'כן, למחוק הכול' }));
-    expect(await screen.findByText('כל השיחות והערות הזיכרון נמחקו מהאייפון.')).toBeInTheDocument();
+    expect(await screen.findByText('כל השיחות, הערות הזיכרון והרישום של מה שנשלח לכלים נמחקו מהאייפון.')).toBeInTheDocument();
     expect(phone.chatsDeleted).toBe(1);
     expect(onChatsDeleted).toHaveBeenCalledTimes(1);
   });
@@ -1312,13 +1312,13 @@ describe('with a screen reader', () => {
   it('moves focus to the question before deleting, and back to the button after', async () => {
     await openSettings();
     await userEvent.click(screen.getByRole('button', { name: 'מחיקת כל השיחות' }));
-    expect(screen.getByText('למחוק את כל השיחות ואת כל הערות הזיכרון מהאייפון? אי אפשר לבטל את זה.')).toHaveFocus();
+    expect(screen.getByText('למחוק מהאייפון את כל השיחות, את כל הערות הזיכרון ואת הרישום של מה שנשלח לכלים? אי אפשר לבטל את זה.')).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'ביטול' }));
     expect(screen.getByRole('button', { name: 'מחיקת כל השיחות' })).toHaveFocus();
 
     await userEvent.click(screen.getByRole('button', { name: 'מחיקת כל השיחות' }));
     await userEvent.click(screen.getByRole('button', { name: 'כן, למחוק הכול' }));
-    await screen.findByText('כל השיחות והערות הזיכרון נמחקו מהאייפון.');
+    await screen.findByText('כל השיחות, הערות הזיכרון והרישום של מה שנשלח לכלים נמחקו מהאייפון.');
     expect(screen.getByRole('button', { name: 'מחיקת כל השיחות' })).toHaveFocus();
   });
 

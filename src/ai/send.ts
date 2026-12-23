@@ -6,7 +6,7 @@ import { ADAPTERS, AiError, checkEnclave as checkVeniceEnclave, checkPpqEnclave 
 import { memoryBlock } from '../core/memory';
 import { TOOLS_DOMAIN } from './toolsDomain';
 import { LIST_TIMEOUT_MS, McpSession, type EnabledTool, type ToolSpec } from '@castroi/llm-providers';
-import { DEFAULT_BUDGET, defaultFetch, runChat, shapeCall, usableKey, withDeadline, type ChatAnswer } from '@castroi/llm-providers';
+import { DEFAULT_BUDGET, defaultFetch, runChat, shapeCall, usableKey, withDeadline, type ChatAnswer, type SentToolCall, type ToolCallEnd } from '@castroi/llm-providers';
 
 export {
   CHAT_IDLE_TIMEOUT_MS,
@@ -111,6 +111,8 @@ export interface ChatRequest {
    * the tools the answer started with.
    */
   toolsNow?: () => readonly EnabledTool[];
+  /** Told of every tool call as it goes out, and then of how it ended: the parent area's record (src/storage/toolLog.ts). */
+  onToolCall?: (call: SentToolCall) => (end: ToolCallEnd) => void;
   /** Called with each piece of the answer as it arrives, so she sees it being written. */
   onDelta: (text: string) => void;
   /** Called once what its kind says was proven (`AttestedEncryption`, providers.ts): Venice's E2EE or PayPerQ's seal. Never for an ordinary call. */
@@ -173,6 +175,7 @@ export async function sendChat(req: ChatRequest): Promise<ChatAnswer> {
     ...(req.toolTimeoutMs !== undefined ? { toolTimeoutMs: req.toolTimeoutMs } : {}),
     ...(req.stillSameHands ? { stillSameHands: req.stillSameHands } : {}),
     ...(req.toolsNow ? { toolsNow: req.toolsNow } : {}),
+    ...(req.onToolCall ? { onToolCall: req.onToolCall } : {}),
     onDelta: req.onDelta,
     onModelAnswered: memoryReached,
     ...(req.onAttestedEncryption ? { onAttestedEncryption: req.onAttestedEncryption } : {}),

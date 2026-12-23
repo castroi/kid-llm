@@ -7,6 +7,7 @@ import type { AppVersion } from '../core/version';
 import type { Backup, HandOver } from '../storage/backup';
 import type { PinResult } from '../storage/pin';
 import type { Settings } from '../storage/settings';
+import type { LoggedToolCall } from '../storage/toolLog';
 
 /**
  * Everything the parent area needs from the phone and the provider, so tests can stand in
@@ -27,6 +28,8 @@ export interface ParentServices {
   listTools: (url: string, token: string) => Promise<ToolSpec[]>;
   /** Why tool calls were refused or failed lately, newest first: in memory only (src/app/toolProblems.ts). */
   recentToolProblems: () => string[];
+  /** Every tool call that left the phone, newest first (src/storage/toolLog.ts). */
+  loadToolLog: () => LoggedToolCall[];
   /** Why her messages failed lately, newest first: in memory only (src/app/sendProblems.ts). */
   recentSendProblems: () => string[];
   /** A key or settings other than the defaults are saved on the phone. */
@@ -40,7 +43,7 @@ export interface ParentServices {
   lockedFor: () => number;
   sentToday: () => number;
   resetUsage: () => boolean;
-  /** Removes every chat and every memory note from the phone. Rejects when it could not. */
+  /** Removes every chat, every memory note and the record of tool calls from the phone. Rejects when it could not. */
   deleteAllChats: () => Promise<void>;
   /** The memory notes on the phone (src/storage/memory.ts). */
   loadMemory: () => MemoryNotes;

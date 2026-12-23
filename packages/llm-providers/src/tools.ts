@@ -171,26 +171,76 @@ function plainValue(value: unknown): boolean {
 }
 
 /**
+ * A plain value as its schema's `type`, `enum` and `const` declare it, cleaned; undefined when it
+ * isn't that. A value written as the wrong type but with one clear meaning ("3" for a number, 1207
+ * for a text) is turned into the right one, since models often write them so.
+ */
+function plainAsDeclared(value: unknown, schema: Record<string, unknown>): unknown {
+  if (!plainValue(value)) return undefined;
+  const types: unknown[] = Array.isArray(schema.type) ? schema.type : [schema.type];
+  const is = (type: string) => types.includes(type);
+  let given = typeof value === 'string' ? cleanText(value, MAX_ARGUMENT_TEXT_CHARS) : value;
+  if (schema.type !== undefined) {
+    if (typeof given === 'string' && !is('string')) {
+      if ((is('number') || is('integer')) && /^-?\d{1,15}(\.\d{1,15})?$/.test(given)) given = Number(given);
+      else if (is('boolean') && (given === 'true' || given === 'false')) given = given === 'true';
+      else return undefined;
+    }
+    if (typeof given === 'number' && !is('number') && !(is('integer') && Number.isInteger(given))) {
+      if (!is('string')) return undefined;
+      given = String(given);
+    }
+    if ((typeof given === 'boolean' && !is('boolean')) || (given === null && !is('null'))) return undefined;
+  }
+  if (Object.hasOwn(schema, 'const') && schema.const !== given) return undefined;
+  return Array.isArray(schema.enum) && !schema.enum.includes(given) ? undefined : given;
+}
+
+/** Nothing in `given` was turned into another type than in `value`. */
+function sameTypes(given: unknown, value: unknown): boolean {
+  return Array.isArray(given) && Array.isArray(value) ? given.every((item, index) => typeof item === typeof value[index]) : typeof given === typeof value;
+}
+
+/**
+ * A plain value, or a short list of them, as its schema declares it; undefined when it isn't that.
+ * With `anyOf` or `oneOf`, as one of its choices takes it: the first that takes it as written, or else
+ * the first that takes it at all. A schema that names none of
+ * these (a `$ref`, say) is checked for size only.
+ */
+function asDeclared(value: unknown, schema: Record<string, unknown>): unknown {
+  const choices = schema.anyOf ?? schema.oneOf;
+  if (Array.isArray(choices)) {
+    const taken = choices.map((choice) => asDeclared(value, record(choice))).filter((given) => given !== undefined);
+    const given = taken.find((one) => sameTypes(one, value)) ?? taken[0];
+    // What stands next to the choices holds too.
+    return given === undefined ? undefined : asDeclared(given, { ...schema, anyOf: undefined, oneOf: undefined });
+  }
+  if (!Array.isArray(value)) return plainAsDeclared(value, schema);
+  const lists = schema.type === undefined || schema.type === 'array' || (Array.isArray(schema.type) && schema.type.includes('array'));
+  if (!lists || Array.isArray(schema.enum) || Object.hasOwn(schema, 'const') || value.length > MAX_ARGUMENT_LIST) return undefined;
+  const items = value.map((item: unknown) => (Array.isArray(item) ? undefined : asDeclared(item, record(schema.items))));
+  return items.includes(undefined) ? undefined : items;
+}
+
+/**
  * The arguments the model wrote, if a tool may be called with them: a JSON object of only the
- * properties the tool's schema declares, each a plain value (`plainValue`) or a short list of
- * them, with every text cleaned. null otherwise. A tool result could tell the model to put her
- * conversation into an argument; nothing that long or that shaped gets out.
+ * properties the tool's schema declares, every required one among them, each as declared
+ * (`asDeclared`). null otherwise. A null or an empty text for a property that takes none and isn't
+ * required counts as not given. A tool result could tell the model to put her conversation into an
+ * argument; nothing that long or that shaped gets out in one value.
  */
 export function limitArguments(args: unknown, parameters: Record<string, unknown>): Record<string, unknown> | null {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return null;
   const declared = record(parameters.properties);
+  const required = (Array.isArray(parameters.required) ? (parameters.required as unknown[]) : []).filter((key): key is string => typeof key === 'string' && Object.hasOwn(declared, key));
   const limited: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(args)) {
     if (!Object.hasOwn(declared, key)) return null;
-    if (Array.isArray(value)) {
-      if (value.length > MAX_ARGUMENT_LIST || !value.every(plainValue)) return null;
-      limited[key] = value.map((item: unknown) => (typeof item === 'string' ? cleanText(item, MAX_ARGUMENT_TEXT_CHARS) : item));
-    } else {
-      if (!plainValue(value)) return null;
-      limited[key] = typeof value === 'string' ? cleanText(value, MAX_ARGUMENT_TEXT_CHARS) : value;
-    }
+    const given = asDeclared(value, record(declared[key]));
+    if (given !== undefined) limited[key] = given;
+    else if ((value !== null && value !== '') || required.includes(key)) return null;
   }
-  return limited;
+  return required.every((key) => Object.hasOwn(limited, key)) ? limited : null;
 }
 
 /** The kind of failure only ("TypeError"), never its text. */
@@ -380,6 +430,8 @@ export class McpSession {
    */
   async callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, beforeCall?: () => void): Promise<string> {
     await this.connect(signal);
+    // Stopped while the server was being opened: nothing goes out, so `beforeCall` isn't told that it does.
+    signal.throwIfAborted();
     beforeCall?.();
     const result = await this.request('tools/call', { name, arguments: args }, signal);
     if (result.isError === true) throw new AiError('bad-request', `tool ${name} said it failed`);

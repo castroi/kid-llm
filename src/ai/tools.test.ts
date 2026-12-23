@@ -175,6 +175,85 @@ describe('limitArguments', () => {
     expect(limitArguments({ query: 'a' }, { type: 'object' })).toBeNull();
     expect(limitArguments({ toString: 'a' }, schema)).toBeNull();
   });
+
+  const typed = {
+    type: 'object',
+    properties: {
+      place: { type: 'string' },
+      lang: { type: 'string', enum: ['he', 'en'] },
+      days: { type: 'integer' },
+      far: { type: 'number' },
+      late: { type: 'boolean' },
+      lines: { type: 'array', items: { type: 'integer' } },
+      either: { type: ['string', 'null'] },
+      open: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+    },
+    required: ['place'],
+  };
+
+  it('keeps values of the declared type, and turns one with a clear meaning into it', () => {
+    const right = { place: 'חיפה', lang: 'he', days: 3, far: 1.5, late: false, lines: [1, 2], either: null, open: 5 };
+    expect(limitArguments(right, typed)).toEqual(right);
+    expect(limitArguments({ place: 1207, days: '3', far: '-1.5', late: 'true', lines: ['7'] }, typed)).toEqual({ place: '1207', days: 3, far: -1.5, late: true, lines: [7] });
+    // A null where none is taken is no value at all.
+    expect(limitArguments({ place: 'x', days: null }, typed)).toEqual({ place: 'x' });
+  });
+
+  it('reads the choices of anyOf, and an empty text for what takes none as not given', () => {
+    const either = {
+      type: 'object',
+      properties: {
+        days: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
+        stops: { oneOf: [{ type: 'array', items: { type: 'string' } }, { type: 'null' }] },
+        lang: { enum: ['he', 'en'] },
+        kind: { const: 'bus' },
+        code: { type: ['integer', 'string'] },
+      },
+      required: ['somewhere else'],
+    };
+    const right = { days: 3, stops: ['a'], lang: 'he', kind: 'bus' };
+    expect(limitArguments(right, either)).toEqual(right);
+    expect(limitArguments({ days: '3', stops: null, code: 1.5 }, either)).toEqual({ days: 3, stops: null, code: '1.5' });
+    expect(limitArguments({ days: '', lang: '', kind: null }, either)).toEqual({});
+    // Choices inside a list, and what stands next to choices, hold too.
+    const nested = {
+      type: 'object',
+      properties: {
+        days: { type: 'array', items: { anyOf: [{ type: 'integer' }, { type: 'null' }] } },
+        lang: { enum: ['he', 'en'], anyOf: [{ type: 'string' }] },
+        max: { type: 'integer', oneOf: [{ enum: [1, 2] }, { enum: [5] }] },
+      },
+    };
+    expect(limitArguments({ days: [1, null, '2'], lang: 'he', max: 5 }, nested)).toEqual({ days: [1, null, 2], lang: 'he', max: 5 });
+    for (const bad of [{ days: ['her whole message'] }, { days: [[1]] }, { lang: 'free text' }, { max: 3 }, { max: 'text' }]) {
+      expect(limitArguments(bad, nested), JSON.stringify(bad)).toBeNull();
+    }
+    // A choice that takes the value as written wins over one that would turn it into another type.
+    const ids = { type: 'object', properties: { ids: { anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'array', items: { type: 'integer' } }] }, open: { anyOf: [{ type: 'string' }, { type: 'null' }] } } };
+    expect(limitArguments({ ids: [1, 2], open: null }, ids)).toEqual({ ids: [1, 2], open: null });
+    for (const bad of [{ days: 'the whole chat' }, { days: ['a', 'b'] }, { stops: 'text' }, { stops: [1, true] }, { lang: 'fr' }, { lang: ['he', 'free text'] }, { kind: 'text' }, { kind: ['bus'] }]) {
+      expect(limitArguments(bad, either), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it('refuses a wrong type, a value outside the choices, and a missing required one', () => {
+    for (const bad of [
+      {},
+      { place: null },
+      { place: true },
+      { place: ['x'] },
+      { place: 'x', lang: 'fr' },
+      { place: 'x', days: 1.5 },
+      { place: 'x', days: 'the whole chat' },
+      { place: '', days: 'x' },
+      { place: 'x', late: 1 },
+      { place: 'x', lines: 7 },
+      { place: 'x', lines: [null] },
+      { place: 'x', lines: ['a'] },
+    ]) {
+      expect(limitArguments(bad, typed), JSON.stringify(bad)).toBeNull();
+    }
+  });
 });
 
 describe('toolResultText', () => {

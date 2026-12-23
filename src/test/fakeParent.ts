@@ -7,6 +7,7 @@ import type { Backup, HandOver } from '../storage/backup';
 import { appVersion, type AppVersion } from '../core/version';
 import type { PinResult } from '../storage/pin';
 import { DEFAULT_SETTINGS, type Settings } from '../storage/settings';
+import type { LoggedToolCall } from '../storage/toolLog';
 import { AiError } from '../../packages/llm-providers/src/providers';
 
 export interface FakePhone {
@@ -32,6 +33,7 @@ export interface FakePhone {
   toolsAskedWith: { url: string; token: string }[];
   /** Why tool calls failed lately, newest first. */
   toolProblems: string[];
+  toolLog: LoggedToolCall[];
   /** Why her messages failed lately, newest first. */
   sendProblems: string[];
   /** How many chats the phone holds for a backup. */
@@ -71,6 +73,7 @@ export function fakeParent(initial: Partial<FakePhone> = {}, check: () => Promis
     toolLists: {},
     toolsAskedWith: [],
     toolProblems: [],
+    toolLog: [],
     sendProblems: [],
     chats: 2,
     handed: [],
@@ -112,6 +115,7 @@ export function fakeParent(initial: Partial<FakePhone> = {}, check: () => Promis
       return tools;
     },
     recentToolProblems: () => phone.toolProblems,
+    loadToolLog: () => phone.toolLog,
     recentSendProblems: () => phone.sendProblems,
     hasSetup: () => phone.apiKey !== '' || JSON.stringify(phone.settings) !== JSON.stringify(DEFAULT_SETTINGS),
     forgetSetup: () => {
@@ -142,6 +146,7 @@ export function fakeParent(initial: Partial<FakePhone> = {}, check: () => Promis
       if (phone.refuses) throw new Error('refused');
       phone.chatsDeleted += 1;
       phone.memory = { kid: [], parent: [], pending: [] };
+      phone.toolLog = [];
     },
     loadMemory: () => phone.memory,
     saveMemory: (notes) => {

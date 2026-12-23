@@ -94,7 +94,7 @@ test('a backup file brings the chats and their pictures back after "delete all",
 
   await page.getByRole('button', { name: 'מחיקת כל השיחות' }).tap();
   await page.getByRole('button', { name: 'כן, למחוק הכול' }).tap();
-  await expect(page.getByText('כל השיחות והערות הזיכרון נמחקו מהאייפון.')).toBeVisible();
+  await expect(page.getByText('כל השיחות, הערות הזיכרון והרישום של מה שנשלח לכלים נמחקו מהאייפון.')).toBeVisible();
   expect((await onPhone(page)).chats).toBe(0);
 
   await page.getByLabel('קובץ גיבוי לייבוא').setInputFiles(path);

@@ -31,6 +31,11 @@ export const TOOL_TIMEOUT_MS = 20_000;
 export const MAX_TOOL_ROUNDS = 4;
 /** Tool calls run in one round; the model gets the limit line for the rest. */
 export const MAX_TOOL_CALLS_PER_ROUND = 4;
+/**
+ * The arguments of all the tool calls of one answer together, as JSON text. A route takes a few
+ * hundred characters; without this, 16 calls could carry about 32,000 characters of her chat out.
+ */
+export const MAX_TOOL_ARGUMENTS_PER_ANSWER = 4_000;
 
 /** What the model gets instead of a tool's answer. Fixed lines: nothing of a server's error reaches the model or her. */
 export const TOOL_REFUSED = 'This tool call was not allowed. Answer without it.';
@@ -40,18 +45,21 @@ export const TOOL_LIMIT = 'No more tool calls are allowed for this answer. Answe
 
 /**
  * The most a loop may ask: model requests (each pass of the loop is one, however many requests the
- * provider's own checks make) and tool calls. Counted before each one goes out.
+ * provider's own checks make), tool calls, and characters in the arguments of those calls. Counted
+ * before each one goes out.
  */
 export interface CallBudget {
   modelRequests: number;
   toolCalls: number;
+  toolArgumentChars: number;
 }
 
 /**
  * The most the loop itself ever asks: passes 0 to MAX_TOOL_ROUNDS + 1 (the last one gets the limit
- * line), and MAX_TOOL_CALLS_PER_ROUND tools in each of MAX_TOOL_ROUNDS rounds.
+ * line), and MAX_TOOL_CALLS_PER_ROUND tools in each of MAX_TOOL_ROUNDS rounds. Their arguments may
+ * reach their limit before the calls do.
  */
-export const DEFAULT_BUDGET: CallBudget = { modelRequests: MAX_TOOL_ROUNDS + 2, toolCalls: MAX_TOOL_ROUNDS * MAX_TOOL_CALLS_PER_ROUND };
+export const DEFAULT_BUDGET: CallBudget = { modelRequests: MAX_TOOL_ROUNDS + 2, toolCalls: MAX_TOOL_ROUNDS * MAX_TOOL_CALLS_PER_ROUND, toolArgumentChars: MAX_TOOL_ARGUMENTS_PER_ANSWER };
 
 export const defaultFetch: FetchLike = (url, init) => fetch(url, init);
 
@@ -160,6 +168,16 @@ export function shapeCall(ask: CallAsk): CallShape {
 /** The flags of a shape: what the instructions were written for. */
 export type ShapeFlags = Pick<CallShape, 'searching' | 'withFile' | 'withTools' | 'e2ee'>;
 
+/** A tool call as it leaves the phone: the server, the tool, and the arguments after they were checked and cleaned. */
+export interface SentToolCall {
+  server: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/** How a sent tool call ended: `result` is what the server answered, as the model gets it. */
+export type ToolCallEnd = { outcome: 'answered'; result: string } | { outcome: 'failed' | 'stopped' };
+
 export interface LoopRequest extends CallAsk {
   model: string;
   apiKey: string;
@@ -184,6 +202,8 @@ export interface LoopRequest extends CallAsk {
   stillSameHands?: () => boolean;
   /** The tools that may still be called, as they are now. Absent = the tools the answer started with. */
   toolsNow?: () => readonly EnabledTool[];
+  /** Called right before a tool call goes out, never for a refused one; what it returns is called once, with how the call ended. */
+  onToolCall?: (call: SentToolCall) => (end: ToolCallEnd) => void;
   onDelta: (text: string) => void;
   /** Called on every piece of the answer and after every request a model answered. */
   onModelAnswered?: () => void;
@@ -256,6 +276,13 @@ async function answer(req: LoopRequest, shape: Pick<CallShape, 'searching' | 'we
   const fetchFn = req.fetch ?? defaultFetch;
   let modelRequests = 0;
   let toolCallsRun = 0;
+  let argumentChars = 0;
+  /** Counts a call's arguments, unless they are over what is left for this answer. */
+  const spend = (chars: number): boolean => {
+    if (argumentChars + chars > req.budget.toolArgumentChars) return false;
+    argumentChars += chars;
+    return true;
+  };
   const ask = (conversation: ChatMessage[]) => {
     if (modelRequests >= req.budget.modelRequests) throw new AiError('bad-request', 'the budget of model requests is used up');
     modelRequests++;
@@ -310,7 +337,7 @@ async function answer(req: LoopRequest, shape: Pick<CallShape, 'searching' | 'we
         // Counted before any call goes out (this part runs for every call before the first await).
         const allowed = runs && index < MAX_TOOL_CALLS_PER_ROUND && toolCallsRun < req.budget.toolCalls;
         if (allowed) toolCallsRun++;
-        return { role: 'tool', toolCallId: call.id, content: allowed ? await runTool(call, tools, sessions, fetchFn, req, problems) : TOOL_LIMIT };
+        return { role: 'tool', toolCallId: call.id, content: allowed ? await runTool(call, tools, sessions, fetchFn, req, problems, spend) : TOOL_LIMIT };
       }),
     );
     const asked: ChatMessage = { role: 'assistant', content: result.text, toolCalls: calls };
@@ -332,9 +359,9 @@ function sameHands(req: LoopRequest): void {
 /**
  * Calls one tool the model asked for, and returns what the model gets back: the tool's answer,
  * or a fixed line when the call is refused (a tool that is not on, arguments that are not
- * what the tool takes: `limitArguments`) or fails. Only her "עצירה", or the app changing hands, ends the whole answer.
+ * what the tool takes: `limitArguments`, or more than this answer may still send: `spend`) or fails. Only her "עצירה", or the app changing hands, ends the whole answer.
  */
-async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: Map<string, McpSession>, fetchFn: FetchLike, req: LoopRequest, problems: string[]): Promise<string> {
+async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: Map<string, McpSession>, fetchFn: FetchLike, req: LoopRequest, problems: string[], spend: (chars: number) => boolean): Promise<string> {
   // Before anything else: a tool is never called for whoever holds the app now.
   sameHands(req);
   // The model wrote this name: cleaned before the parent area shows it.
@@ -355,6 +382,11 @@ async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: 
     problems.push(`${name}: arguments are not what the tool takes`);
     return TOOL_REFUSED;
   }
+  if (!spend(JSON.stringify(args).length)) {
+    problems.push(`${name}: more text than one answer may send to tools`);
+    return TOOL_LIMIT;
+  }
+  let ended: ((end: ToolCallEnd) => void) | undefined;
   try {
     let session = sessions.get(tool.server);
     if (!session) {
@@ -366,11 +398,15 @@ async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: 
     const beforeCall = () => {
       sameHands(req);
       if (!stillOffered(req, tool)) throw new AiError('bad-request', 'tool was turned off during the answer');
+      ended = req.onToolCall?.({ server: tool.server, name: tool.spec.name, args });
     };
     const answer = await withDeadline(req.signal, req.toolTimeoutMs ?? TOOL_TIMEOUT_MS, (signal) => running.callTool(tool.spec.name, args, signal, beforeCall));
+    ended?.({ outcome: 'answered', result: answer });
     return answer.trim() === '' ? TOOL_EMPTY : answer;
   } catch (err) {
-    if (err instanceof AiError && err.reason === 'cancelled') throw err;
+    const stopped = err instanceof AiError && err.reason === 'cancelled';
+    ended?.({ outcome: stopped ? 'stopped' : 'failed' });
+    if (stopped) throw err;
     problems.push(`${name}: ${err instanceof AiError ? `${err.reason} ${err.revealDetail()}`.trim() : 'failed'}`);
     return TOOL_FAILED;
   }

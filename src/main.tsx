@@ -17,6 +17,7 @@ import { checkPin, hasPin, lockedFor, setPin } from './storage/pin';
 import { clearLastPicks, loadLastPicks, saveLastPicks } from './storage/lastPicks';
 import { loadStarredModels, saveStarredModels } from './storage/starredModels';
 import { forgetSetup, hasSetup, loadApiKey, loadSettings, saveApiKey, saveSettings, textHasSecret } from './storage/settings';
+import { clearToolLog, loadToolLog, logToolCall, logToolCallEnd } from './storage/toolLog';
 import { clearMemory, loadMemory, saveMemory } from './storage/memory';
 import { addNote, withPending } from './core/memory';
 import type { NoteSaved } from './app/useChat';
@@ -91,6 +92,16 @@ function saveNote(audience: 'kid' | 'parent', text: string): NoteSaved {
   return saveMemory(added.notes) ? 'saved' : 'failed';
 }
 
+/** Writes down a tool call as it goes out, then how it ended. A call the phone refuses to write down is named among the tool problems. */
+const recordToolCall: NonNullable<Services['logToolCall']> = (call, parentUse) => {
+  const id = crypto.randomUUID();
+  const orSay = (saved: boolean) => {
+    if (!saved) noteToolProblems([`${call.name}: called, but the phone could not keep the record`]);
+  };
+  orSay(logToolCall({ ...call, id, at: Date.now(), parentUse }));
+  return (end) => orSay(logToolCallEnd(id, end));
+};
+
 /** The real phone and the real provider behind the app (tests give their own). */
 function browserServices(store: ChatStore | null): Services {
   return {
@@ -100,6 +111,7 @@ function browserServices(store: ChatStore | null): Services {
     sendChat,
     checkEnclave: (provider, model, apiKey, signal) => checkEnclave(provider, model, apiKey, { signal }),
     noteToolProblems,
+    logToolCall: recordToolCall,
     noteSendProblem,
     prepareAttachment: (file, smaller) => prepareAttachment(file, encodeImage, smaller),
     generateImage,
@@ -141,6 +153,7 @@ function browserParentServices(store: ChatStore | null): ParentServices {
     listModels: (provider, typedKey) => listModels(provider, typedKey.trim() || loadApiKey(provider)),
     listTools: (url, token) => listTools(url, token),
     recentToolProblems: () => recentToolProblems(),
+    loadToolLog: () => loadToolLog(),
     recentSendProblems: () => recentSendProblems(),
     hasSetup: () => hasSetup(),
     forgetSetup: () => forgetSetup(),
@@ -153,7 +166,10 @@ function browserParentServices(store: ChatStore | null): ParentServices {
     deleteAllChats: async () => {
       // Every memory note first, hers and a parent's, with those waiting for approval: a failure then leaves the chats too, so the message that it failed is true.
       if (!clearMemory()) throw new Error('memory not cleared');
+      if (!clearToolLog()) throw new Error('tool calls not cleared');
       await store?.clear();
+      // Again: an answer still being written may have called a tool while the chats were being deleted.
+      if (!clearToolLog()) throw new Error('tool calls not cleared');
       // A parent's last picks of model go too: nothing of the chats that were is left to start a new one with.
       clearLastPicks();
     },

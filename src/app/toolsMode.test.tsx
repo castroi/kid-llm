@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { AiError } from '../../packages/llm-providers/src/providers';
@@ -40,6 +40,7 @@ const WITH_TOOLS: ChatAnswer = {
 function openApp(settings: Settings = SETTINGS, answer: ChatAnswer = WITH_TOOLS) {
   const requests: ChatRequest[] = [];
   const problems: string[][] = [];
+  const logged: unknown[] = [];
   const store = memoryStore();
   let id = 0;
   const services: Services = {
@@ -48,10 +49,15 @@ function openApp(settings: Settings = SETTINGS, answer: ChatAnswer = WITH_TOOLS)
     loadApiKey: () => 'sk-test',
     sendChat: async (request) => {
       requests.push(request);
+      request.onToolCall?.({ server: SERVER, name: 'geocode', args: { query: 'השמונה' } })({ outcome: 'answered', result: 'חיפה' });
       request.onDelta(answer.text);
       return answer;
     },
     noteToolProblems: (list) => problems.push([...list]),
+    logToolCall: (call, parentUse) => {
+      logged.push([call.name, parentUse]);
+      return (end) => logged.push(end.outcome);
+    },
     prepareAttachment: () => Promise.reject(new Error('no files in this test')),
     generateImage: () => Promise.reject(new Error('no drawing in this test')),
     sentToday: () => 0,
@@ -61,7 +67,7 @@ function openApp(settings: Settings = SETTINGS, answer: ChatAnswer = WITH_TOOLS)
     copyText: async () => undefined,
   };
   render(<App services={services} parent={fakeParent().parent} />);
-  return { requests, problems, store };
+  return { requests, problems, store, logged };
 }
 
 const pick = (name: RegExp) => userEvent.click(within(screen.getByRole('group', { name: 'מצב' })).getByRole('button', { name }));
@@ -102,6 +108,27 @@ describe('the tools mode', () => {
     await waitFor(() => expect(requests).toHaveLength(2));
     expect(requests[1].messages.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'assistant', 'user']);
     expect(requests[1].messages[2]).toEqual({ role: 'tool', toolCallId: 'c1', content: 'תחנת רכבת חיפה מרכז השמונה' });
+  });
+
+  it("writes down each call with whose use it was, but none of an incognito chat's", async () => {
+    const hers = openApp();
+    await pick(/כלים/);
+    await say('איך מגיעים?');
+    expect(hers.logged).toEqual([['geocode', false], 'answered']);
+    cleanup();
+
+    const parents = openApp({ ...SETTINGS, parentUse: true });
+    await pick(/כלים/);
+    await say('איך מגיעים?');
+    expect(parents.logged).toEqual([['geocode', true], 'answered']);
+    cleanup();
+
+    const incognito = openApp({ ...SETTINGS, parentUse: true });
+    await userEvent.click(screen.getByRole('button', { name: 'שיחה בסתר' }));
+    await pick(/כלים/);
+    await say('איך מגיעים?');
+    expect(incognito.requests).toHaveLength(1);
+    expect(incognito.logged).toEqual([]);
   });
 
   it('never offers tools in another mode', async () => {
