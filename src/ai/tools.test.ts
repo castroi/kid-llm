@@ -199,6 +199,30 @@ describe('limitArguments', () => {
     expect(limitArguments({ place: 'x', days: null }, typed)).toEqual({ place: 'x' });
   });
 
+  it('reads the choices of anyOf, and an empty text for what takes none as not given', () => {
+    const either = {
+      type: 'object',
+      properties: {
+        days: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
+        stops: { oneOf: [{ type: 'array', items: { type: 'string' } }, { type: 'null' }] },
+        lang: { enum: ['he', 'en'] },
+        kind: { const: 'bus' },
+        code: { type: ['integer', 'string'] },
+      },
+      required: ['somewhere else'],
+    };
+    const right = { days: 3, stops: ['a'], lang: 'he', kind: 'bus' };
+    expect(limitArguments(right, either)).toEqual(right);
+    expect(limitArguments({ days: '3', stops: null, code: 1.5 }, either)).toEqual({ days: 3, stops: null, code: '1.5' });
+    expect(limitArguments({ days: '', lang: '', kind: null }, either)).toEqual({});
+    // A choice that takes the value as written wins over one that would turn it into another type.
+    const ids = { type: 'object', properties: { ids: { anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'array', items: { type: 'integer' } }] }, open: { anyOf: [{ type: 'string' }, { type: 'null' }] } } };
+    expect(limitArguments({ ids: [1, 2], open: null }, ids)).toEqual({ ids: [1, 2], open: null });
+    for (const bad of [{ days: 'the whole chat' }, { days: ['a', 'b'] }, { stops: 'text' }, { stops: [1, true] }, { lang: 'fr' }, { lang: ['he', 'free text'] }, { kind: 'text' }, { kind: ['bus'] }]) {
+      expect(limitArguments(bad, either), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
   it('refuses a wrong type, a value outside the choices, and a missing required one', () => {
     for (const bad of [
       {},
@@ -208,7 +232,7 @@ describe('limitArguments', () => {
       { place: 'x', lang: 'fr' },
       { place: 'x', days: 1.5 },
       { place: 'x', days: 'the whole chat' },
-      { place: 'x', far: '' },
+      { place: '', days: 'x' },
       { place: 'x', late: 1 },
       { place: 'x', lines: 7 },
       { place: 'x', lines: [null] },
