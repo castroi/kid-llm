@@ -18,7 +18,7 @@ export interface ToolServer {
   url: string;
   /** Sent only to this server. Absent = none. Never in a chat or a backup. */
   token?: string;
-  /** As the server listed them when the parent last pressed "load tools", cleaned. */
+  /** As the server listed them when the parent last saved them, cleaned: what the parent approved. */
   tools: ToolSpec[];
   /** The names of the tools the parent turned on; a new tool starts off. */
   on: string[];

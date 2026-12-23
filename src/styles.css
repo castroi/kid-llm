@@ -1889,6 +1889,31 @@ textarea.input {
   font-size: 17px;
 }
 
+.tool-change {
+  margin: 0 0 12px;
+}
+
+.tool-change dl {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.tool-change dl > div {
+  margin-bottom: 12px;
+}
+
+.tool-change dt {
+  text-align: left;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tool-change dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .server-notes {
   margin: 0;
   padding-inline-start: 20px;

@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { AiError } from '@castroi/llm-providers';
+import { AiError, type ToolSpec } from '@castroi/llm-providers';
 import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, toolServerUrl } from '@castroi/llm-providers';
 import { TOOLS_DOMAIN } from '../ai/toolsDomain';
 import type { ParentServices } from '../app/parentServices';
 import { parentMessage } from '../core/parentMessages';
+import { sameTool, toolChanges } from '../core/toolChanges';
 import { isKidServer, type ToolAudience, type ToolServer } from '../storage/settings';
 
-/** Loading one server's tools: on its way, done, or not loaded (with the reason, for this screen only). */
-type Status = { state: 'loading' } | { state: 'ok'; count: number } | { state: 'failed'; text: string; detail: string };
+/**
+ * Loading one server's tools: on its way, done, or not loaded (with the reason, for this screen
+ * only). `checking`: the check made as the area opens, not a load the parent asked for.
+ */
+type Status = { state: 'loading'; checking: boolean } | { state: 'ok'; count: number; same: boolean } | { state: 'failed'; checking: boolean; text: string; detail: string };
 
 export interface ToolsCardProps {
   parent: ParentServices;
@@ -15,6 +19,46 @@ export interface ToolsCardProps {
   servers: readonly ToolServer[];
   /** Changes the servers; given a function, since tools arrive after other changes may have been made. */
   onChange: (update: (servers: ToolServer[]) => ToolServer[]) => void;
+  /** Tools that were on were turned off, since their server changed them; `saved` = also in the saved settings. */
+  onTurnedOff: (names: readonly string[], saved: boolean) => void;
+}
+
+/** The tools of a server that are on and that `tools` still lists exactly as the server's own list has them. */
+function stillApproved(server: ToolServer, tools: readonly ToolSpec[]): string[] {
+  return server.on.filter((name) => {
+    const before = server.tools.find((tool) => tool.name === name);
+    const now = tools.find((tool) => tool.name === name);
+    return before !== undefined && now !== undefined && sameTool(before, now);
+  });
+}
+
+/** What changed in one tool since the parent approved it: each field, before and now. */
+function ToolChange({ id, before, now }: { id: string; before: ToolSpec; now: ToolSpec }) {
+  return (
+    <div className="tool-change">
+      <p className="hint warning" id={id}>
+        הכלי <bdi dir="ltr">{now.name}</bdi> השתנה בשרת, ולכן הוא כובה. כדאי לקרוא מה השתנה לפני שמפעילים אותו שוב: כל הטקסט הזה נשלח למודל.
+      </p>
+      <details className="more">
+        <summary>
+          מה השתנה ב-<bdi dir="ltr">{now.name}</bdi>
+        </summary>
+        <dl>
+          {toolChanges(before, now).map((field) => (
+            <div key={field.path}>
+              <dt dir="ltr">{field.path}</dt>
+              <dd>
+                לפני: <bdi>{field.before ?? '(לא היה)'}</bdi>
+              </dd>
+              <dd>
+                עכשיו: <bdi>{field.now ?? '(הוסר)'}</bdi>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </details>
+    </div>
+  );
 }
 
 /** A token as a header can carry it: printable Latin letters, digits and signs, no spaces. */
@@ -23,13 +67,17 @@ const TOKEN = /^[\x21-\x7e]+$/;
 /**
  * The tool servers of the tools mode (packages/llm-providers/src/tools.ts): add one by its address on the tools
  * domain, load its tools, turn each on or off. A new tool starts off. What a server says is
- * shown as plain text; its error text only here, never saved.
+ * shown as plain text; its error text only here, never saved. Each server is asked for its tools
+ * as the area opens too: a tool that is no longer what the parent approved is turned off at once,
+ * and what changed is shown.
  */
-export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
+export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardProps) {
   const [address, setAddress] = useState('');
   const [token, setToken] = useState('');
   const [problem, setProblem] = useState('');
   const [status, setStatus] = useState<Record<string, Status>>({});
+  // Each tool as it was before the first load since the area opened, by server: what a change is shown against.
+  const [approved, setApproved] = useState<Record<string, readonly ToolSpec[]>>({});
   // Read once as the area opens: kept in memory only, so they are gone once the app was closed.
   const [problems] = useState(() => parent.recentToolProblems());
   // The server whose "שלה" was chosen, while the card asks first; the mark changes only on "yes".
@@ -41,18 +89,65 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
     if (asking !== null) question.current?.focus();
   }, [asking]);
 
-  const load = async (url: string, serverToken: string) => {
-    setStatus((current) => ({ ...current, [url]: { state: 'loading' } }));
+  // The servers as they are when an answer comes, not as they were when it was asked for.
+  const serversNow = useRef(servers);
+  useEffect(() => {
+    serversNow.current = servers;
+  }, [servers]);
+  const open = useRef(false);
+
+  /**
+   * Turns off, in the saved settings and right away, every tool of this server that is on and is
+   * no longer what was saved: a parent who leaves without "שמירה" must not leave it on. Only `on`
+   * is written, so the saved definition stays the one the parent approved, and the change is shown
+   * again next time. False when the phone refused to save.
+   */
+  const turnOffSaved = (url: string, tools: readonly ToolSpec[]): boolean => {
+    const saved = parent.loadSettings();
+    const server = (saved.toolServers ?? []).find((entry) => entry.url === url);
+    if (!server) return true;
+    const on = stillApproved(server, tools);
+    if (on.length === server.on.length) return true;
+    return parent.saveSettings({ ...saved, toolServers: (saved.toolServers ?? []).map((entry) => (entry.url === url ? { ...entry, on } : entry)) });
+  };
+
+  const load = async (url: string, serverToken: string, checking = false) => {
+    setStatus((current) => ({ ...current, [url]: { state: 'loading', checking } }));
     try {
       const tools = await parent.listTools(url, serverToken);
-      // A tool that is gone is off; a new one starts off.
-      onChange((current) => current.map((server) => (server.url === url ? { ...server, tools, on: server.on.filter((name) => tools.some((tool) => tool.name === name)) } : server)));
-      setStatus((current) => ({ ...current, [url]: { state: 'ok', count: tools.length } }));
+      // Closed meanwhile: nothing is turned off with no one to tell; the next opening checks again.
+      if (!open.current) return;
+      const before = serversNow.current.find((server) => server.url === url);
+      const same = before !== undefined && before.tools.length === tools.length && before.tools.every((tool) => tools.some((now) => now.name === tool.name && sameTool(tool, now)));
+      if (before && !same) {
+        setApproved((current) => {
+          const known = current[url] ?? [];
+          return { ...current, [url]: [...known, ...before.tools.filter((tool) => !known.some((one) => one.name === tool.name))] };
+        });
+        // A tool that is gone or changed is off; a new one starts off.
+        onChange((current) => current.map((server) => (server.url === url ? { ...server, tools, on: stillApproved(server, tools) } : server)));
+      }
+      const saved = turnOffSaved(url, tools);
+      const off = before ? before.on.filter((name) => !stillApproved(before, tools).includes(name)) : [];
+      if (off.length > 0) onTurnedOff(off, saved);
+      setStatus((current) => ({ ...current, [url]: { state: 'ok', count: tools.length, same: checking && same } }));
     } catch (err) {
       const failed = err instanceof AiError ? err : new AiError('bad-response');
-      setStatus((current) => ({ ...current, [url]: { state: 'failed', text: parentMessage(failed.reason), detail: failed.revealDetail() } }));
+      setStatus((current) => ({ ...current, [url]: { state: 'failed', checking, text: parentMessage(failed.reason), detail: failed.revealDetail() } }));
     }
   };
+
+  // As the area opens: whether each server still lists the tools the parent approved.
+  const checkAll = useRef(() => {
+    for (const server of servers) if (server.tools.length > 0) void load(server.url, server.token ?? '', true);
+  });
+  useEffect(() => {
+    open.current = true;
+    checkAll.current();
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   const add = () => {
     const url = toolServerUrl(address, TOOLS_DOMAIN);
@@ -108,6 +203,9 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
         <p className="hint">
         במצב "כלים" המודל יכול להפעיל את הכלים שמסומנים כאן, למשל זמני רכבות ואוטובוסים. כל שרת מסומן כשלה או של ההורים: במצב "כלים" שלה, ובשיחות שלה, מופעלים רק כלים משרתים שמסומנים כשלה. מה שהיא שואלת במצב הזה יכול להגיע לשרת כזה: המודל כותב לכלי רק את מה שהכלי צריך (למשל שם של תחנה), עד 200 תווים לכל ערך. השיחות שלה, השם שלה, המפתח של הספק והמיקום של האייפון לא נשלחים לשרת. תשובות הכלים נשמרות
         עם השיחה באייפון הזה ובגיבוי, ונשלחות שוב לספק עם ההודעות הבאות באותה שיחה. מתחת לכל תשובה מופיעים שמות הכלים שהיא השתמשה בהם.
+      </p>
+      <p className="hint">
+        בכל פתיחה של אזור ההורים האפליקציה שואלת כל שרת אילו כלים יש לו (נשלח רק הטוקן שלו). כלי שהתיאור או הפרמטרים שלו השתנו מאז שאושר נכבה מיד, וכאן מופיע מה השתנה. הבדיקה לא יודעת אם השתנה מה שהשרת עושה או עונה.
       </p>
       <p className="hint">
         אפשר להוסיף רק שרתים על <bdi dir="ltr">{TOOLS_DOMAIN}</bdi>: כך מוגדר האתר, ואי אפשר לשנות את זה מהאייפון. הטוקן נשמר רק באייפון הזה, לא בגיבוי, ונשלח רק לשרת שלו. במצב "כלים" אי אפשר לצרף קבצים, ומודל E2EE נקרא בו בלי הצפנה. המצב זמין לה רק עם מודל שהספק מסמן כיודע להפעיל כלים
@@ -199,11 +297,11 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
               )}
             </div>
             <div className="status" role="status">
-              {loading?.state === 'loading' && <p>טוען את הכלים...</p>}
-              {loading?.state === 'ok' && <p>נמצאו {loading.count} כלים. כלי חדש כבוי עד שמסמנים אותו.</p>}
+              {loading?.state === 'loading' && <p>{loading.checking ? 'בודק אם הכלים השתנו...' : 'טוען את הכלים...'}</p>}
+              {loading?.state === 'ok' && <p>{loading.same ? 'נבדק עכשיו: הכלים לא השתנו.' : `נמצאו ${loading.count} כלים. כלי חדש כבוי עד שמסמנים אותו.`}</p>}
               {loading?.state === 'failed' && (
                 <>
-                  <p>הכלים לא נטענו: {loading.text}</p>
+                  <p>{loading.checking ? 'לא היה אפשר לבדוק אם הכלים השתנו' : 'הכלים לא נטענו'}: {loading.text}</p>
                   {loading.detail && (
                     <p className="detail" dir="auto">
                       {loading.detail}
@@ -213,20 +311,33 @@ export function ToolsCard({ parent, servers, onChange }: ToolsCardProps) {
               )}
             </div>
             {server.tools.length === 0 && loading?.state !== 'loading' && <p className="hint">עוד לא נטענו כלים מהשרת הזה.</p>}
-            {server.tools.map((tool) => (
-              <label className="check" key={tool.name}>
-                <input type="checkbox" checked={server.on.includes(tool.name)} onChange={(event) => toggle(server.url, tool.name, event.target.checked)} />
-                <span>
-                  <bdi dir="ltr">{tool.name}</bdi>
-                  {tool.description && (
-                    <>
-                      {': '}
-                      <span dir="auto">{tool.description}</span>
-                    </>
-                  )}
-                </span>
-              </label>
-            ))}
+            {server.tools.map((tool, toolIndex) => {
+              const before = approved[server.url]?.find((one) => one.name === tool.name);
+              const changed = before !== undefined && !sameTool(before, tool);
+              const changeId = `${ids}-change-${toolIndex}`;
+              return (
+                <div key={tool.name}>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={server.on.includes(tool.name)}
+                      aria-describedby={changed ? changeId : undefined}
+                      onChange={(event) => toggle(server.url, tool.name, event.target.checked)}
+                    />
+                    <span>
+                      <bdi dir="ltr">{tool.name}</bdi>
+                      {tool.description && (
+                        <>
+                          {': '}
+                          <span dir="auto">{tool.description}</span>
+                        </>
+                      )}
+                    </span>
+                  </label>
+                  {changed && <ToolChange id={changeId} before={before} now={tool} />}
+                </div>
+              );
+            })}
           </div>
         );
       })}

@@ -459,6 +459,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     });
     setSaveStatus('');
   };
+  /** Said by "שמירה", which is always on the screen: the tools card may be far from what the parent came for. */
+  const toolsTurnedOff = (names: readonly string[], saved: boolean) =>
+    setSaveStatus(`כלים שהשתנו בשרת כובו: ${names.join(', ')}. הפרטים בכרטיס "כלים".${saved ? '' : ' הכיבוי עוד לא נשמר: צריך ללחוץ "שמירה".'}`);
   const changeSkills = (update: (skills: Skill[]) => Skill[]) => {
     setDraft((current) => {
       const skills = update(current.skills ?? []);
@@ -853,7 +856,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
           </details>
         </section>
 
-        <ToolsCard parent={parent} servers={draft.toolServers ?? []} onChange={changeServers} />
+        <ToolsCard parent={parent} servers={draft.toolServers ?? []} onChange={changeServers} onTurnedOff={toolsTurnedOff} />
 
         <section className="card">
           <h2 className="card-title">הנחיות והגבלות</h2>
