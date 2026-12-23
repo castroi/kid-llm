@@ -1081,6 +1081,8 @@ input.visually-hidden {
   flex-direction: column;
   gap: 16px;
   padding: 8px 16px 24px;
+  /* A tool's name or a server's address has no spaces: it breaks anywhere rather than push the page sideways. */
+  overflow-wrap: anywhere;
 }
 
 .text-button {
@@ -1428,6 +1430,11 @@ textarea.input {
 
 .confirm p {
   margin: 0;
+}
+
+/* The question's buttons come into view with it, above the save bar. */
+.parent-body .confirm p[tabindex='-1'] {
+  scroll-margin-bottom: 80px;
 }
 
 /* The list of chats: slides in from the side the text starts on (the right, in Hebrew). */
@@ -1872,6 +1879,18 @@ textarea.input {
 .skill-chip-note {
   display: block;
   color: var(--muted);
+}
+
+/* One server in the tools card, set apart from what is above it. */
+.tool-server {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.tool-server-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
 }
 
 /* Whose a tool server is: two choices in the server's part of the tools card. */

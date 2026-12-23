@@ -306,6 +306,26 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
   const firstHeading = useRef<HTMLHeadingElement>(null);
   const connectionHeading = useRef<HTMLHeadingElement>(null);
   const limitField = useRef<HTMLInputElement>(null);
+  // A tool server typed in its card and not added: "שמירה" would leave it out.
+  const [serverTyped, setServerTyped] = useState(false);
+  const onServerTyped = useCallback((typed: boolean) => {
+    setServerTyped(typed);
+    // What "שמירה" said was about the fields as they were.
+    setSaveStatus('');
+  }, []);
+  // The question open in each card, by its id, if any.
+  const [toolsQuestion, setToolsQuestion] = useState<string | null>(null);
+  const [skillsQuestion, setSkillsQuestion] = useState<string | null>(null);
+  const onToolsQuestion = useCallback((id: string | null) => {
+    setToolsQuestion(id);
+    setSaveStatus('');
+  }, []);
+  const onSkillsQuestion = useCallback((id: string | null) => {
+    setSkillsQuestion(id);
+    setSaveStatus('');
+  }, []);
+  // The skills "שמירה" refused, for the skills card to mark what they miss.
+  const [refusedSkills, setRefusedSkills] = useState<readonly string[]>([]);
   const changeCodeButton = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const deleteQuestion = useRef<HTMLParagraphElement>(null);
@@ -336,7 +356,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
   const listRequest = useRef(0);
 
   const provider: AiProviderId = draft.provider;
-  const dirty = keyText.trim() !== '' || snapshot(draft, limitText) !== savedSnapshot;
+  const dirty = keyText.trim() !== '' || serverTyped || snapshot(draft, limitText) !== savedSnapshot;
   useEffect(() => {
     onUnsaved(dirty);
   }, [dirty, onUnsaved]);
@@ -505,6 +525,12 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
 
   const save = (event: FormEvent) => {
     event.preventDefault();
+    // Saying "saved" while a card still asks would read as a yes to its question.
+    const openQuestion = toolsQuestion ?? skillsQuestion;
+    if (openQuestion !== null) {
+      document.getElementById(openQuestion)?.focus();
+      return setSaveStatus('לא נשמר: צריך קודם לענות על השאלה הפתוחה.');
+    }
     const typedLimit = limitText.trim();
     const limit = typedLimit === '' ? null : Number(typedLimit);
     if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > MAX_DAILY_LIMIT)) {
@@ -514,7 +540,18 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     }
     setLimitError('');
     // A skill with no name or no instructions would not be saved: nothing is saved until it has both.
-    if ((draft.skills ?? []).some((skill) => skill.name.trim() === '' || skill.body.trim() === '')) return setSaveStatus('לא נשמר: לכל מיומנות צריך שם והנחיות.');
+    const incomplete = (draft.skills ?? []).filter((skill) => skill.name.trim() === '' || skill.body.trim() === '');
+    setRefusedSkills(incomplete.map((skill) => skill.id));
+    if (incomplete.length > 0) {
+      const [first] = incomplete;
+      document.getElementById(`skill-${first.name.trim() === '' ? 'name' : 'body'}-${first.id}`)?.focus();
+      return setSaveStatus('לא נשמר: לכל מיומנות צריך שם והנחיות.');
+    }
+    // Saying "saved" with a typed server left out would be wrong: the parent adds it or clears it first.
+    if (serverTyped) {
+      document.getElementById('tool-server')?.focus();
+      return setSaveStatus('לא נשמר: הוקלד שרת כלים שלא נוסף. צריך ללחוץ "הוספת השרת וטעינת הכלים", או לנקות את הכתובת והטוקן.');
+    }
     // Which chosen models are uncensored is saved with them: the chat screen has no list to ask.
     const chosen = [...Object.values(draft.models), draft.fileModel ?? ''].map((model) => model.trim());
     const marks = [...new Set(chosen.filter(uncensored))];
@@ -870,7 +907,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
           </details>
         </section>
 
-        <ToolsCard parent={parent} servers={draft.toolServers ?? []} onChange={changeServers} onTurnedOff={toolsTurnedOff} />
+        <ToolsCard parent={parent} servers={draft.toolServers ?? []} onChange={changeServers} onTurnedOff={toolsTurnedOff} onTyped={onServerTyped} onQuestion={onToolsQuestion} />
 
         <section className="card">
           <h2 className="card-title">הנחיות והגבלות</h2>
@@ -1000,7 +1037,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
           </div>
         </section>
 
-        <SkillsCard skills={draft.skills ?? []} servers={draft.toolServers ?? []} onChange={changeSkills} />
+        <SkillsCard skills={draft.skills ?? []} servers={draft.toolServers ?? []} refused={refusedSkills} onQuestion={onSkillsQuestion} onChange={changeSkills} />
 
         <MemorySettings draft={draft} change={change} />
 

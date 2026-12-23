@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AiError, type ToolSpec } from '@castroi/llm-providers';
 import { MAX_ARGUMENT_TEXT_CHARS, MAX_TOKEN_CHARS, MAX_TOOL_ARGUMENTS_PER_ANSWER, MAX_TOOL_SERVERS, toolServerUrl } from '@castroi/llm-providers';
 import { TOOLS_DOMAIN } from '../ai/toolsDomain';
@@ -21,6 +21,10 @@ export interface ToolsCardProps {
   onChange: (update: (servers: ToolServer[]) => ToolServer[], byCheck?: boolean) => void;
   /** Tools that were on were turned off, since their server changed or removed them; `saved` = also in the saved settings. */
   onTurnedOff: (url: string, names: readonly string[], saved: boolean) => void;
+  /** Told whether a server is typed here and not added yet, each time that changes: "שמירה" would leave it out. */
+  onTyped: (typed: boolean) => void;
+  /** Told the id of the question open here, or null: until it is answered, "שמירה" would save without what it asks. */
+  onQuestion: (id: string | null) => void;
 }
 
 /** What changed in one tool since the parent approved it: each field, before and now. */
@@ -62,7 +66,7 @@ const TOKEN = /^[\x21-\x7e]+$/;
  * as the area opens too: a tool that is no longer what the parent approved is turned off at once,
  * and what changed is shown.
  */
-export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardProps) {
+export function ToolsCard({ parent, servers, onChange, onTurnedOff, onTyped, onQuestion }: ToolsCardProps) {
   const [address, setAddress] = useState('');
   const [token, setToken] = useState('');
   const [problem, setProblem] = useState('');
@@ -72,14 +76,25 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
   const [gone, setGone] = useState<Record<string, readonly string[]>>({});
   // Read once as the area opens: kept in memory only, so they are gone once the app was closed.
   const [problems] = useState(() => parent.recentToolProblems());
-  // The server whose "שלה" was chosen, while the card asks first; the mark changes only on "yes".
-  const [asking, setAsking] = useState<string | null>(null);
+  // What the card asks about a server before doing it: marking it hers, or removing it. One question at a time.
+  const [asking, setAsking] = useState<{ url: string; about: 'kid' | 'remove' } | null>(null);
   const question = useRef<HTMLParagraphElement>(null);
-  // Where focus goes after the question: the "שלה" choice of that server.
+  // Where focus goes after the question: what asked it, or the card's heading once the server is gone.
   const kidChoice = useRef<Record<string, HTMLInputElement | null>>({});
+  const removeButton = useRef<Record<string, HTMLButtonElement | null>>({});
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (asking !== null) question.current?.focus();
   }, [asking]);
+  const typed = address.trim() !== '' || token.trim() !== '';
+  useEffect(() => {
+    onTyped(typed);
+  }, [typed, onTyped]);
+  const askingIndex = servers.findIndex((server) => server.url === asking?.url);
+  const questionId = askingIndex === -1 ? null : `tool-server-${askingIndex}-question`;
+  useEffect(() => {
+    onQuestion(questionId);
+  }, [questionId, onQuestion]);
 
   // The servers as they are when an answer comes, not as they were when it was asked for.
   const serversNow = useRef(servers);
@@ -151,14 +166,20 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
     if (!url) return setProblem(`הכתובת צריכה להתחיל ב-https:// ולהיות על ${TOOLS_DOMAIN}, למשל https://transit.${TOOLS_DOMAIN}/mcp`);
     if (servers.some((server) => server.url === url)) return setProblem('השרת הזה כבר ברשימה.');
     if (servers.length >= MAX_TOOL_SERVERS) return setProblem(`אפשר להוסיף עד ${MAX_TOOL_SERVERS} שרתים.`);
-    const typed = token.trim();
-    if (typed !== '' && (typed.length > MAX_TOKEN_CHARS || !TOKEN.test(typed))) return setProblem('הטוקן יכול להכיל רק אותיות לטיניות, ספרות וסימנים, בלי רווחים.');
+    const serverToken = token.trim();
+    if (serverToken !== '' && (serverToken.length > MAX_TOKEN_CHARS || !TOKEN.test(serverToken))) return setProblem('הטוקן יכול להכיל רק אותיות לטיניות, ספרות וסימנים, בלי רווחים.');
     // A new server starts as a parent's own: only what the parent marks hers ever reaches her.
-    onChange((current) => [...current, { url, ...(typed ? { token: typed } : {}), tools: [], on: [], audience: 'parent' }]);
+    onChange((current) => [...current, { url, ...(serverToken ? { token: serverToken } : {}), tools: [], on: [], audience: 'parent' }]);
     setAddress('');
     setToken('');
     setProblem('');
-    void load(url, typed);
+    void load(url, serverToken);
+  };
+  // Enter adds the server: left to the form, it would save the settings without it.
+  const addOnEnter = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    add();
   };
 
   /**
@@ -179,36 +200,45 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
   };
 
   const remove = (url: string) => {
-    if (asking === url) setAsking(null);
     onChange((current) => current.filter((server) => server.url !== url));
+    heading.current?.focus();
   };
 
   const mark = (url: string, audience: ToolAudience) => onChange((current) => current.map((server) => (server.url === url ? { ...server, audience } : server)));
 
+  /** Asked again while the same question is open: focus goes back to it. */
+  const ask = (url: string, about: 'kid' | 'remove') => {
+    if (asking?.url === url && asking.about === about) question.current?.focus();
+    else setAsking({ url, about });
+  };
+
   // Marking a server hers is asked first; marking it a parent's own is not.
   const choose = (url: string, audience: ToolAudience) => {
-    if (audience === 'kid') {
-      // Asked again while the question is open: focus goes back to it.
-      if (asking === url) question.current?.focus();
-      return setAsking(url);
-    }
+    if (audience === 'kid') return ask(url, 'kid');
     setAsking(null);
     mark(url, 'parent');
   };
 
-  const answer = (url: string, yes: boolean) => {
-    if (yes) mark(url, 'kid');
+  const answer = (url: string, about: 'kid' | 'remove', yes: boolean) => {
     setAsking(null);
+    if (about === 'remove') {
+      if (yes) remove(url);
+      else removeButton.current[url]?.focus();
+      return;
+    }
+    if (yes) mark(url, 'kid');
     kidChoice.current[url]?.focus();
   };
 
   const unmarked = servers.some((server) => server.audience === undefined);
   // A question for a server that is no longer in the list goes with it.
-  if (asking !== null && !servers.some((server) => server.url === asking)) setAsking(null);
+  if (asking !== null && !servers.some((server) => server.url === asking.url)) setAsking(null);
 
   return (
     <section className="card">
-      <h2 className="card-title">כלים (מצב "כלים")</h2>
+      <h2 ref={heading} className="card-title" tabIndex={-1}>
+        כלים (מצב "כלים")
+      </h2>
       <details className="more">
         <summary>איך הכלים עובדים, ומה נשלח לשרת</summary>
         <p className="hint">
@@ -232,20 +262,51 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
         const loading = status[server.url];
         const hers = isKidServer(server);
         const ids = `tool-server-${index}`;
+        const about = asking?.url === server.url ? asking.about : null;
         return (
-          <div className="field" key={server.url}>
-            <p>
+          <div className="field tool-server" key={server.url}>
+            <h3 className="tool-server-title">
               <bdi dir="ltr">{server.url}</bdi>
               {server.token ? ' · עם טוקן' : ''}
-            </p>
+            </h3>
             <div className="button-row">
-              <button type="button" className="button" disabled={loading?.state === 'loading'} onClick={() => void load(server.url, server.token ?? '')}>
+              <button type="button" className="button" aria-label={`טעינת הכלים ${server.url}`} disabled={loading?.state === 'loading'} onClick={() => void load(server.url, server.token ?? '')}>
                 טעינת הכלים
               </button>
-              <button type="button" className="button danger" onClick={() => remove(server.url)}>
+              <button
+                ref={(element) => {
+                  removeButton.current[server.url] = element;
+                }}
+                type="button"
+                className="button danger"
+                aria-label={`הסרת השרת ${server.url}`}
+                onClick={() => ask(server.url, 'remove')}
+              >
                 הסרת השרת
               </button>
             </div>
+            {about === 'remove' && (
+              <div
+                className="confirm"
+                role="group"
+                aria-labelledby={`${ids}-question`}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') answer(server.url, 'remove', false);
+                }}
+              >
+                <p ref={question} id={`${ids}-question`} tabIndex={-1}>
+                  להסיר את השרת <bdi dir="ltr">{server.url}</bdi>? אחרי אישור כאן ולחיצה על "שמירה" {server.token ? 'יימחקו הטוקן שלו וסימון הכלים' : 'יימחק סימון הכלים שלו'}.
+                </p>
+                <div className="button-row">
+                  <button type="button" className="button danger" onClick={() => answer(server.url, 'remove', true)}>
+                    כן, להסיר
+                  </button>
+                  <button type="button" className="button" onClick={() => answer(server.url, 'remove', false)}>
+                    ביטול
+                  </button>
+                </div>
+              </div>
+            )}
             <fieldset className="server-mark" aria-describedby={`${ids}-mark-first`}>
               <legend>של מי השרת</legend>
               <label className="check">
@@ -265,23 +326,23 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
                 <span>של ההורים</span>
               </label>
             </fieldset>
-            {asking === server.url && (
+            {about === 'kid' && (
               <div
                 className="confirm"
                 role="group"
                 aria-labelledby={`${ids}-question`}
                 onKeyDown={(event) => {
-                  if (event.key === 'Escape') answer(server.url, false);
+                  if (event.key === 'Escape') answer(server.url, 'kid', false);
                 }}
               >
                 <p ref={question} id={`${ids}-question`} tabIndex={-1}>
                   מה שהיא כותבת בשיחה שמשתמשת בכלים, גם בהודעות קודמות, יכול להגיע לשרת הזה. לסמן אותו כשלה?
                 </p>
                 <div className="button-row">
-                  <button type="button" className="button" onClick={() => answer(server.url, true)}>
+                  <button type="button" className="button" onClick={() => answer(server.url, 'kid', true)}>
                     לסמן כשלה
                   </button>
-                  <button type="button" className="button" onClick={() => answer(server.url, false)}>
+                  <button type="button" className="button" onClick={() => answer(server.url, 'kid', false)}>
                     ביטול
                   </button>
                 </div>
@@ -376,7 +437,7 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
         );
       })}
 
-      <div className="field">
+      <div className={servers.length > 0 ? 'field tool-server' : 'field'}>
         <label htmlFor="tool-server">כתובת של שרת כלים (MCP)</label>
         <input
           id="tool-server"
@@ -390,7 +451,11 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
           dir="ltr"
           placeholder={`https://transit.${TOOLS_DOMAIN}/mcp`}
           value={address}
-          onChange={(event) => setAddress(event.target.value)}
+          onChange={(event) => {
+            setAddress(event.target.value);
+            setProblem('');
+          }}
+          onKeyDown={addOnEnter}
         />
       </div>
       <div className="field">
@@ -406,7 +471,11 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
           dir="ltr"
           maxLength={MAX_TOKEN_CHARS}
           value={token}
-          onChange={(event) => setToken(event.target.value)}
+          onChange={(event) => {
+            setToken(event.target.value);
+            setProblem('');
+          }}
+          onKeyDown={addOnEnter}
         />
       </div>
       <button type="button" className="button" onClick={add}>

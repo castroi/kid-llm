@@ -97,13 +97,14 @@ describe('tool servers in the parent area', () => {
       toolLists: { [SERVER]: [DIRECTIONS] },
       settings: { ...fakeParent().phone.settings, toolServers: [{ url: SERVER, tools: [GEOCODE, DIRECTIONS], on: ['geocode', 'directions'] }] },
     });
-    await userEvent.click(card().getByRole('button', { name: 'טעינת הכלים' }));
+    await userEvent.click(card().getByRole('button', { name: /^טעינת הכלים/ }));
     expect(await card().findByText('נמצאו 1 כלים. כלי חדש כבוי עד שמסמנים אותו.')).toBeInTheDocument();
     expect(card().queryByRole('checkbox', { name: /geocode/ })).toBeNull();
     await save();
     expect(phone.settings.toolServers).toEqual([{ url: SERVER, tools: [DIRECTIONS], on: ['directions'] }]);
 
-    await userEvent.click(card().getByRole('button', { name: 'הסרת השרת' }));
+    await userEvent.click(card().getByRole('button', { name: /^הסרת השרת/ }));
+    await userEvent.click(card().getByRole('button', { name: 'כן, להסיר' }));
     await save();
     expect(phone.settings.toolServers).toBeUndefined();
   });
@@ -139,7 +140,7 @@ describe('tool servers in the parent area', () => {
     expect(phone.settings.toolServers).toEqual([{ url: SERVER, tools: [GEOCODE, DIRECTIONS], on: ['directions'], audience: 'kid' }]);
 
     // Loading again doesn't take the change off the screen, or turn the tool on.
-    await userEvent.click(card().getByRole('button', { name: 'טעינת הכלים' }));
+    await userEvent.click(card().getByRole('button', { name: /^טעינת הכלים/ }));
     expect(await card().findByText(/נמצאו 2 כלים/)).toBeInTheDocument();
     expect(card().getByText(/השתנה בשרת מאז שנשמר, והוא כבוי/)).toBeInTheDocument();
     expect(geocode).not.toBeChecked();
@@ -226,7 +227,7 @@ describe('tool servers in the parent area', () => {
     const { phone, answer } = await openWaiting([{ url: SERVER, tools: [GEOCODE], on: ['geocode'], audience: 'kid' }], lists);
     await answer(SERVER);
     lists[SERVER] = [GEOCODE];
-    await userEvent.click(card().getByRole('button', { name: 'טעינת הכלים' }));
+    await userEvent.click(card().getByRole('button', { name: /^טעינת הכלים/ }));
     await answer(SERVER);
     expect(card().queryByText(/השרת כבר לא מציע/)).toBeNull();
     await userEvent.click(card().getByRole('checkbox', { name: /geocode/ }));
@@ -240,7 +241,7 @@ describe('tool servers in the parent area', () => {
     const phone = await openSettings({ toolLists: lists, settings: saved([{ url: SERVER, tools: [GEOCODE], on: ['geocode'], audience: 'kid' }]) });
     await card().findByText(/והוא כבוי/);
     const geocode = () => card().getByRole('checkbox', { name: /geocode/ });
-    const again = () => userEvent.click(card().getByRole('button', { name: 'טעינת הכלים' }));
+    const again = () => userEvent.click(card().getByRole('button', { name: /^טעינת הכלים/ }));
     await userEvent.click(geocode());
     await save();
     await userEvent.click(geocode());
@@ -259,7 +260,7 @@ describe('tool servers in the parent area', () => {
     await openSettings({ toolLists: lists, settings: saved([{ url: SERVER, tools: [GEOCODE], on: ['geocode'], audience: 'kid' }]) });
     await card().findByText(/השרת כבר לא מציע/);
     lists[SERVER] = [POISONED];
-    await userEvent.click(card().getByRole('button', { name: 'טעינת הכלים' }));
+    await userEvent.click(card().getByRole('button', { name: /^טעינת הכלים/ }));
     expect(await card().findByText(/והוא כבוי/)).toBeInTheDocument();
     expect(card().getByRole('checkbox', { name: /geocode/ })).not.toBeChecked();
   });
@@ -343,10 +344,89 @@ describe('tool servers in the parent area', () => {
     expect(card().queryByText(/יש שרתים שעוד לא סומנו/)).toBeNull();
   });
 
+  it('asks before it removes a server, names the server on its buttons, and keeps focus in the card', async () => {
+    const other = 'https://ims-mcp.foondy.uk/mcp';
+    await openSettings({ settings: { ...fakeParent().phone.settings, toolServers: [SERVER, other].map((url) => ({ url, tools: [], on: [], audience: 'parent' as const })) } });
+    expect(card().getByRole('button', { name: `טעינת הכלים ${other}` })).toBeInTheDocument();
+    const button = card().getByRole('button', { name: `הסרת השרת ${other}` });
+    await userEvent.click(button);
+    expect(card().getByText(/להסיר את השרת/)).toHaveFocus();
+    await userEvent.click(button);
+    expect(card().getByText(/להסיר את השרת/)).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(card().queryByText(/להסיר את השרת/)).toBeNull();
+    expect(button).toHaveFocus();
+    await userEvent.click(button);
+    await userEvent.click(card().getByRole('button', { name: 'ביטול' }));
+    expect(button).toBeInTheDocument();
+    await userEvent.click(button);
+    await userEvent.click(card().getByRole('button', { name: 'כן, להסיר' }));
+    expect(button).not.toBeInTheDocument();
+    expect(card().getByText(SERVER)).toBeInTheDocument();
+    expect(card().getByRole('heading', { name: 'כלים (מצב "כלים")' })).toHaveFocus();
+  });
+
+  it('"שמירה" refuses while a question about a server is open, and saves once it is answered', async () => {
+    const phone = await openSettings({ settings: { ...fakeParent().phone.settings, toolServers: [{ url: SERVER, tools: [], on: [], audience: 'parent' }] } });
+    const refusal = 'לא נשמר: צריך קודם לענות על השאלה הפתוחה.';
+    await userEvent.click(card().getByRole('radio', { name: 'שלה' }));
+    await save();
+    expect(screen.getByText(refusal)).toBeInTheDocument();
+    expect(card().getByText(/לסמן אותו כשלה\?/)).toHaveFocus();
+    await userEvent.click(card().getByRole('button', { name: /^הסרת השרת/ }));
+    await save();
+    expect(screen.getByText(refusal)).toBeInTheDocument();
+    expect(card().getByText(/להסיר את השרת/)).toHaveFocus();
+    expect(phone.settings.toolServers).toHaveLength(1);
+    await userEvent.click(card().getByRole('button', { name: 'כן, להסיר' }));
+    expect(screen.queryByText(refusal)).toBeNull();
+    await save();
+    expect(screen.getByText('נשמר.')).toBeInTheDocument();
+    expect(phone.settings.toolServers).toBeUndefined();
+  });
+
+  it('forgets why an address was refused once the field changes', async () => {
+    await openSettings();
+    await addServer('not an address');
+    expect(card().getByText(/הכתובת צריכה להתחיל/)).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText('כתובת של שרת כלים (MCP)'));
+    expect(card().queryByText(/הכתובת צריכה להתחיל/)).toBeNull();
+  });
+
+  it('Enter in the address or the token adds the server, and saves nothing', async () => {
+    const phone = await openSettings({ toolLists: { [SERVER]: [GEOCODE] } });
+    await userEvent.type(screen.getByLabelText('כתובת של שרת כלים (MCP)'), SERVER);
+    await userEvent.type(screen.getByLabelText('טוקן לשרת (לא חובה)'), 'tok-123{Enter}');
+    expect(await card().findByRole('checkbox', { name: /geocode/ })).toBeInTheDocument();
+    expect(phone.toolsAskedWith).toEqual([{ url: SERVER, token: 'tok-123' }]);
+    expect(phone.settings.toolServers).toBeUndefined();
+    expect(screen.queryByText('נשמר.')).toBeNull();
+  });
+
+  it('"שמירה" refuses while a server is typed and not added, instead of saying it was saved', async () => {
+    const phone = await openSettings({ toolLists: { [SERVER]: [GEOCODE] } });
+    const address = screen.getByLabelText('כתובת של שרת כלים (MCP)');
+    await userEvent.type(address, SERVER);
+    expect(screen.getByText('יש שינויים שלא נשמרו.')).toBeInTheDocument();
+    await save();
+    expect(screen.getByText(/לא נשמר: הוקלד שרת כלים שלא נוסף/)).toBeInTheDocument();
+    expect(address).toHaveFocus();
+    expect(phone.settings.toolServers).toBeUndefined();
+    // Cleared: nothing is waiting, and the refusal goes.
+    await userEvent.clear(address);
+    expect(screen.queryByText(/לא נשמר: הוקלד/)).toBeNull();
+    expect(screen.queryByText('יש שינויים שלא נשמרו.')).toBeNull();
+    await addServer(SERVER);
+    await card().findByRole('checkbox', { name: /geocode/ });
+    await save();
+    expect(phone.settings.toolServers?.[0].url).toBe(SERVER);
+  });
+
   it('a removed server takes its open question with it', async () => {
     await openSettings({ settings: { ...fakeParent().phone.settings, toolServers: [{ url: SERVER, tools: [GEOCODE], on: [], audience: 'parent' }] } });
     await userEvent.click(card().getByRole('radio', { name: 'שלה' }));
-    await userEvent.click(card().getByRole('button', { name: 'הסרת השרת' }));
+    await userEvent.click(card().getByRole('button', { name: /^הסרת השרת/ }));
+    await userEvent.click(card().getByRole('button', { name: 'כן, להסיר' }));
     expect(card().queryByText(/לסמן אותו כשלה\?/)).toBeNull();
   });
 
