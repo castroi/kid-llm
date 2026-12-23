@@ -366,6 +366,33 @@ describe('tool servers in the parent area', () => {
     expect(card().getByRole('heading', { name: 'כלים (מצב "כלים")' })).toHaveFocus();
   });
 
+  it('"שמירה" refuses while a question about a server is open, and saves once it is answered', async () => {
+    const phone = await openSettings({ settings: { ...fakeParent().phone.settings, toolServers: [{ url: SERVER, tools: [], on: [], audience: 'parent' }] } });
+    const refusal = 'לא נשמר: צריך קודם לענות על השאלה הפתוחה.';
+    await userEvent.click(card().getByRole('radio', { name: 'שלה' }));
+    await save();
+    expect(screen.getByText(refusal)).toBeInTheDocument();
+    expect(card().getByText(/לסמן אותו כשלה\?/)).toHaveFocus();
+    await userEvent.click(card().getByRole('button', { name: /^הסרת השרת/ }));
+    await save();
+    expect(screen.getByText(refusal)).toBeInTheDocument();
+    expect(card().getByText(/להסיר את השרת/)).toHaveFocus();
+    expect(phone.settings.toolServers).toHaveLength(1);
+    await userEvent.click(card().getByRole('button', { name: 'כן, להסיר' }));
+    expect(screen.queryByText(refusal)).toBeNull();
+    await save();
+    expect(screen.getByText('נשמר.')).toBeInTheDocument();
+    expect(phone.settings.toolServers).toBeUndefined();
+  });
+
+  it('forgets why an address was refused once the field changes', async () => {
+    await openSettings();
+    await addServer('not an address');
+    expect(card().getByText(/הכתובת צריכה להתחיל/)).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText('כתובת של שרת כלים (MCP)'));
+    expect(card().queryByText(/הכתובת צריכה להתחיל/)).toBeNull();
+  });
+
   it('Enter in the address or the token adds the server, and saves nothing', async () => {
     const phone = await openSettings({ toolLists: { [SERVER]: [GEOCODE] } });
     await userEvent.type(screen.getByLabelText('כתובת של שרת כלים (MCP)'), SERVER);

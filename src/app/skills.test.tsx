@@ -396,6 +396,11 @@ describe('the skills card in the parent area', () => {
     const phone = await openArea({ ...DEFAULT_SETTINGS, models: { ...DEFAULT_SETTINGS.models }, skills: [TRIP] });
     expect(screen.getByLabelText('שם')).toHaveValue('Trip planner');
     await user.click(screen.getByRole('button', { name: 'מחיקת המיומנות 1' }));
+    // "שמירה" doesn't answer the question: it refuses and goes back to it.
+    await user.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(screen.getByText('לא נשמר: צריך קודם לענות על השאלה הפתוחה.')).toBeInTheDocument();
+    expect(screen.getByText(/למחוק את מיומנות 1/)).toHaveFocus();
+    expect(phone.settings.skills).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'כן, למחוק' }));
     await user.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.skills).toBeUndefined();

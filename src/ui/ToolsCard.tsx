@@ -23,6 +23,8 @@ export interface ToolsCardProps {
   onTurnedOff: (url: string, names: readonly string[], saved: boolean) => void;
   /** Told whether a server is typed here and not added yet, each time that changes: "שמירה" would leave it out. */
   onTyped: (typed: boolean) => void;
+  /** Told the id of the question open here, or null: until it is answered, "שמירה" would save without what it asks. */
+  onQuestion: (id: string | null) => void;
 }
 
 /** What changed in one tool since the parent approved it: each field, before and now. */
@@ -64,7 +66,7 @@ const TOKEN = /^[\x21-\x7e]+$/;
  * as the area opens too: a tool that is no longer what the parent approved is turned off at once,
  * and what changed is shown.
  */
-export function ToolsCard({ parent, servers, onChange, onTurnedOff, onTyped }: ToolsCardProps) {
+export function ToolsCard({ parent, servers, onChange, onTurnedOff, onTyped, onQuestion }: ToolsCardProps) {
   const [address, setAddress] = useState('');
   const [token, setToken] = useState('');
   const [problem, setProblem] = useState('');
@@ -88,6 +90,11 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff, onTyped }: T
   useEffect(() => {
     onTyped(typed);
   }, [typed, onTyped]);
+  const askingIndex = servers.findIndex((server) => server.url === asking?.url);
+  const questionId = askingIndex === -1 ? null : `tool-server-${askingIndex}-question`;
+  useEffect(() => {
+    onQuestion(questionId);
+  }, [questionId, onQuestion]);
 
   // The servers as they are when an answer comes, not as they were when it was asked for.
   const serversNow = useRef(servers);
@@ -288,7 +295,7 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff, onTyped }: T
                 }}
               >
                 <p ref={question} id={`${ids}-question`} tabIndex={-1}>
-                  להסיר את השרת <bdi dir="ltr">{server.url}</bdi>? {server.token ? 'הטוקן שלו וסימון הכלים' : 'סימון הכלים שלו'} יימחקו כשלוחצים "שמירה".
+                  להסיר את השרת <bdi dir="ltr">{server.url}</bdi>? אחרי אישור כאן ולחיצה על "שמירה" {server.token ? 'יימחקו הטוקן שלו וסימון הכלים' : 'יימחק סימון הכלים שלו'}.
                 </p>
                 <div className="button-row">
                   <button type="button" className="button danger" onClick={() => answer(server.url, 'remove', true)}>
@@ -444,7 +451,10 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff, onTyped }: T
           dir="ltr"
           placeholder={`https://transit.${TOOLS_DOMAIN}/mcp`}
           value={address}
-          onChange={(event) => setAddress(event.target.value)}
+          onChange={(event) => {
+            setAddress(event.target.value);
+            setProblem('');
+          }}
           onKeyDown={addOnEnter}
         />
       </div>
@@ -461,7 +471,10 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff, onTyped }: T
           dir="ltr"
           maxLength={MAX_TOKEN_CHARS}
           value={token}
-          onChange={(event) => setToken(event.target.value)}
+          onChange={(event) => {
+            setToken(event.target.value);
+            setProblem('');
+          }}
           onKeyDown={addOnEnter}
         />
       </div>

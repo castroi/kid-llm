@@ -313,6 +313,17 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     // What "שמירה" said was about the fields as they were.
     setSaveStatus('');
   }, []);
+  // The question open in each card, by its id, if any.
+  const [toolsQuestion, setToolsQuestion] = useState<string | null>(null);
+  const [skillsQuestion, setSkillsQuestion] = useState<string | null>(null);
+  const onToolsQuestion = useCallback((id: string | null) => {
+    setToolsQuestion(id);
+    setSaveStatus('');
+  }, []);
+  const onSkillsQuestion = useCallback((id: string | null) => {
+    setSkillsQuestion(id);
+    setSaveStatus('');
+  }, []);
   // The skills "שמירה" refused, for the skills card to mark what they miss.
   const [refusedSkills, setRefusedSkills] = useState<readonly string[]>([]);
   const changeCodeButton = useRef<HTMLButtonElement>(null);
@@ -514,6 +525,12 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
 
   const save = (event: FormEvent) => {
     event.preventDefault();
+    // Saying "saved" while a card still asks would read as a yes to its question.
+    const openQuestion = toolsQuestion ?? skillsQuestion;
+    if (openQuestion !== null) {
+      document.getElementById(openQuestion)?.focus();
+      return setSaveStatus('לא נשמר: צריך קודם לענות על השאלה הפתוחה.');
+    }
     const typedLimit = limitText.trim();
     const limit = typedLimit === '' ? null : Number(typedLimit);
     if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > MAX_DAILY_LIMIT)) {
@@ -890,7 +907,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
           </details>
         </section>
 
-        <ToolsCard parent={parent} servers={draft.toolServers ?? []} onChange={changeServers} onTurnedOff={toolsTurnedOff} onTyped={onServerTyped} />
+        <ToolsCard parent={parent} servers={draft.toolServers ?? []} onChange={changeServers} onTurnedOff={toolsTurnedOff} onTyped={onServerTyped} onQuestion={onToolsQuestion} />
 
         <section className="card">
           <h2 className="card-title">הנחיות והגבלות</h2>
@@ -1020,7 +1037,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
           </div>
         </section>
 
-        <SkillsCard skills={draft.skills ?? []} servers={draft.toolServers ?? []} refused={refusedSkills} onChange={changeSkills} />
+        <SkillsCard skills={draft.skills ?? []} servers={draft.toolServers ?? []} refused={refusedSkills} onQuestion={onSkillsQuestion} onChange={changeSkills} />
 
         <MemorySettings draft={draft} change={change} />
 

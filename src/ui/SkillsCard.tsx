@@ -9,6 +9,8 @@ export interface SkillsCardProps {
   servers?: readonly ToolServer[];
   /** The skills "שמירה" refused, by id: what each still misses is marked until it is filled in. */
   refused?: readonly string[];
+  /** Told the id of the question open here, or null: until it is answered, "שמירה" would save without what it asks. */
+  onQuestion: (id: string | null) => void;
   /** Makes a new skill's id. */
   newId?: () => string;
 }
@@ -17,7 +19,7 @@ export interface SkillsCardProps {
  * A parent's skills (src/storage/settings.ts `Skill`): instructions a parent attaches to one of
  * their own chats. Written here, saved with "שמירה"; never in a backup, never sent with her messages.
  */
-export function SkillsCard({ skills, onChange, servers = [], refused = [], newId = () => crypto.randomUUID() }: SkillsCardProps) {
+export function SkillsCard({ skills, onChange, servers = [], refused = [], onQuestion, newId = () => crypto.randomUUID() }: SkillsCardProps) {
   const addButton = useRef<HTMLButtonElement>(null);
   // The skill the card asks about before it deletes it.
   const [asking, setAsking] = useState<string | null>(null);
@@ -25,7 +27,8 @@ export function SkillsCard({ skills, onChange, servers = [], refused = [], newId
   const deleteButton = useRef<Record<string, HTMLButtonElement | null>>({});
   useEffect(() => {
     if (asking !== null) question.current?.focus();
-  }, [asking]);
+    onQuestion(asking === null ? null : `skill-question-${asking}`);
+  }, [asking, onQuestion]);
   const edit = (id: string, patch: Partial<Skill>) => onChange((current) => current.map((skill) => (skill.id === id ? { ...skill, ...patch } : skill)));
   // Only a parent's own servers can be named: her servers are never narrowed by a parent's skill.
   const parentServers = servers.filter((server) => !isKidServer(server)).map((server) => server.url);
@@ -177,7 +180,7 @@ export function SkillsCard({ skills, onChange, servers = [], refused = [], newId
                       (<bdi dir="auto">{skill.name.trim()}</bdi>)
                     </>
                   )}
-                  ? ההנחיות שלה יימחקו כשלוחצים "שמירה".
+                  ? ההנחיות שלה יימחקו אחרי אישור כאן ולחיצה על "שמירה".
                 </p>
                 <div className="button-row">
                   <button type="button" className="button danger" onClick={() => remove(skill.id)}>

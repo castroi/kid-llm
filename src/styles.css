@@ -1432,6 +1432,11 @@ textarea.input {
   margin: 0;
 }
 
+/* The question's buttons come into view with it, above the save bar. */
+.parent-body .confirm p[tabindex='-1'] {
+  scroll-margin-bottom: 80px;
+}
+
 /* The list of chats: slides in from the side the text starts on (the right, in Hebrew). */
 .drawer-layer {
   position: fixed;
