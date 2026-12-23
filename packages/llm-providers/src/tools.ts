@@ -170,69 +170,75 @@ function plainValue(value: unknown): boolean {
   return typeof value === 'boolean' || value === null;
 }
 
-/** The types a property's schema declares, or none when it names none (`anyOf`, `$ref`). */
-function declaredTypes(schema: Record<string, unknown>): string[] {
+/**
+ * A plain value as its schema's `type`, `enum` and `const` declare it, cleaned; undefined when it
+ * isn't that. A value written as the wrong type but with one clear meaning ("3" for a number, 1207
+ * for a text) is turned into the right one, since models often write them so.
+ */
+function plainAsDeclared(value: unknown, schema: Record<string, unknown>): unknown {
+  if (!plainValue(value)) return undefined;
   const types: unknown[] = Array.isArray(schema.type) ? schema.type : [schema.type];
-  return types.filter((type): type is string => typeof type === 'string');
+  const is = (type: string) => types.includes(type);
+  let given = typeof value === 'string' ? cleanText(value, MAX_ARGUMENT_TEXT_CHARS) : value;
+  if (schema.type !== undefined) {
+    if (typeof given === 'string' && !is('string')) {
+      if ((is('number') || is('integer')) && /^-?\d{1,15}(\.\d{1,15})?$/.test(given)) given = Number(given);
+      else if (is('boolean') && (given === 'true' || given === 'false')) given = given === 'true';
+      else return undefined;
+    }
+    if (typeof given === 'number' && !is('number') && !(is('integer') && Number.isInteger(given))) {
+      if (!is('string')) return undefined;
+      given = String(given);
+    }
+    if ((typeof given === 'boolean' && !is('boolean')) || (given === null && !is('null'))) return undefined;
+  }
+  if (Object.hasOwn(schema, 'const') && schema.const !== given) return undefined;
+  return Array.isArray(schema.enum) && !schema.enum.includes(given) ? undefined : given;
+}
+
+/** Nothing in `given` was turned into another type than in `value`. */
+function sameTypes(given: unknown, value: unknown): boolean {
+  return Array.isArray(given) && Array.isArray(value) ? given.every((item, index) => typeof item === typeof value[index]) : typeof given === typeof value;
 }
 
 /**
- * A plain value as its schema declares it, cleaned; undefined when it isn't that. A value written
- * as the wrong type but with one clear meaning ("3" for a number, 1207 for a text) is turned into
- * the right one, since models often write them so. A schema that names no type is not checked.
+ * A plain value, or a short list of them, as its schema declares it; undefined when it isn't that.
+ * With `anyOf` or `oneOf`, as one of its choices takes it: the first that takes it as written, or else
+ * the first that takes it at all. A schema that names none of
+ * these (a `$ref`, say) is checked for size only.
  */
 function asDeclared(value: unknown, schema: Record<string, unknown>): unknown {
-  if (!plainValue(value)) return undefined;
-  const types = declaredTypes(schema);
-  const is = (type: string) => types.includes(type);
-  let given = typeof value === 'string' ? cleanText(value, MAX_ARGUMENT_TEXT_CHARS) : value;
-  if (types.length > 0) {
-    const numeric = is('number') || is('integer');
-    if (typeof given === 'string' && !is('string')) {
-      if (numeric && /^-?\d{1,15}(\.\d{1,15})?$/.test(given)) given = Number(given);
-      else if (is('boolean') && (given === 'true' || given === 'false')) given = given === 'true';
-      else return undefined;
-    } else if (typeof given === 'number' && !numeric) {
-      if (!is('string')) return undefined;
-      given = String(given);
-    } else if ((typeof given === 'boolean' && !is('boolean')) || (given === null && !is('null'))) {
-      return undefined;
-    }
-    if (typeof given === 'number' && !is('number') && !Number.isInteger(given)) return undefined;
+  const choices = schema.anyOf ?? schema.oneOf;
+  if (schema.type === undefined && Array.isArray(choices)) {
+    const taken = choices.map((choice) => asDeclared(value, record(choice))).filter((given) => given !== undefined);
+    return taken.find((given) => sameTypes(given, value)) ?? taken[0];
   }
-  return Array.isArray(schema.enum) && !schema.enum.includes(given) ? undefined : given;
+  if (!Array.isArray(value)) return plainAsDeclared(value, schema);
+  const lists = schema.type === undefined || schema.type === 'array' || (Array.isArray(schema.type) && schema.type.includes('array'));
+  if (!lists || Array.isArray(schema.enum) || Object.hasOwn(schema, 'const') || value.length > MAX_ARGUMENT_LIST) return undefined;
+  const items = value.map((item: unknown) => plainAsDeclared(item, record(schema.items)));
+  return items.includes(undefined) ? undefined : items;
 }
 
 /**
  * The arguments the model wrote, if a tool may be called with them: a JSON object of only the
- * properties the tool's schema declares, every required one among them, each a plain value or a
- * short list of them, of the declared type and among the declared choices (`asDeclared`). null
- * otherwise. A null for a property that takes none and isn't required counts as not given. A tool
- * result could tell the model to put her conversation into an argument; nothing that long or that
- * shaped gets out.
+ * properties the tool's schema declares, every required one among them, each as declared
+ * (`asDeclared`). null otherwise. A null or an empty text for a property that takes none and isn't
+ * required counts as not given. A tool result could tell the model to put her conversation into an
+ * argument; nothing that long or that shaped gets out in one value.
  */
 export function limitArguments(args: unknown, parameters: Record<string, unknown>): Record<string, unknown> | null {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return null;
   const declared = record(parameters.properties);
-  const required: unknown[] = Array.isArray(parameters.required) ? parameters.required : [];
+  const required = (Array.isArray(parameters.required) ? (parameters.required as unknown[]) : []).filter((key): key is string => typeof key === 'string' && Object.hasOwn(declared, key));
   const limited: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(args)) {
     if (!Object.hasOwn(declared, key)) return null;
-    const schema = record(declared[key]);
-    const types = declaredTypes(schema);
-    if (value === null && types.length > 0 && !types.includes('null') && !required.includes(key)) continue;
-    if (Array.isArray(value)) {
-      if (value.length > MAX_ARGUMENT_LIST || (types.length > 0 && !types.includes('array'))) return null;
-      const items = value.map((item: unknown) => asDeclared(item, record(schema.items)));
-      if (items.includes(undefined)) return null;
-      limited[key] = items;
-    } else {
-      const given = asDeclared(value, schema);
-      if (given === undefined) return null;
-      limited[key] = given;
-    }
+    const given = asDeclared(value, record(declared[key]));
+    if (given !== undefined) limited[key] = given;
+    else if ((value !== null && value !== '') || required.includes(key)) return null;
   }
-  return required.every((key) => typeof key !== 'string' || Object.hasOwn(limited, key)) ? limited : null;
+  return required.every((key) => Object.hasOwn(limited, key)) ? limited : null;
 }
 
 /** The kind of failure only ("TypeError"), never its text. */
