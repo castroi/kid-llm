@@ -287,8 +287,8 @@ test('a parent sees the tool servers, turns a tool on, and a server outside the 
   await page.getByLabel('שוב, לאימות').fill('2468');
   await page.getByRole('button', { name: 'שמירת הקוד' }).tap();
   await expect(page.getByLabel('מפתח API')).toBeVisible();
-  // The area asks each server whether its tools changed as it opens; this one can't be reached.
-  await page.route('https://transit-mcp.foondy.uk/**', (route) => route.abort());
+  // The area asks each server whether its tools changed as it opens; these can't be reached.
+  await page.route(/^https:\/\/[^/]+\.foondy\.uk\//, (route) => route.abort());
   // A server added before, with its tools already loaded.
   await page.evaluate(() => {
     localStorage.setItem(
@@ -299,7 +299,12 @@ test('a parent sees the tool servers, turns a tool on, and a server outside the 
         systemPrompt: '',
         childName: '',
         dailyLimit: null,
-        toolServers: [{ url: 'https://transit-mcp.foondy.uk/mcp', tools: [{ name: 'directions', description: 'Train and bus routes', parameters: { type: 'object', properties: {} } }], on: [] }],
+        toolServers: [
+          { url: 'https://transit-mcp.foondy.uk/mcp', tools: [{ name: 'directions', description: 'Train and bus routes', parameters: { type: 'object', properties: {} } }], on: [] },
+          // Long names with nowhere to break, as a server may give them.
+          { url: `https://${'long'.repeat(12)}.foondy.uk/mcp`, tools: [{ name: 'get_next_departures_for_a_station_or_stop_by_identifier', description: '', parameters: { type: 'object', properties: {} } }], on: [], audience: 'parent' },
+        ],
+        skills: [{ id: 'skill-1', name: 'סיכום', description: '', body: 'Summarise.' }],
       }),
     );
   });
@@ -323,6 +328,7 @@ test('a parent sees the tool servers, turns a tool on, and a server outside the 
   await page.getByLabel('כתובת של שרת כלים (MCP)').fill('https://busnearby-mcp-9sc1.onrender.com/mcp');
   await page.getByRole('button', { name: 'הוספת השרת וטעינת הכלים' }).tap();
   await expect(card.getByText(/הכתובת צריכה להתחיל ב-https:\/\/ ולהיות על foondy\.uk/)).toBeVisible();
-  const widths = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth }));
-  expect(widths.page).toBeLessThanOrEqual(widths.viewport);
+  // The settings scroll in their own box: that box must not slide sideways either.
+  const widths = await page.evaluate(() => [document.documentElement, document.querySelector('.parent-body')!].map((el) => el.scrollWidth - el.clientWidth));
+  expect(Math.max(...widths)).toBeLessThanOrEqual(0);
 });

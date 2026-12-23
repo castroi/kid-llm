@@ -346,16 +346,57 @@ describe('the skills card in the parent area', () => {
     await user.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(screen.getByText('לא נשמר: לכל מיומנות צריך שם והנחיות.')).toBeInTheDocument();
     expect(phone.settings.skills).toBeUndefined();
-    await user.type(screen.getByLabelText('ההנחיות'), 'Plan trips.');
+    // The field that is missing is marked, says so, and has focus.
+    const body = screen.getByLabelText('ההנחיות');
+    expect(body).toHaveFocus();
+    expect(body).toBeInvalid();
+    expect(body).toHaveAccessibleDescription('חסרות הנחיות למיומנות.');
+    expect(screen.getByLabelText('שם')).not.toBeInvalid();
+    await user.type(body, 'Plan trips.');
+    expect(body).not.toBeInvalid();
     await user.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.skills).toEqual([expect.objectContaining({ name: 'Trip planner', body: 'Plan trips.' })]);
+  });
+
+  it('points to the first skill that misses something, not to a new one added since', async () => {
+    const user = userEvent.setup();
+    await openArea({ ...DEFAULT_SETTINGS, models: { ...DEFAULT_SETTINGS.models }, skills: [TRIP, NOTES] });
+    await user.clear(screen.getAllByLabelText('שם')[1]);
+    await user.click(screen.getByRole('button', { name: 'שמירה' }));
+    expect(screen.getAllByLabelText('שם')[1]).toHaveFocus();
+    expect(screen.getAllByLabelText('שם')[1]).toHaveAccessibleDescription('חסר שם למיומנות.');
+    await user.click(screen.getByRole('button', { name: 'הוספת מיומנות' }));
+    expect(screen.getAllByLabelText('שם')[2]).not.toBeInvalid();
+  });
+
+  it('asks before it deletes a written skill, and deletes an empty one at once', async () => {
+    const user = userEvent.setup();
+    await openArea({ ...DEFAULT_SETTINGS, models: { ...DEFAULT_SETTINGS.models }, skills: [TRIP] });
+    const button = screen.getByRole('button', { name: 'מחיקת המיומנות 1' });
+    await user.click(button);
+    expect(screen.getByText(/למחוק את מיומנות 1/)).toHaveFocus();
+    // Asked again while the question is open: focus goes back to it.
+    await user.click(button);
+    expect(screen.getByText(/למחוק את מיומנות 1/)).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText(/למחוק את מיומנות 1/)).toBeNull();
+    expect(button).toHaveFocus();
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'ביטול' }));
+    expect(screen.getByLabelText('שם')).toHaveValue('Trip planner');
+
+    await user.click(screen.getByRole('button', { name: 'הוספת מיומנות' }));
+    await user.click(screen.getByRole('button', { name: 'מחיקת המיומנות 2' }));
+    expect(screen.getAllByLabelText('שם')).toHaveLength(1);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'הוספת מיומנות' })).toHaveFocus());
   });
 
   it('deletes a skill', async () => {
     const user = userEvent.setup();
     const phone = await openArea({ ...DEFAULT_SETTINGS, models: { ...DEFAULT_SETTINGS.models }, skills: [TRIP] });
     expect(screen.getByLabelText('שם')).toHaveValue('Trip planner');
-    await user.click(screen.getByRole('button', { name: 'מחיקת מיומנות 1' }));
+    await user.click(screen.getByRole('button', { name: 'מחיקת המיומנות 1' }));
+    await user.click(screen.getByRole('button', { name: 'כן, למחוק' }));
     await user.click(screen.getByRole('button', { name: 'שמירה' }));
     expect(phone.settings.skills).toBeUndefined();
   });

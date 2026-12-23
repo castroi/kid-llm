@@ -1081,6 +1081,8 @@ input.visually-hidden {
   flex-direction: column;
   gap: 16px;
   padding: 8px 16px 24px;
+  /* A tool's name or a server's address has no spaces: it breaks anywhere rather than push the page sideways. */
+  overflow-wrap: anywhere;
 }
 
 .text-button {
@@ -1872,6 +1874,18 @@ textarea.input {
 .skill-chip-note {
   display: block;
   color: var(--muted);
+}
+
+/* One server in the tools card, set apart from what is above it. */
+.tool-server {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.tool-server-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
 }
 
 /* Whose a tool server is: two choices in the server's part of the tools card. */
