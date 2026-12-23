@@ -64,6 +64,16 @@ describe('the record of tool calls', () => {
     expect(loadToolLog(storage).map((c) => c.id)).toEqual(['new', 'c8', 'c7', 'c6', 'c5']);
   });
 
+  it('keeps how a call ended, and every other call, when only its result does not fit', () => {
+    const storage = memory();
+    logToolCall(call('a'), storage);
+    logToolCall(call('b'), storage);
+    const limit = storage.entries.get(TOOL_LOG_KEY)!.length + 50;
+    const full = { ...storage, setItem: (key: string, value: string) => { if (value.length > limit) throw new Error('full'); storage.setItem(key, value); } };
+    expect(logToolCallEnd('a', { outcome: 'answered', result: 'x'.repeat(500) }, full)).toBe(true);
+    expect(loadToolLog(storage)).toEqual([{ ...logged, id: 'b', outcome: 'sent' }, { ...logged, outcome: 'answered' }]);
+  });
+
   it('says so when the phone refuses, and leaves out what it cannot read', () => {
     expect(logToolCall(call('a'), refusing)).toBe(false);
     expect(clearToolLog(refusing)).toBe(false);

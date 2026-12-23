@@ -59,9 +59,9 @@ export function loadToolLog(storage: KeyValue = localStorage): LoggedToolCall[] 
   }
 }
 
-/** Saves the calls, newest first; when they don't fit on the phone, only the newer half, so the newest isn't the one lost. */
-function save(calls: readonly LoggedToolCall[], storage: KeyValue): boolean {
-  for (const kept of [calls, calls.slice(0, Math.ceil(calls.length / 2))]) {
+/** Saves the calls, newest first. When they don't fit on the phone: `smaller`, if given, and then only the newer half, so the newest isn't the one lost. */
+function save(calls: readonly LoggedToolCall[], storage: KeyValue, smaller: readonly LoggedToolCall[] = calls): boolean {
+  for (const kept of [calls, smaller, smaller.slice(0, Math.ceil(smaller.length / 2))]) {
     try {
       storage.setItem(TOOL_LOG_KEY, JSON.stringify(kept));
       return true;
@@ -79,12 +79,13 @@ export function logToolCall(call: SentToolCall & { id: string; at: number; paren
   return save([logged, ...loadToolLog(storage)].slice(0, MAX_LOGGED_CALLS), storage);
 }
 
-/** Adds how a call ended. A call no longer in the record (removed meanwhile) is not brought back. False when the phone refused. */
+/** Adds how a call ended, without its result when that doesn't fit. A call no longer in the record (removed meanwhile) is not brought back. False when the phone refused. */
 export function logToolCallEnd(id: string, end: ToolCallEnd, storage: KeyValue = localStorage): boolean {
   const calls = loadToolLog(storage);
   if (!calls.some((call) => call.id === id)) return true;
   const came = end.outcome === 'answered' ? { result: end.result.slice(0, MAX_LOGGED_RESULT_CHARS), resultChars: end.result.length } : {};
-  return save(calls.map((call) => (call.id === id ? { ...call, outcome: end.outcome, ...came } : call)), storage);
+  const ended = (more: Partial<LoggedToolCall>) => calls.map((call) => (call.id === id ? { ...call, outcome: end.outcome, ...more } : call));
+  return save(ended(came), storage, ended({}));
 }
 
 /** Removes the record. False when the phone refused. */
