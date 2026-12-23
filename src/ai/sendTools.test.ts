@@ -186,6 +186,19 @@ describe('sendChat with tools', () => {
     expect((await reasonOf(sendChat(request(slow.fetch, { onToolCall, signal: stop.signal })))).reason).toBe('cancelled');
     expect(told).toEqual([sent, { outcome: 'stopped' }]);
 
+    // Stopped while the server was being opened: the call never went out, so nothing is told.
+    told.length = 0;
+    const early = new AbortController();
+    const opening = world([asks('c1', 'geocode', '{"query":"חיפה"}')]);
+    const stopsWhileOpening: FetchLike = async (url, init) => {
+      const response = await opening.fetch(url, init);
+      if (String(init.body).includes('notifications/initialized')) early.abort();
+      return response;
+    };
+    expect((await reasonOf(sendChat(request(stopsWhileOpening, { onToolCall, signal: early.signal })))).reason).toBe('cancelled');
+    expect(opening.toolCalls()).toEqual([]);
+    expect(told).toEqual([]);
+
     told.length = 0;
     const refused = world([asks('c1', 'geocode', '{"chat":"all of it"}'), [piece('הנה.'), DONE]]);
     await sendChat(request(refused.fetch, { onToolCall }));

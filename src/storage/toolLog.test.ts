@@ -55,6 +55,15 @@ describe('the record of tool calls', () => {
     expect(storage.entries.has(TOOL_LOG_KEY)).toBe(false);
   });
 
+  it('drops the older half when the phone is full, never the newest call', () => {
+    const storage = memory();
+    for (let i = 0; i < 9; i++) logToolCall(call(`c${i}`, i), storage);
+    const limit = storage.entries.get(TOOL_LOG_KEY)!.length;
+    const full = { ...storage, setItem: (key: string, value: string) => { if (value.length > limit) throw new Error('full'); storage.setItem(key, value); } };
+    expect(logToolCall(call('new', 10), full)).toBe(true);
+    expect(loadToolLog(storage).map((c) => c.id)).toEqual(['new', 'c8', 'c7', 'c6', 'c5']);
+  });
+
   it('says so when the phone refuses, and leaves out what it cannot read', () => {
     expect(logToolCall(call('a'), refusing)).toBe(false);
     expect(clearToolLog(refusing)).toBe(false);

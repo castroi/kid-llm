@@ -428,6 +428,8 @@ export class McpSession {
    */
   async callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, beforeCall?: () => void): Promise<string> {
     await this.connect(signal);
+    // Stopped while the server was being opened: nothing goes out, so `beforeCall` isn't told that it does.
+    signal.throwIfAborted();
     beforeCall?.();
     const result = await this.request('tools/call', { name, arguments: args }, signal);
     if (result.isError === true) throw new AiError('bad-request', `tool ${name} said it failed`);

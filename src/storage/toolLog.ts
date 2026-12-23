@@ -59,13 +59,17 @@ export function loadToolLog(storage: KeyValue = localStorage): LoggedToolCall[] 
   }
 }
 
+/** Saves the calls, newest first; when they don't fit on the phone, only the newer half, so the newest isn't the one lost. */
 function save(calls: readonly LoggedToolCall[], storage: KeyValue): boolean {
-  try {
-    storage.setItem(TOOL_LOG_KEY, JSON.stringify(calls));
-    return true;
-  } catch {
-    return false;
+  for (const kept of [calls, calls.slice(0, Math.ceil(calls.length / 2))]) {
+    try {
+      storage.setItem(TOOL_LOG_KEY, JSON.stringify(kept));
+      return true;
+    } catch {
+      // Tried again with fewer.
+    }
   }
+  return false;
 }
 
 /** Writes down a call that is going out now. False when the phone refused. */

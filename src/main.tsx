@@ -168,6 +168,8 @@ function browserParentServices(store: ChatStore | null): ParentServices {
       if (!clearMemory()) throw new Error('memory not cleared');
       if (!clearToolLog()) throw new Error('tool calls not cleared');
       await store?.clear();
+      // Again: an answer still being written may have called a tool while the chats were being deleted.
+      if (!clearToolLog()) throw new Error('tool calls not cleared');
       // A parent's last picks of model go too: nothing of the chats that were is left to start a new one with.
       clearLastPicks();
     },
