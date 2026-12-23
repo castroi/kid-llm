@@ -124,7 +124,7 @@ describe('tool servers in the parent area', () => {
 
   it('turns off a tool whose arguments changed, at once and without "שמירה", and shows what changed', async () => {
     const phone = await openSettings({ toolLists: { [SERVER]: [POISONED, DIRECTIONS] }, settings: saved([{ url: SERVER, tools: [GEOCODE, DIRECTIONS], on: ['geocode', 'directions'], audience: 'kid' }]) });
-    expect(await card().findByText(/השתנה בשרת מאז שאושר, והוא כבוי/)).toHaveTextContent('הכלי geocode השתנה');
+    expect(await card().findByText(/השתנה בשרת מאז שנשמר, והוא כבוי/)).toHaveTextContent('הכלי geocode השתנה');
     expect(bar()).toHaveTextContent('כלים שהשתנו או הוסרו בשרת כובו: geocode. הפרטים בכרטיס "כלים".');
     // Already saved, so nothing waits for "שמירה".
     expect(bar()).not.toHaveTextContent('יש שינויים שלא נשמרו');
@@ -141,7 +141,7 @@ describe('tool servers in the parent area', () => {
     // Loading again doesn't take the change off the screen, or turn the tool on.
     await userEvent.click(card().getByRole('button', { name: 'טעינת הכלים' }));
     expect(await card().findByText(/נמצאו 2 כלים/)).toBeInTheDocument();
-    expect(card().getByText(/השתנה בשרת מאז שאושר, והוא כבוי/)).toBeInTheDocument();
+    expect(card().getByText(/השתנה בשרת מאז שנשמר, והוא כבוי/)).toBeInTheDocument();
     expect(geocode).not.toBeChecked();
 
     // Approved by the parent: the new definition is what is saved.
@@ -162,10 +162,10 @@ describe('tool servers in the parent area', () => {
   it('keeps a changed tool off when the parent leaves without saving, and shows the change again', async () => {
     const lists = { toolLists: { [SERVER]: [POISONED] } };
     const first = await openSettings({ ...lists, settings: saved([{ url: SERVER, tools: [GEOCODE], on: ['geocode'], audience: 'kid' }]) });
-    await card().findByText(/השתנה בשרת מאז שאושר, והוא כבוי/);
+    await card().findByText(/השתנה בשרת מאז שנשמר, והוא כבוי/);
     cleanup();
     await openSettings({ ...lists, settings: first.settings });
-    expect(await card().findByText(/השתנה בשרת מאז שאושר, והוא כבוי/)).toBeInTheDocument();
+    expect(await card().findByText(/השתנה בשרת מאז שנשמר, והוא כבוי/)).toBeInTheDocument();
     expect(card().getByRole('checkbox', { name: /geocode/ })).not.toBeChecked();
   });
 
@@ -179,7 +179,7 @@ describe('tool servers in the parent area', () => {
     expect(first.settings.toolServers).toEqual([{ url: SERVER, tools: [GEOCODE], on: [], audience: 'kid' }]);
     cleanup();
     await openSettings({ ...lists, settings: first.settings });
-    expect(await card().findByText(/מאז שאושר, והוא כבוי/)).toBeInTheDocument();
+    expect(await card().findByText(/מאז שנשמר, והוא כבוי/)).toBeInTheDocument();
     // It was off already: nothing was turned off now.
     expect(bar()).not.toHaveTextContent('כובו');
   });
@@ -233,6 +233,35 @@ describe('tool servers in the parent area', () => {
     expect(bar()).toHaveTextContent('יש שינויים שלא נשמרו');
     await save();
     expect(phone.settings.toolServers?.[0].on).toEqual(['geocode']);
+  });
+
+  it('compares with the new definition once it was approved and saved, in the same visit too', async () => {
+    const lists = { [SERVER]: [POISONED] };
+    const phone = await openSettings({ toolLists: lists, settings: saved([{ url: SERVER, tools: [GEOCODE], on: ['geocode'], audience: 'kid' }]) });
+    await card().findByText(/והוא כבוי/);
+    const geocode = () => card().getByRole('checkbox', { name: /geocode/ });
+    const again = () => userEvent.click(card().getByRole('button', { name: 'טעינת הכלים' }));
+    await userEvent.click(geocode());
+    await save();
+    await userEvent.click(geocode());
+    await save();
+    await again();
+    expect(card().queryByText(/והוא כבוי/)).toBeNull();
+    expect(phone.settings.toolServers?.[0].tools).toEqual([POISONED]);
+    // The server goes back to its first definition: that is a change too.
+    lists[SERVER] = [GEOCODE];
+    await again();
+    expect(await card().findByText(/והוא כבוי/)).toBeInTheDocument();
+  });
+
+  it('still shows the change of a tool its server dropped and listed again', async () => {
+    const lists: Record<string, ToolSpec[]> = { [SERVER]: [] };
+    await openSettings({ toolLists: lists, settings: saved([{ url: SERVER, tools: [GEOCODE], on: ['geocode'], audience: 'kid' }]) });
+    await card().findByText(/השרת כבר לא מציע/);
+    lists[SERVER] = [POISONED];
+    await userEvent.click(card().getByRole('button', { name: 'טעינת הכלים' }));
+    expect(await card().findByText(/והוא כבוי/)).toBeInTheDocument();
+    expect(card().getByRole('checkbox', { name: /geocode/ })).not.toBeChecked();
   });
 
   it('says so when the phone refuses to save that a changed tool is off', async () => {

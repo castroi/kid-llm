@@ -73,26 +73,22 @@ export interface CheckedTools {
 /**
  * What to keep of a server's tools now that it listed `listed`. A tool stays on only when its
  * definition is exactly the one it was turned on with. The new definition of a changed tool is not
- * put among the tools, so a save made for another reason can't store it as approved. `known`: the
- * changes found before, so one stays shown against what was approved first.
+ * put among the tools, so a save made for another reason can't store it as approved. `saved`: the
+ * server's tools in the saved settings, which a change is shown against; a tool not there yet is
+ * compared with the one on the screen.
  */
-export function checkTools(server: { tools: readonly ToolSpec[]; on: readonly string[] }, listed: readonly ToolSpec[], known: ReadonlyMap<string, ChangedTool> = new Map()): CheckedTools {
+export function checkTools(server: { tools: readonly ToolSpec[]; on: readonly string[] }, listed: readonly ToolSpec[], saved: readonly ToolSpec[] = []): CheckedTools {
   const changed = new Map<string, ChangedTool>();
-  const on: string[] = [];
+  const on = new Set<string>();
   const tools = listed.map((now) => {
     const held = server.tools.find((tool) => tool.name === now.name);
-    if (!held) return now;
-    const earlier = known.get(now.name);
-    if (server.on.includes(now.name) && sameTool(held, now)) {
-      on.push(now.name);
-      if (earlier) changed.set(now.name, earlier);
-      return held;
-    }
-    const before = earlier?.before ?? held;
+    const before = saved.find((tool) => tool.name === now.name) ?? held;
+    if (!before) return now;
     if (!sameTool(before, now)) changed.set(now.name, { before, now });
-    return before;
+    if (!held || !server.on.includes(now.name) || !sameTool(held, now)) return before;
+    on.add(now.name);
+    return held;
   });
   // In the order they were turned on, so a list in another order is no change.
-  const still = server.on.filter((name) => on.includes(name));
-  return { tools, on: still, changed, off: server.on.filter((name) => !still.includes(name)) };
+  return { tools, on: server.on.filter((name) => on.has(name)), changed, off: server.on.filter((name) => !on.has(name)) };
 }

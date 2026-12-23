@@ -39,14 +39,15 @@ describe('a server asked again for its tools', () => {
   const v2 = tool({ type: 'object' }, 'two');
   const v3 = tool({ type: 'object' }, 'three');
 
-  it('keeps the approved definition of a changed tool, and shows a later change against it too', () => {
-    const first = checkTools({ tools: [v1], on: ['geocode'] }, [v2]);
-    expect(first).toEqual({ tools: [v1], on: [], off: ['geocode'], changed: new Map([['geocode', { before: v1, now: v2 }]]) });
-    // The parent ticked the second definition, and the server changed it once more.
-    const again = checkTools({ tools: [v2], on: ['geocode'] }, [v3], first.changed);
-    expect(again).toEqual({ tools: [v1], on: [], off: ['geocode'], changed: new Map([['geocode', { before: v1, now: v3 }]]) });
-    // Back to what was approved: nothing changed, and it is still off.
-    expect(checkTools({ tools: [v1], on: [] }, [v1], again.changed)).toEqual({ tools: [v1], on: [], off: [], changed: new Map() });
+  it('keeps the saved definition of a changed tool, and shows a later change against it too', () => {
+    const change = (now: typeof v1) => ({ tools: [v1], on: [], off: ['geocode'], changed: new Map([['geocode', { before: v1, now }]]) });
+    expect(checkTools({ tools: [v1], on: ['geocode'] }, [v2], [v1])).toEqual(change(v2));
+    // The parent ticked the second definition without saving, and the server changed it once more.
+    expect(checkTools({ tools: [v2], on: ['geocode'] }, [v3], [v1])).toEqual(change(v3));
+    // Ticked, and still what the server lists: it stays on.
+    expect(checkTools({ tools: [v2], on: ['geocode'] }, [v2], [v1])).toEqual({ tools: [v2], on: ['geocode'], off: [], changed: new Map([['geocode', { before: v1, now: v2 }]]) });
+    // Back to what was saved: nothing changed, and it is still off.
+    expect(checkTools({ tools: [v1], on: [] }, [v1], [v1])).toEqual({ tools: [v1], on: [], off: [], changed: new Map() });
   });
 
   it('starts a new tool off, and lists all the model is told about the arguments', () => {

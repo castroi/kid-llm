@@ -28,7 +28,7 @@ function ToolChange({ id, before, now }: { id: string; before: ToolSpec; now: To
   return (
     <div className="tool-fields">
       <p className="hint warning" id={id}>
-        הכלי <bdi dir="ltr">{now.name}</bdi> השתנה בשרת מאז שאושר, והוא כבוי. כדאי לקרוא מה השתנה לפני שמסמנים אותו: כל הטקסט הזה נשלח למודל.
+        הכלי <bdi dir="ltr">{now.name}</bdi> השתנה בשרת מאז שנשמר, והוא כבוי. כדאי לקרוא מה השתנה לפני שמסמנים אותו: כל הטקסט הזה נשלח למודל.
       </p>
       <details className="more">
         <summary>
@@ -81,11 +81,11 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
     if (asking !== null) question.current?.focus();
   }, [asking]);
 
-  // The servers and the changes as they are when an answer comes, not as they were when it was asked for.
-  const latest = useRef({ servers, changes });
+  // The servers as they are when an answer comes, not as they were when it was asked for.
+  const serversNow = useRef(servers);
   useEffect(() => {
-    latest.current = { servers, changes };
-  }, [servers, changes]);
+    serversNow.current = servers;
+  }, [servers]);
   const open = useRef(false);
 
   /**
@@ -110,16 +110,16 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
       // Also when the area was closed meanwhile: the next opening shows the change.
       const saved = turnOffSaved(url, listed);
       if (!open.current) return;
-      const known = latest.current.changes[url];
-      const before = latest.current.servers.find((server) => server.url === url);
+      const approved = parent.loadSettings().toolServers?.find((server) => server.url === url)?.tools;
+      const before = serversNow.current.find((server) => server.url === url);
       // Removed from the list meanwhile.
       if (!before) return;
-      const { tools, off, changed } = checkTools(before, listed, known);
-      const same = off.length === 0 && changed.size === 0 && tools.length === before.tools.length && tools.every((tool) => before.tools.includes(tool));
+      const { tools, off, changed } = checkTools(before, listed, approved);
+      const same = off.length === 0 && changed.size === 0 && tools.length === before.tools.length && tools.every((tool) => before.tools.some((held) => sameTool(held, tool)));
       if (!same) {
         onChange((current) => current.map((server) => {
           if (server.url !== url) return server;
-          const checked = checkTools(server, listed, known);
+          const checked = checkTools(server, listed, approved);
           return { ...server, tools: checked.tools, on: checked.on };
         }), checking);
       }
