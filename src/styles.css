@@ -1899,6 +1899,12 @@ textarea.input {
   line-height: 1.5;
 }
 
+/* What a tool was sent and what it answered: as written, line breaks included. */
+.tool-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .tool-fields dl > div {
   margin-bottom: 12px;
 }
@@ -1907,6 +1913,10 @@ textarea.input {
   text-align: left;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.tool-log dt {
+  text-align: start;
 }
 
 .tool-fields dd {

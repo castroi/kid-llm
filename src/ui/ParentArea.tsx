@@ -12,6 +12,7 @@ import { BackupCard } from './BackupCard';
 import { MemoryCard, MemorySettings } from './MemoryCard';
 import { ModelField } from './ModelField';
 import { SkillsCard } from './SkillsCard';
+import { ToolLogCard } from './ToolLogCard';
 import { ToolsCard } from './ToolsCard';
 import { DEFAULT_SETTINGS, MAX_DAILY_LIMIT, MAX_MODEL_CHARS, MAX_NAME_CHARS, MAX_SYSTEM_PROMPT_CHARS, type Settings, type Skill, type ToolServer } from '../storage/settings';
 
@@ -588,7 +589,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     try {
       await parent.deleteAllChats();
       onChatsDeleted();
-      setDataStatus('כל השיחות והערות הזיכרון נמחקו מהאייפון.');
+      setDataStatus('כל השיחות, הערות הזיכרון והרישום של מה שנשלח לכלים נמחקו מהאייפון.');
     } catch {
       setDataStatus('המחיקה לא הצליחה. כדאי לנסות שוב.');
     }
@@ -1021,6 +1022,9 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
       {/* Read again from the phone after "delete all" and after an import, which change the notes. */}
       <MemoryCard key={memoryRead} parent={parent} />
 
+      {/* Read again after "delete all", which removes it. */}
+      <ToolLogCard key={`tool-log-${memoryRead}`} parent={parent} />
+
       <BackupCard parent={parent} onImported={() => setMemoryRead((n) => n + 1)} />
 
       <section className="card">
@@ -1057,7 +1061,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
         {confirmingDelete ? (
           <div className="confirm">
             <p ref={deleteQuestion} tabIndex={-1}>
-              למחוק את כל השיחות ואת כל הערות הזיכרון מהאייפון? אי אפשר לבטל את זה.
+              למחוק מהאייפון את כל השיחות, את כל הערות הזיכרון ואת הרישום של מה שנשלח לכלים? אי אפשר לבטל את זה.
             </p>
             <div className="button-row">
               <button type="button" className="button danger" onClick={() => void deleteAll()}>

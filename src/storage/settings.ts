@@ -9,6 +9,7 @@ import { MODES, type ModeId } from '../core/modes';
 import { isMemoryMode, type MemoryMode, type MemoryNotes } from '../core/memory';
 import { cut } from '../core/text';
 import { LAST_PICKS_KEY } from './lastPicks';
+import { TOOL_LOG_KEY } from './toolLog';
 import { MEMORY_KEY } from './memory';
 import { STARRED_MODELS_KEY } from './starredModels';
 
@@ -636,6 +637,8 @@ export function forgetSetup(storage: KeyValue = localStorage): boolean {
     storage.removeItem(STARRED_MODELS_KEY);
     // And the memory notes.
     storage.removeItem(MEMORY_KEY);
+    // And the record of tool calls.
+    storage.removeItem(TOOL_LOG_KEY);
     return true;
   } catch {
     return false;

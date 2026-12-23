@@ -127,7 +127,7 @@ test('"delete all chats" really empties the phone\'s database', async ({ page })
   await page.getByRole('button', { name: 'שמירת הקוד' }).tap();
   await page.getByRole('button', { name: 'מחיקת כל השיחות' }).tap();
   await page.getByRole('button', { name: 'כן, למחוק הכול' }).tap();
-  await expect(page.getByText('כל השיחות והערות הזיכרון נמחקו מהאייפון.')).toBeVisible();
+  await expect(page.getByText('כל השיחות, הערות הזיכרון והרישום של מה שנשלח לכלים נמחקו מהאייפון.')).toBeVisible();
   expect(await chatsOnPhone(page)).toBe(0);
 });
 

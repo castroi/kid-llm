@@ -160,6 +160,38 @@ describe('sendChat with tools', () => {
     expect(on.toolCalls()).toHaveLength(1);
   });
 
+  it('tells of every call as it goes out and how it ended, and of no call that was refused', async () => {
+    const told: unknown[] = [];
+    const onToolCall: ChatRequest['onToolCall'] = (call) => {
+      told.push(call);
+      return (end) => told.push(end);
+    };
+    const sent = { server: SERVER, name: 'geocode', args: { query: 'חיפה' } };
+    const good = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
+    await sendChat(request(good.fetch, { onToolCall }));
+    expect(told).toEqual([sent, { outcome: 'answered', result: 'Haifa Center 32.82,34.99' }]);
+
+    told.length = 0;
+    const bad = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]], () => new Response('no', { status: 500 }));
+    await sendChat(request(bad.fetch, { onToolCall }));
+    expect(told).toEqual([sent, { outcome: 'failed' }]);
+
+    // Stopped while the server works: what was sent is known, though the answer is gone.
+    told.length = 0;
+    const stop = new AbortController();
+    const slow = world([asks('c1', 'geocode', '{"query":"חיפה"}')], () => {
+      stop.abort();
+      return new Promise<Response>((_, reject) => setTimeout(() => reject(new DOMException('aborted', 'AbortError')), 1));
+    });
+    expect((await reasonOf(sendChat(request(slow.fetch, { onToolCall, signal: stop.signal })))).reason).toBe('cancelled');
+    expect(told).toEqual([sent, { outcome: 'stopped' }]);
+
+    told.length = 0;
+    const refused = world([asks('c1', 'geocode', '{"chat":"all of it"}'), [piece('הנה.'), DONE]]);
+    await sendChat(request(refused.fetch, { onToolCall }));
+    expect(told).toEqual([]);
+  });
+
   it('goes on as usual while the hands are the same', async () => {
     const w = world([asks('c1', 'geocode', '{"query":"חיפה"}'), [piece('הנה.'), DONE]]);
     const result = await sendChat(request(w.fetch, { stillSameHands: () => true }));

@@ -3,7 +3,7 @@
  * named here, so nothing else in the folder can be imported from outside it.
  */
 export { AI_PROVIDERS, type AiProviderId, canCheckKey, canDraw, modelsNeedKey } from './catalog';
-export { CHAT_IDLE_TIMEOUT_MS, CHAT_NO_TEXT_TIMEOUT_MS, CHAT_TOTAL_TIMEOUT_MS, type ChatAnswer, DEFAULT_BUDGET, defaultFetch, MAX_TOOL_ARGUMENTS_PER_ANSWER, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, shapeCall, TOOL_EMPTY, TOOL_FAILED, TOOL_LIMIT, TOOL_REFUSED, TOOL_TIMEOUT_MS, usableKey, withDeadline } from './chatLoop';
+export { CHAT_IDLE_TIMEOUT_MS, CHAT_NO_TEXT_TIMEOUT_MS, CHAT_TOTAL_TIMEOUT_MS, type ChatAnswer, DEFAULT_BUDGET, defaultFetch, MAX_TOOL_ARGUMENTS_PER_ANSWER, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, type SentToolCall, shapeCall, TOOL_EMPTY, TOOL_FAILED, TOOL_LIMIT, TOOL_REFUSED, TOOL_TIMEOUT_MS, type ToolCallEnd, usableKey, withDeadline } from './chatLoop';
 export { type ChatFile, FILE_KINDS, type FileKind, startsLike } from './files';
 export { alwaysSearches, filterModels, isModelId, isRouterModel, looksUncensored, MAX_LISTED_IMAGES, mayBeOpus48, type ModelField, type ModelInfo, modelsFor, priceText } from './models';
 export { type PpqReceipt, type ReceiptCandidate, type ReceiptFields, receiptIsForCall, sanitizeReceipt } from './ppqReceipt';

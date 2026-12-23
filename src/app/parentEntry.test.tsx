@@ -298,7 +298,7 @@ describe('the way into the parent area', () => {
     await userEvent.click(screen.getByRole('button', { name: 'כניסה' }));
     await userEvent.click(await screen.findByRole('button', { name: 'מחיקת כל השיחות' }));
     await userEvent.click(screen.getByRole('button', { name: 'כן, למחוק הכול' }));
-    await screen.findByText('כל השיחות והערות הזיכרון נמחקו מהאייפון.');
+    await screen.findByText('כל השיחות, הערות הזיכרון והרישום של מה שנשלח לכלים נמחקו מהאייפון.');
     await userEvent.click(screen.getByRole('button', { name: 'סיום' }));
 
     expect(screen.queryByText('היי!')).not.toBeInTheDocument();
@@ -330,7 +330,7 @@ describe('the way into the parent area', () => {
     await userEvent.click(screen.getByRole('button', { name: 'כניסה' }));
     await userEvent.click(await screen.findByRole('button', { name: 'מחיקת כל השיחות' }));
     await userEvent.click(screen.getByRole('button', { name: 'כן, למחוק הכול' }));
-    await screen.findByText('כל השיחות והערות הזיכרון נמחקו מהאייפון.');
+    await screen.findByText('כל השיחות, הערות הזיכרון והרישום של מה שנשלח לכלים נמחקו מהאייפון.');
     // The stopped answer's last save found the chat gone and wrote nothing.
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(store.chats.size).toBe(0);

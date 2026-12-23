@@ -4,7 +4,7 @@ import { alwaysSearches, type ModelInfo } from '@castroi/llm-providers';
 import { receiptIsForCall, type PpqReceipt } from '@castroi/llm-providers';
 import { AiError, type AiErrorReason, type EnclaveReport, type GeneratedImage } from '@castroi/llm-providers';
 import type { ChatAnswer, ChatRequest, ImageRequest } from '../ai/send';
-import type { Source } from '@castroi/llm-providers';
+import type { SentToolCall, Source, ToolCallEnd } from '@castroi/llm-providers';
 import { forgetParsed } from '../core/answerText';
 import { canAttachIn, withinLimits, type Attachment } from '../core/attachment';
 import { endsWithFilesAlone, MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, newChat, sanitizeDrawPick, sanitizePick, sanitizeToolsPick, titleFrom, toolTurnsFrom, toProviderMessages, withMessage, withNewestFilesRefused, withUpdatedMessage, type Chat, type ChatSummary, type DrawPick, type ParentPick, type StoredMessage, type ToolsPick, type ToolTurn } from '../core/chat';
@@ -90,6 +90,8 @@ export interface Services {
   noteSendProblem?: (problem: string) => void;
   /** Keeps why tool calls of an answer were refused or failed, for the parent area: in memory only (src/app/toolProblems.ts). */
   noteToolProblems?: (problems: readonly string[]) => void;
+  /** Writes down a tool call as it goes out, for the parent area, and then how it ended (src/storage/toolLog.ts). */
+  logToolCall?: (call: SentToolCall, parentUse: boolean) => (end: ToolCallEnd) => void;
   /**
    * Makes a file she picked ready to attach (src/core/attachment.ts); a picture is redrawn
    * smaller when `smaller` (the message has more than one). Rejects with an AttachmentError.
@@ -427,6 +429,8 @@ export function useChat(services: Services): ChatController {
             stillSameHands,
             // A tool turned off, or a server marked otherwise, during the answer is not called.
             ...(forMode === 'tools' ? { toolsNow: () => callFor(forMode, services.loadSettings(), base).tools } : {}),
+            // Every call that goes out is written down for the parent area, but for an incognito chat's: it leaves nothing on the phone.
+            ...(services.logToolCall && base.incognito !== true ? { onToolCall: (sent: SentToolCall) => services.logToolCall!(sent, parentUseAtStart) } : {}),
             // By the provider's tag saved with the choice (or with the pick); send.ts leaves it off for a search or a file.
             ...((call.picked ? call.e2ee : isE2ee(model, settings)) ? { e2ee: true } : {}),
             // By PayPerQ's `zdr` tag saved with the choice (or with the pick): the call asks for zero data retention.

@@ -168,6 +168,16 @@ export function shapeCall(ask: CallAsk): CallShape {
 /** The flags of a shape: what the instructions were written for. */
 export type ShapeFlags = Pick<CallShape, 'searching' | 'withFile' | 'withTools' | 'e2ee'>;
 
+/** A tool call as it leaves the phone: the server, the tool, and the arguments after they were checked and cleaned. */
+export interface SentToolCall {
+  server: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/** How a sent tool call ended: `result` is what the server answered, as the model gets it. */
+export type ToolCallEnd = { outcome: 'answered'; result: string } | { outcome: 'failed' | 'stopped' };
+
 export interface LoopRequest extends CallAsk {
   model: string;
   apiKey: string;
@@ -192,6 +202,8 @@ export interface LoopRequest extends CallAsk {
   stillSameHands?: () => boolean;
   /** The tools that may still be called, as they are now. Absent = the tools the answer started with. */
   toolsNow?: () => readonly EnabledTool[];
+  /** Called right before a tool call goes out, never for a refused one; what it returns is called once, with how the call ended. */
+  onToolCall?: (call: SentToolCall) => (end: ToolCallEnd) => void;
   onDelta: (text: string) => void;
   /** Called on every piece of the answer and after every request a model answered. */
   onModelAnswered?: () => void;
@@ -374,6 +386,7 @@ async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: 
     problems.push(`${name}: more text than one answer may send to tools`);
     return TOOL_LIMIT;
   }
+  let ended: ((end: ToolCallEnd) => void) | undefined;
   try {
     let session = sessions.get(tool.server);
     if (!session) {
@@ -385,11 +398,15 @@ async function runTool(call: ToolCall, tools: readonly EnabledTool[], sessions: 
     const beforeCall = () => {
       sameHands(req);
       if (!stillOffered(req, tool)) throw new AiError('bad-request', 'tool was turned off during the answer');
+      ended = req.onToolCall?.({ server: tool.server, name: tool.spec.name, args });
     };
     const answer = await withDeadline(req.signal, req.toolTimeoutMs ?? TOOL_TIMEOUT_MS, (signal) => running.callTool(tool.spec.name, args, signal, beforeCall));
+    ended?.({ outcome: 'answered', result: answer });
     return answer.trim() === '' ? TOOL_EMPTY : answer;
   } catch (err) {
-    if (err instanceof AiError && err.reason === 'cancelled') throw err;
+    const stopped = err instanceof AiError && err.reason === 'cancelled';
+    ended?.({ outcome: stopped ? 'stopped' : 'failed' });
+    if (stopped) throw err;
     problems.push(`${name}: ${err instanceof AiError ? `${err.reason} ${err.revealDetail()}`.trim() : 'failed'}`);
     return TOOL_FAILED;
   }
