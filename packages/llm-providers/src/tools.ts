@@ -209,14 +209,16 @@ function sameTypes(given: unknown, value: unknown): boolean {
  */
 function asDeclared(value: unknown, schema: Record<string, unknown>): unknown {
   const choices = schema.anyOf ?? schema.oneOf;
-  if (schema.type === undefined && Array.isArray(choices)) {
+  if (Array.isArray(choices)) {
     const taken = choices.map((choice) => asDeclared(value, record(choice))).filter((given) => given !== undefined);
-    return taken.find((given) => sameTypes(given, value)) ?? taken[0];
+    const given = taken.find((one) => sameTypes(one, value)) ?? taken[0];
+    // What stands next to the choices holds too.
+    return given === undefined ? undefined : asDeclared(given, { ...schema, anyOf: undefined, oneOf: undefined });
   }
   if (!Array.isArray(value)) return plainAsDeclared(value, schema);
   const lists = schema.type === undefined || schema.type === 'array' || (Array.isArray(schema.type) && schema.type.includes('array'));
   if (!lists || Array.isArray(schema.enum) || Object.hasOwn(schema, 'const') || value.length > MAX_ARGUMENT_LIST) return undefined;
-  const items = value.map((item: unknown) => plainAsDeclared(item, record(schema.items)));
+  const items = value.map((item: unknown) => (Array.isArray(item) ? undefined : asDeclared(item, record(schema.items))));
   return items.includes(undefined) ? undefined : items;
 }
 
