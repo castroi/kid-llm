@@ -175,6 +175,48 @@ describe('limitArguments', () => {
     expect(limitArguments({ query: 'a' }, { type: 'object' })).toBeNull();
     expect(limitArguments({ toString: 'a' }, schema)).toBeNull();
   });
+
+  const typed = {
+    type: 'object',
+    properties: {
+      place: { type: 'string' },
+      lang: { type: 'string', enum: ['he', 'en'] },
+      days: { type: 'integer' },
+      far: { type: 'number' },
+      late: { type: 'boolean' },
+      lines: { type: 'array', items: { type: 'integer' } },
+      either: { type: ['string', 'null'] },
+      open: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+    },
+    required: ['place'],
+  };
+
+  it('keeps values of the declared type, and turns one with a clear meaning into it', () => {
+    const right = { place: 'חיפה', lang: 'he', days: 3, far: 1.5, late: false, lines: [1, 2], either: null, open: 5 };
+    expect(limitArguments(right, typed)).toEqual(right);
+    expect(limitArguments({ place: 1207, days: '3', far: '-1.5', late: 'true', lines: ['7'] }, typed)).toEqual({ place: '1207', days: 3, far: -1.5, late: true, lines: [7] });
+    // A null where none is taken is no value at all.
+    expect(limitArguments({ place: 'x', days: null }, typed)).toEqual({ place: 'x' });
+  });
+
+  it('refuses a wrong type, a value outside the choices, and a missing required one', () => {
+    for (const bad of [
+      {},
+      { place: null },
+      { place: true },
+      { place: ['x'] },
+      { place: 'x', lang: 'fr' },
+      { place: 'x', days: 1.5 },
+      { place: 'x', days: 'the whole chat' },
+      { place: 'x', far: '' },
+      { place: 'x', late: 1 },
+      { place: 'x', lines: 7 },
+      { place: 'x', lines: [null] },
+      { place: 'x', lines: ['a'] },
+    ]) {
+      expect(limitArguments(bad, typed), JSON.stringify(bad)).toBeNull();
+    }
+  });
 });
 
 describe('toolResultText', () => {

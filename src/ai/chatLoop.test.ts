@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { jsonRpc, mcpServer } from '../test/mcp';
 import { AI_PROVIDERS } from '../../packages/llm-providers/src/catalog';
-import { CHAT_TOTAL_TIMEOUT_MS, DEFAULT_BUDGET, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, shapeCall, TOOL_LIMIT, type LoopRequest } from '../../packages/llm-providers/src/chatLoop';
+import { CHAT_TOTAL_TIMEOUT_MS, DEFAULT_BUDGET, MAX_TOOL_ARGUMENTS_PER_ANSWER, MAX_TOOL_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runChat, shapeCall, TOOL_LIMIT, type LoopRequest } from '../../packages/llm-providers/src/chatLoop';
 import { AiError, type ChatMessage, type FetchLike } from '../../packages/llm-providers/src/providers';
 import { sendChat } from './send';
 import type { EnabledTool } from '../../packages/llm-providers/src/tools';
@@ -64,9 +64,9 @@ async function failure(promise: Promise<unknown>): Promise<AiError> {
 }
 
 describe('the budget', () => {
-  it('by default is exactly what the loop itself can ask: 6 model requests and 16 tool calls', () => {
-    expect(DEFAULT_BUDGET).toEqual({ modelRequests: MAX_TOOL_ROUNDS + 2, toolCalls: MAX_TOOL_ROUNDS * MAX_TOOL_CALLS_PER_ROUND });
-    expect(DEFAULT_BUDGET).toEqual({ modelRequests: 6, toolCalls: 16 });
+  it('by default is exactly what the loop itself can ask: 6 model requests and 16 tool calls, with 4,000 characters of arguments', () => {
+    expect(DEFAULT_BUDGET).toEqual({ modelRequests: MAX_TOOL_ROUNDS + 2, toolCalls: MAX_TOOL_ROUNDS * MAX_TOOL_CALLS_PER_ROUND, toolArgumentChars: MAX_TOOL_ARGUMENTS_PER_ANSWER });
+    expect(DEFAULT_BUDGET).toEqual({ modelRequests: 6, toolCalls: 16, toolArgumentChars: 4_000 });
   });
 
   it('lets the loop run to its own limit, every tool of every round called, without cutting the answer', async () => {
@@ -79,16 +79,26 @@ describe('the budget', () => {
 
   it('ends the answer before a model request over the budget is sent', async () => {
     const w = world([asks(1), asks(1), [piece('סוף'), DONE]]);
-    const err = await failure(runChat(loop(w.fetch, { tools: [GEOCODE], budget: { modelRequests: 2, toolCalls: 16 } })));
+    const err = await failure(runChat(loop(w.fetch, { tools: [GEOCODE], budget: { ...DEFAULT_BUDGET, modelRequests: 2 } })));
     expect(err.reason).toBe('bad-request');
     expect(w.chats).toHaveLength(2);
   });
 
   it('answers a tool call over the budget with the limit line, and calls no tool for it', async () => {
     const w = world([asks(3), [piece('סוף'), DONE]]);
-    const answer = await runChat(loop(w.fetch, { tools: [GEOCODE], budget: { modelRequests: 6, toolCalls: 2 } }));
+    const answer = await runChat(loop(w.fetch, { tools: [GEOCODE], budget: { ...DEFAULT_BUDGET, toolCalls: 2 } }));
     expect(w.toolCalls()).toBe(2);
     expect(answer.toolTurns?.filter((turn) => turn.role === 'tool').map((turn) => turn.content)).toEqual(['Haifa', 'Haifa', TOOL_LIMIT]);
+  });
+
+  it('sends no more argument text than the answer may, over all its rounds', async () => {
+    // Each call's arguments are {"query":"x"}, 13 characters: two fit in 30, in whichever round.
+    const w = world([asks(1), asks(3), [piece('סוף'), DONE]]);
+    const answer = await runChat(loop(w.fetch, { tools: [GEOCODE], budget: { ...DEFAULT_BUDGET, toolArgumentChars: 30 } }));
+    expect(w.toolCalls()).toBe(2);
+    expect(answer.text).toBe('סוף');
+    expect(answer.toolTurns?.filter((turn) => turn.role === 'tool').map((turn) => turn.content)).toEqual(['Haifa', 'Haifa', TOOL_LIMIT, TOOL_LIMIT]);
+    expect(answer.toolProblems).toEqual(Array(2).fill('geocode: more text than one answer may send to tools'));
   });
 });
 

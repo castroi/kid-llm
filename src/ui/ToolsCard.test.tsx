@@ -278,7 +278,7 @@ describe('tool servers in the parent area', () => {
 
   it('says what leaves the phone, and shows recent tool problems', async () => {
     await openSettings({ toolProblems: ['geocode: timeout'] });
-    expect(card().getByText(/מה שהיא שואלת במצב הזה יכול להגיע לשרת כזה/)).toBeInTheDocument();
+    expect(card().getByText(/ועד 4,000 תווים בכל הבקשות של תשובה אחת/)).toBeInTheDocument();
     expect(card().getByText(/המפתח של הספק והמיקום של האייפון לא נשלחים לשרת/)).toBeInTheDocument();
     expect(card().getByText(/מודל E2EE נקרא בו בלי הצפנה/)).toBeInTheDocument();
     expect(card().getByText('geocode: timeout')).toBeInTheDocument();
@@ -302,7 +302,7 @@ describe('tool servers in the parent area', () => {
     const phone = await openSettings({ settings: { ...fakeParent().phone.settings, toolServers: [{ url: SERVER, tools: [GEOCODE], on: ['geocode'], audience: 'parent' }] } });
     const hers = card().getByRole('radio', { name: 'שלה' });
     await userEvent.click(hers);
-    const question = card().getByText('מה שהיא כותבת במצב "כלים" יכול להגיע לשרת הזה. לסמן אותו כשלה?');
+    const question = card().getByText('מה שהיא כותבת בשיחה שמשתמשת בכלים, גם בהודעות קודמות, יכול להגיע לשרת הזה. לסמן אותו כשלה?');
     expect(question).toHaveFocus();
     expect(hers).not.toBeChecked();
     await userEvent.click(card().getByRole('button', { name: 'ביטול' }));
@@ -322,7 +322,7 @@ describe('tool servers in the parent area', () => {
     await userEvent.click(card().getByRole('button', { name: 'לסמן כשלה' }));
     expect(hers).toBeChecked();
     expect(hers).toHaveFocus();
-    expect(card().getByText('מה שהיא שואלת במצב "כלים" יכול להגיע לשרת הזה.')).toBeInTheDocument();
+    expect(card().getByText('מה שהיא כותבת בשיחה שמשתמשת בכלים, גם בהודעות קודמות, יכול להגיע לשרת הזה.')).toBeInTheDocument();
     await save();
     expect(phone.settings.toolServers?.[0].audience).toBe('kid');
 

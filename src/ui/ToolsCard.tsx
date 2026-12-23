@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AiError, type ToolSpec } from '@castroi/llm-providers';
-import { MAX_TOKEN_CHARS, MAX_TOOL_SERVERS, toolServerUrl } from '@castroi/llm-providers';
+import { MAX_ARGUMENT_TEXT_CHARS, MAX_TOKEN_CHARS, MAX_TOOL_ARGUMENTS_PER_ANSWER, MAX_TOOL_SERVERS, toolServerUrl } from '@castroi/llm-providers';
 import { TOOLS_DOMAIN } from '../ai/toolsDomain';
 import type { ParentServices } from '../app/parentServices';
 import { parentMessage } from '../core/parentMessages';
@@ -212,7 +212,7 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
       <details className="more">
         <summary>איך הכלים עובדים, ומה נשלח לשרת</summary>
         <p className="hint">
-        במצב "כלים" המודל יכול להפעיל את הכלים שמסומנים כאן, למשל זמני רכבות ואוטובוסים. כל שרת מסומן כשלה או של ההורים: במצב "כלים" שלה, ובשיחות שלה, מופעלים רק כלים משרתים שמסומנים כשלה. מה שהיא שואלת במצב הזה יכול להגיע לשרת כזה: המודל כותב לכלי רק את מה שהכלי צריך (למשל שם של תחנה), עד 200 תווים לכל ערך. השיחות שלה, השם שלה, המפתח של הספק והמיקום של האייפון לא נשלחים לשרת. תשובות הכלים נשמרות
+        במצב "כלים" המודל יכול להפעיל את הכלים שמסומנים כאן, למשל זמני רכבות ואוטובוסים. כל שרת מסומן כשלה או של ההורים: במצב "כלים" שלה, ובשיחות שלה, מופעלים רק כלים משרתים שמסומנים כשלה. המודל כותב את מה שנשלח לכלי, למשל שם של תחנה: עד {MAX_ARGUMENT_TEXT_CHARS.toLocaleString('en-US')} תווים לכל ערך, ועד {MAX_TOOL_ARGUMENTS_PER_ANSWER.toLocaleString('en-US')} תווים בכל הבקשות של תשובה אחת. האפליקציה עצמה לא שולחת לשרת את השיחה, אבל המודל קורא את כולה, גם הודעות ממצבים אחרים ואת השם שלה אם הוא כתוב שם או בהוראות, ויכול להעתיק ממנה קטעים לבקשה, בטעות או כי טקסט של כלי ביקש. המפתח של הספק והמיקום של האייפון לא נשלחים לשרת, והמודל לא מקבל אותם. תשובות הכלים נשמרות
         עם השיחה באייפון הזה ובגיבוי, ונשלחות שוב לספק עם ההודעות הבאות באותה שיחה. מתחת לכל תשובה מופיעים שמות הכלים שהיא השתמשה בהם.
       </p>
       <p className="hint">
@@ -275,7 +275,7 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
                 }}
               >
                 <p ref={question} id={`${ids}-question`} tabIndex={-1}>
-                  מה שהיא כותבת במצב "כלים" יכול להגיע לשרת הזה. לסמן אותו כשלה?
+                  מה שהיא כותבת בשיחה שמשתמשת בכלים, גם בהודעות קודמות, יכול להגיע לשרת הזה. לסמן אותו כשלה?
                 </p>
                 <div className="button-row">
                   <button type="button" className="button" onClick={() => answer(server.url, true)}>
@@ -291,7 +291,7 @@ export function ToolsCard({ parent, servers, onChange, onTurnedOff }: ToolsCardP
               {hers ? (
                 <>
                   <p className="hint" id={`${ids}-mark-first`}>
-                    מה שהיא שואלת במצב "כלים" יכול להגיע לשרת הזה.
+                    מה שהיא כותבת בשיחה שמשתמשת בכלים, גם בהודעות קודמות, יכול להגיע לשרת הזה.
                   </p>
                   <p className="hint">כשההערות שלה נשלחות במצב "כלים", המודל יכול להעתיק הערה לבקשה שהוא שולח לשרת.</p>
                 </>
