@@ -291,6 +291,8 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
   // What changing the provider did to the model choices, until the next change or save.
   const [switchStatus, setSwitchStatus] = useState('');
   const [saveStatus, setSaveStatus] = useState('');
+  // Tools turned off since their servers changed or removed them, all servers together; `unsaved` = the phone refused to save it.
+  const [turnedOff, setTurnedOff] = useState<{ names: readonly string[]; unsaved: boolean }>({ names: [], unsaved: false });
   // What the "used by a child" switch did: it saves the moment it is tapped, apart from "save".
   const [useStatus, setUseStatus] = useState('');
   const [sent, setSent] = useState(() => parent.sentToday());
@@ -452,16 +454,26 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
     setDraft((current) => ({ ...current, ...patch }));
     setSaveStatus('');
   };
-  const changeServers = (update: (servers: ToolServer[]) => ToolServer[]) => {
+  const changeServers = (update: (servers: ToolServer[]) => ToolServer[], byCheck = false) => {
     setDraft((current) => {
       const servers = update(current.toolServers ?? []);
       return { ...current, toolServers: servers.length > 0 ? servers : undefined };
     });
-    setSaveStatus('');
+    // The check may answer after a save: what "שמירה" said stays.
+    if (!byCheck) setSaveStatus('');
   };
-  /** Said by "שמירה", which is always on the screen: the tools card may be far from what the parent came for. */
-  const toolsTurnedOff = (names: readonly string[], saved: boolean) =>
-    setSaveStatus(`כלים שהשתנו בשרת כובו: ${names.join(', ')}. הפרטים בכרטיס "כלים".${saved ? '' : ' הכיבוי עוד לא נשמר: צריך ללחוץ "שמירה".'}`);
+  /**
+   * Said by "שמירה", which is always on the screen: the tools card may be far from what the parent
+   * came for. What the check already saved is no unsaved change, so the saved snapshot gets it too.
+   */
+  const toolsTurnedOff = (url: string, names: readonly string[], saved: boolean) => {
+    setTurnedOff((current) => ({ names: [...new Set([...current.names, ...names])], unsaved: current.unsaved || !saved }));
+    if (!saved) return;
+    setSavedSnapshot((current) => {
+      const before = JSON.parse(current) as Settings;
+      return JSON.stringify({ ...before, toolServers: before.toolServers?.map((server) => (server.url === url ? { ...server, on: server.on.filter((name) => !names.includes(name)) } : server)) });
+    });
+  };
   const changeSkills = (update: (skills: Skill[]) => Skill[]) => {
     setDraft((current) => {
       const skills = update(current.skills ?? []);
@@ -533,6 +545,7 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
       setDraft(toSave);
       setSavedSnapshot(snapshot(toSave, limitText));
       setSavedSettings(parent.loadSettings());
+      setTurnedOff({ names: [], unsaved: false });
     }
     setKeySaved(parent.hasApiKey(provider));
     setSwitchStatus('');
@@ -990,6 +1003,13 @@ function SettingsForm({ parent, onChatsDeleted, onLocked, onUnsaved }: SettingsF
         <div className="save-bar">
           <p className="status" role="status">
             {saveStatus}
+            {turnedOff.names.length > 0 && (
+              <>
+                {saveStatus && ' '}
+                כלים שהשתנו או הוסרו בשרת כובו: <bdi dir="ltr">{turnedOff.names.join(', ')}</bdi>. הפרטים בכרטיס "כלים".
+                {turnedOff.unsaved && ' הכיבוי עוד לא נשמר: צריך ללחוץ "שמירה".'}
+              </>
+            )}
           </p>
           {dirty && <p className="hint">יש שינויים שלא נשמרו.</p>}
           <button type="submit" className="button primary">

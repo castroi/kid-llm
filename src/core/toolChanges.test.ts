@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sameTool, toolChanges } from './toolChanges';
+import { checkTools, sameTool, toolArguments, toolChanges } from './toolChanges';
 
 const tool = (parameters: Record<string, unknown>, description = 'Find a place') => ({ name: 'geocode', description, parameters });
 
@@ -31,5 +31,29 @@ describe('what changed in a tool', () => {
     const odd = tool(JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}}}') as Record<string, unknown>);
     expect(sameTool(tool({ type: 'object', properties: {} }), odd)).toBe(false);
     expect(toolChanges(tool({ type: 'object', properties: {} }), odd)).toContainEqual({ path: 'parameters › properties › __proto__ › type', now: '"string"' });
+  });
+});
+
+describe('a server asked again for its tools', () => {
+  const v1 = tool({ type: 'object' }, 'one');
+  const v2 = tool({ type: 'object' }, 'two');
+  const v3 = tool({ type: 'object' }, 'three');
+
+  it('keeps the approved definition of a changed tool, and shows a later change against it too', () => {
+    const first = checkTools({ tools: [v1], on: ['geocode'] }, [v2]);
+    expect(first).toEqual({ tools: [v1], on: [], off: ['geocode'], changed: new Map([['geocode', { before: v1, now: v2 }]]) });
+    // The parent ticked the second definition, and the server changed it once more.
+    const again = checkTools({ tools: [v2], on: ['geocode'] }, [v3], first.changed);
+    expect(again).toEqual({ tools: [v1], on: [], off: ['geocode'], changed: new Map([['geocode', { before: v1, now: v3 }]]) });
+    // Back to what was approved: nothing changed, and it is still off.
+    expect(checkTools({ tools: [v1], on: [] }, [v1], again.changed)).toEqual({ tools: [v1], on: [], off: [], changed: new Map() });
+  });
+
+  it('starts a new tool off, and lists all the model is told about the arguments', () => {
+    expect(checkTools({ tools: [], on: [] }, [v1])).toEqual({ tools: [v1], on: [], off: [], changed: new Map() });
+    expect(toolArguments(tool({ type: 'object', properties: { q: { description: 'x' } } }))).toEqual([
+      { path: 'type', value: '"object"' },
+      { path: 'properties › q › description', value: '"x"' },
+    ]);
   });
 });
