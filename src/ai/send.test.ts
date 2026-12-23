@@ -219,7 +219,7 @@ describe('sendChat', () => {
   });
 
   it("writes today's date in English with the month as a name and as a number, so day and month can't be swapped", () => {
-    expect(TODAY).toBe(`Today is Sunday, 15 November 2026 (day 15, month 11, year 2026), Israel time. ${DATE_LINE_RULE}`);
+    expect(TODAY).toBe(`Today is Sunday, 15 November 2026 (day 15, month 11, year 2026), Israel time. Next days: Monday 2026-11-16, Tuesday 2026-11-17, Wednesday 2026-11-18, Thursday 2026-11-19, Friday 2026-11-20, Saturday 2026-11-21. ${DATE_LINE_RULE}`);
     // A day that would read as another date the wrong way round: 3 April, never 4 March.
     expect(dateLineFor(new Date('2026-04-03T09:00:00Z'))).toContain('Today is Friday, 3 April 2026 (day 3, month 4, year 2026), Israel time.');
     expect(DATE_LINE_RULE).toMatch(/yesterday and tomorrow/);
@@ -232,6 +232,13 @@ describe('sendChat', () => {
     expect(dateLineFor(new Date('2026-11-14T21:30:00Z'))).toContain('Today is Saturday, 14 November 2026 (day 14, month 11, year 2026)');
     // Summer time (UTC+3): 21:30 UTC is already the next day.
     expect(dateLineFor(new Date('2026-07-31T21:30:00Z'))).toContain('Today is Saturday, 1 August 2026 (day 1, month 8, year 2026)');
+  });
+
+  it('lists the next six days with their weekdays, across a new year and the end of summer time', () => {
+    // 23:30 UTC on Thursday 31 December is already Friday 1 January in Israel.
+    expect(dateLineFor(new Date('2026-12-31T23:30:00Z'))).toContain('Next days: Saturday 2027-01-02, Sunday 2027-01-03, Monday 2027-01-04, Tuesday 2027-01-05, Wednesday 2027-01-06, Thursday 2027-01-07.');
+    // The clock goes back in Israel on Sunday 25 October 2026.
+    expect(dateLineFor(new Date('2026-10-23T21:30:00Z'))).toContain('Next days: Sunday 2026-10-25, Monday 2026-10-26, Tuesday 2026-10-27, Wednesday 2026-10-28, Thursday 2026-10-29, Friday 2026-10-30.');
   });
 
   it("sends the phone's own date when the call names no moment", async () => {

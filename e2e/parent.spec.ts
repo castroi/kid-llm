@@ -287,7 +287,9 @@ test('a parent sees the tool servers, turns a tool on, and a server outside the 
   await page.getByLabel('שוב, לאימות').fill('2468');
   await page.getByRole('button', { name: 'שמירת הקוד' }).tap();
   await expect(page.getByLabel('מפתח API')).toBeVisible();
-  // A server added before, with its tools already loaded: nothing here calls a tool server.
+  // The area asks each server whether its tools changed as it opens; this one can't be reached.
+  await page.route('https://transit-mcp.foondy.uk/**', (route) => route.abort());
+  // A server added before, with its tools already loaded.
   await page.evaluate(() => {
     localStorage.setItem(
       'kid-llm.settings.v1',

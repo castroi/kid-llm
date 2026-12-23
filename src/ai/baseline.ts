@@ -90,7 +90,10 @@ export const MEMORY_BASELINE_PARENT = [
 /** The date line is always in Israel time, whatever time zone the phone is set to. */
 export const DATE_TIME_ZONE = 'Asia/Jerusalem';
 
-/** The second sentence of the date line; the parent area shows it word for word. */
+/** How many days after today the date line lists: with today, a whole week. */
+const NEXT_DAYS = 6;
+
+/** The last sentence of the date line; the parent area shows it word for word. */
 export const DATE_LINE_RULE = 'Work out relative dates such as yesterday and tomorrow from this date, not from a date that appears anywhere else.';
 
 /**
@@ -98,13 +101,19 @@ export const DATE_LINE_RULE = 'Work out relative dates such as yesterday and tom
  * has no clock (and the provider's own system prompt, which could carry the date, is
  * switched off), so without this line it takes "today" from its training or from a web
  * page a search found. In English, with the month as a name and as a number, so the day
- * and the month can't be read the wrong way round.
+ * and the month can't be read the wrong way round. The next days are listed with their weekdays,
+ * as YYYY-MM-DD: with only today given, models still sent "on Thursday" to a tool as Friday's date.
  */
 export function dateLineFor(now: Date): string {
   const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: DATE_TIME_ZONE, ...options }).format(now);
   const day = part({ day: 'numeric' });
   const year = part({ year: 'numeric' });
-  return `Today is ${part({ weekday: 'long' })}, ${day} ${part({ month: 'long' })} ${year} (day ${day}, month ${part({ month: 'numeric' })}, year ${year}), Israel time. ${DATE_LINE_RULE}`;
+  // Counted on the calendar date at noon UTC, so a change of the clock can't skip or repeat a day.
+  const nextDays = Array.from({ length: NEXT_DAYS }, (_, index) => {
+    const date = new Date(Date.UTC(Number(year), Number(part({ month: 'numeric' })) - 1, Number(day) + index + 1, 12));
+    return `${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' }).format(date)} ${date.toISOString().slice(0, 10)}`;
+  });
+  return `Today is ${part({ weekday: 'long' })}, ${day} ${part({ month: 'long' })} ${year} (day ${day}, month ${part({ month: 'numeric' })}, year ${year}), Israel time. Next days: ${nextDays.join(', ')}. ${DATE_LINE_RULE}`;
 }
 
 /**
