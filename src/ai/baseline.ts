@@ -118,7 +118,7 @@ export function dateLineFor(now: Date): string {
 
 /** The rest of the time line; the parent area shows it word for word. */
 export const TIME_LINE_RULE =
-  'This is the current time even if an earlier message or tool result gives another. Work out times such as "in two hours" from it. When the user means now, leave out the date and time of a tool call if the tool allows that.';
+  'It is the current time even if something from earlier in the chat gives another; but if a tool you call for this answer gives another current time, or says that the time has passed, go by the tool. Work out times such as "in two hours" from it, with the next day\'s date when that passes midnight. When the user means now, leave out the date and time of a tool call if the tool allows that.';
 
 /**
  * The time in Israel, sent with the date in the tools mode only: asked for a route "in the next two
